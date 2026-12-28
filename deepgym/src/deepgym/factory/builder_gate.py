@@ -486,7 +486,7 @@ def gate_build(
         dg = QAClient(qa_client(mode))
         with qa_backend():
             # An episode that writes code has its code mutated, one that writes data its data.
-            report = run_qa(copy, dg, QAOptions(mutants=episode, protocol=True))
+            report = run_qa(copy, dg, QAOptions(mutants=episode))
         if report.status != 'skip':
             report = report.model_copy(update={'checks': [*static, *report.checks]})
         if report.passed:

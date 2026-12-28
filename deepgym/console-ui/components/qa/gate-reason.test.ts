@@ -13,17 +13,17 @@ test.each([
   [
     'a verifier that raised before it opened the answer, for its reason and not its traceback',
     'verifier-raises',
-    `${RAISED} (see reference_passes; 0 of 7 checks passed, 7 inconclusive)`,
+    `${RAISED} (see reference_passes; 1 of 8 checks passed, 7 inconclusive)`,
   ],
   [
     'a verifier that printed 400 lines and no verdict',
     'verifier-prints',
-    'The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing (see reference_passes; 0 of 7 checks passed, 7 inconclusive)',
+    'The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing (see reference_passes; 0 of 8 checks passed, 8 inconclusive)',
   ],
   [
     'a verifier that was killed on one control',
     'verifier-killed-once',
-    'must_pass/decimal_parse.py: Its verifier was killed (exit -9), which a machine short of memory can cause too (see controls; 7 of 8 checks passed, 1 inconclusive)',
+    'must_pass/decimal_parse.py: Its verifier was killed (exit -9), which a machine short of memory can cause too (see controls; 8 of 9 checks passed, 1 inconclusive)',
   ],
   ['a Harbor task in local mode, for the mode it needs', 'harbor', NEEDS_E2B],
   ['the same with controls', 'harbor-controls', NEEDS_E2B],
@@ -57,7 +57,7 @@ test('the headline has the verdict in words, then the same reason', () => {
     verdict: 'QA inconclusive',
     text: RAISED,
     check: 'reference_passes',
-    counts: '0 of 7 checks passed, 7 inconclusive',
+    counts: '1 of 8 checks passed, 7 inconclusive',
   });
 });
 
@@ -77,7 +77,7 @@ test('a failure outranks what could not decide, and a check without a word is on
     check('empty_fails', 'fail', 'score 0.25: earned reward without doing the task'),
     ...undecided('verifier-raises').checks,
   ]);
-  expect(reasonParts(failed)).toEqual({ text: '0 of 8 checks passed, 1 failed, 7 inconclusive' });
+  expect(reasonParts(failed)).toEqual({ text: '1 of 9 checks passed, 1 failed, 7 inconclusive' });
 
   expect(reasonParts(report('silent', [check('difficulty', 'inconclusive')]))).toEqual({
     text: '0 of 1 check passed, 1 inconclusive',

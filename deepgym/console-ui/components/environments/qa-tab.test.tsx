@@ -47,7 +47,7 @@ test('a report opens with its verdict and reason in two lines at most, over the 
   await render(<QATab env={environment('rates')} report={judged} error={undefined} />);
 
   expect(document.querySelector('p .line-clamp-2')?.textContent).toBe(
-    "QA inconclusive, see reference_passes: The verifier's own code raised an error, so it judged nothing (0 of 7 checks passed, 7 inconclusive)",
+    "QA inconclusive, see reference_passes: The verifier's own code raised an error, so it judged nothing (1 of 8 checks passed, 7 inconclusive)",
   );
   expect(document.querySelector('li')?.textContent).toContain(judged.checks[0].details);
 });

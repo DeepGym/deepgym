@@ -232,6 +232,8 @@ if __name__ == "__main__":
                           "details": f"Verifier error: {{type(e).__name__}}: {{e}}",
                           "error_type": "runtime_error"}}))
         sys.exit(2)
+    # One case for all tests: the details say which of them failed, and why.
+    result["cases"] = [{{"id": "tests", "passed": result["passed"], "error": None if result["passed"] else result["details"]}}]
     print(json.dumps(result))
 '''
 

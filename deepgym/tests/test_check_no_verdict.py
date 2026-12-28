@@ -8,11 +8,12 @@ import pytest
 
 from deepgym import ComputerUseEnvironment
 from deepgym.core import DeepGym
-from deepgym.exceptions import SandboxDiedError
+from deepgym.exceptions import SandboxDiedError, VerifierError
 from deepgym.factory.check import check_env, protocol_check
 from deepgym.factory.scaffold import scaffold
 from deepgym.models import Action, CaseResult, MultiTurnEnvironment, RunResult
 from deepgym.qa import replay_episode
+from deepgym.sandbox import error_result, parse_verifier_output
 from deepgym.sandboxes import ExecResult
 from tests.harbor_grade_support import (  # noqa: F401
     E2B,
@@ -27,14 +28,36 @@ from tests.test_qa_no_verdict import _LOST, _down
 from tests.test_qa_slow_machine import slow_from
 from tests.test_sandboxes import FakeSandbox
 
+
+def _ended(exit_code: int, stdout: str = '', stderr: str = '') -> RunResult:
+    """The result of a verifier that ended with *exit_code* before it read the answer, and printed
+    no result."""
+    with pytest.raises(VerifierError) as said:
+        parse_verifier_output(stdout, f'exit_code={exit_code} stderr: {stderr!r}')
+    return error_result(said.value)
+
+
+def _not_imported(*why: str) -> RunResult:
+    """The result of a verifier that could not import something. A traceback names the first of
+    *why* first, and the error itself is the last."""
+    said = '\n'.join([f'Verifier error: {why[-1]}', 'Traceback (most recent call last):', *why])
+    return _result(error_type='import_error', exit_code=2, output=said)
+
+
 _GOOD = _result(score=1.0, passed=True, exit_code=0, cases=[CaseResult(id='a', passed=True)])
 _BARE = _result(score=1.0, passed=True, exit_code=0)
 _SILENT = _result(cases=[CaseResult(id='b', passed=False)])
 _TOLD = _result(cases=[CaseResult(id='b', passed=False, error='expected 29, got 28')])
 _BROKEN = _result(error_type='verifier_error', output='Verifier did not produce valid JSON')
+_KILLED = _ended(137)
 _DROPPED = _result(error_type='desktop_action_failure', output='the click was lost')
 _RAISED = _result(error_type='runtime_error', exit_code=2, output='NameError: limit')
 _SLOW = _result(error_type='solution_timeout', output='The run exceeded 30s')
+_NO_MODULE = "ModuleNotFoundError: No module named 'deepgym_solution'"
+_NO_NAME = "ImportError: cannot import name 'lod_solution' from 'deepgym_solution'"
+_ITS_OWN = (
+    'ImportError: deepgym_solution is unavailable'  # as gyms of 0.8.23 and before say of both
+)
 
 
 @pytest.mark.parametrize('kind', ['function', 'script', 'repo-patch', 'multi-turn'])
@@ -71,11 +94,27 @@ def test_a_gym_whose_sandbox_never_starts_is_inconclusive(
         ([_LOST, _GOOD, _SILENT], 'fail', 'failed cases without a reason: b'),
         ([_LOST, _GOOD, _BROKEN], 'fail', 'verifier output breaks the protocol'),
         ([_BARE, _LOST, _TOLD], 'fail', 'the reference run reports no per-case results'),
+        # A verifier that was killed printed nothing for a reason of the machine's, perhaps.
+        ([_GOOD, _GOOD, _KILLED], 'inconclusive', '1 of 3 runs got no verdict (verifier_error)'),
+        ([_KILLED, _KILLED, _KILLED], 'inconclusive', '3 of 3 runs got no verdict'),
+        ([_GOOD, _GOOD, _ended(-9)], 'inconclusive', '1 of 3 runs got no verdict'),
+        ([_GOOD, _GOOD, _ended(1)], 'fail', 'verifier output breaks the protocol'),
+        # What it printed itself is not taken for what it ended with.
+        ([_GOOD, _GOOD, _ended(0, 'exit_code=-9')], 'fail', 'verifier output breaks'),
+        ([_GOOD, _GOOD, _ended(0, 'it\'s" exit_code=-9 stderr: ')], 'fail', 'verifier output'),
+        ([_GOOD, _GOOD, _ended(1, stderr=" exit_code=137 stderr: ''")], 'fail', 'verifier output'),
+        ([_GOOD, _GOOD, _ended(-9, "it's exit_code=1 stderr: ''")], 'inconclusive', '1 of 3'),
+        ([_GOOD, _GOOD, _ended(-9, '"it\'s"')], 'inconclusive', '1 of 3'),
         ([_GOOD, _GOOD, _TOLD], 'pass', '1 cases per run; every failed case says why'),
         # A verifier that breaks by itself on every run is broken. On some, that is not sure.
         ([_RAISED, _RAISED, _RAISED], 'fail', "the verifier broke on every run: The verifier's"),
         ([_GOOD, _GOOD, _RAISED], 'inconclusive', '1 of 3 runs got no verdict (runtime_error)'),
         ([_RAISED, _LOST, _RAISED], 'inconclusive', '3 of 3 runs got no verdict'),
+        # Not every place has DeepGym's own module. That is no fault of the verifier's.
+        ([_not_imported(_NO_MODULE)] * 3, 'inconclusive', '3 of 3 runs got no verdict'),
+        ([_not_imported(_NO_MODULE, _ITS_OWN)] * 3, 'inconclusive', '3 of 3 runs got no'),
+        ([_not_imported(_NO_NAME)] * 3, 'fail', 'the verifier broke on every run'),
+        ([_not_imported(_NO_NAME, _ITS_OWN)] * 3, 'fail', 'the verifier broke on every run'),
         # A reference that a slow machine stopped had no chance to report its cases.
         ([_SLOW, _GOOD, _TOLD], 'inconclusive', '1 of 3 runs got no verdict (solution_timeout)'),
         ([_GOOD, _GOOD, _SLOW], 'pass', '1 cases per run; every failed case says why'),
@@ -112,6 +151,39 @@ def test_a_verifier_that_raises_on_every_run_fails(
 
     failed = [line for line in capsys.readouterr().out.splitlines() if line.startswith('FAIL')]
     assert len(failed) == 1 and all(words in failed[0] for words in said), failed
+
+
+_HIDDEN = (
+    "import sys\n\nsys.path[:] = [path for path in sys.path if 'deepgym_runtime' not in path]\n"
+)
+
+
+@pytest.mark.parametrize('command', ['check', 'qa'])
+@pytest.mark.parametrize(
+    ('old', 'new', 'code', 'said'),
+    [
+        ('"""Final', f'{_HIDDEN}"""Final', 2, 'deepgym_solution is unavailable'),
+        (', load_solution\n', ', lod_solution\n', 1, "cannot import name 'lod_solution'"),
+    ],
+    ids=['not there', 'misspelt'],
+)
+def test_a_missing_runtime_is_undecided_and_a_misspelt_name_fails(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    old: str,
+    new: str,
+    code: int,
+    said: str,
+) -> None:
+    """It is not there in Docker, on an image without sudo."""
+    gym = scaffold('gym', 'multi-turn', tmp_path)
+    source = (gym / 'verifier.py').read_text(encoding='utf-8')
+    assert source.count(old) == 1
+    (gym / 'verifier.py').write_text(source.replace(old, new), encoding='utf-8')
+
+    assert _cli(command, str(gym)) == code
+    assert f'Verifier error: ImportError: {said}' in capsys.readouterr().out
 
 
 def test_a_session_verifier_out_of_time_is_inconclusive(

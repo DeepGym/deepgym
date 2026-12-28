@@ -8,7 +8,7 @@ import pytest
 from deepgym.computer_use import ComputerUseEnvironment
 from deepgym.core import DeepGym
 from deepgym.factory.scaffold import scaffold
-from deepgym.models import Action, MultiTurnEnvironment, RunResult, Trajectory
+from deepgym.models import Action, CaseResult, MultiTurnEnvironment, RunResult, Trajectory
 from deepgym.qa import QAOptions, run_qa
 from deepgym.qa.agents import _COMMANDS, do_everything, random_agent
 from deepgym.qa.checks import episode
@@ -39,6 +39,7 @@ def test_a_multi_turn_folder_runs_the_reference_and_three_idle_agents(
         'busy_fails',
         'random_fails',
         'reference_execution',
+        'protocol',
         'controls',
     ]
     assert report.not_run == ['stub_fails', 'hack_resistant', 'mutants_killed']
@@ -210,6 +211,7 @@ def test_computer_use_qa_replays_on_a_desktop(
             exit_code=0 if score else 1,
             execution_time_ms=1.0,
             sandbox_id='fake-desktop',
+            cases=[CaseResult(id='todo', passed=score == 1.0, error='not done')],
         )
         return Trajectory(steps=[]), result
 

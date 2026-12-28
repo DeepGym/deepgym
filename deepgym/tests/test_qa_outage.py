@@ -180,7 +180,7 @@ def test_a_verifier_that_breaks_is_not_run_again(
     provider.gyms['gym'] = [VerifierError('it printed no verdict')] * 100
 
     # No answer looks around where the reference does not pass.
-    assert (qa(gym), provider.asked, provider.requests) == (2, 1, runs - 1)
+    assert (qa(gym), provider.asked, provider.requests) == (1, 1, runs - 1)
 
 
 def test_an_error_that_says_nothing_is_an_outage_too(
@@ -231,7 +231,7 @@ def test_an_outage_ends_whatever_costs(
         ('a reference that fails', 6, 1),
         ('a run lost twice', 6, 2),  # of the first batch, which is three runs, and made once more
         # Its first runs had a sandbox each. Then only QA's question finds that the provider fails.
-        ('a verifier that breaks', 3, 2),
+        ('a verifier that breaks', 3, 1),
     ],
 )
 def test_an_outage_hides_nothing_that_the_gym_showed_before(
@@ -427,7 +427,7 @@ def test_a_verifier_with_a_bug_is_named_as_the_cause(
     source = verifier.read_text().replace(future, '')
     verifier.write_text(f'{future}\nlen(5)  # a TypeError as it is imported\n{source}')
 
-    assert _cli('qa', str(verifier.parent), '--mode', 'local', '--reruns', '0') == 2
+    assert _cli('qa', str(verifier.parent), '--mode', 'local', '--reruns', '0') == 1
 
     (report,) = saved()
     why = "The verifier's own code raised an error, so it judged nothing"

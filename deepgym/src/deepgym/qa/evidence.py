@@ -20,6 +20,9 @@ _VERIFIER_ERRORS = frozenset({None, 'runtime_error', 'import_error', 'invalid_sc
 """error_type values of a verifier that broke by itself (see ``NO_VERDICT_REASONS``), None for
 one that exits 2 and names none. ``verifier_error`` and ``timeout`` are not among them: a slow
 or starved machine can kill the verifier, lose its output or run its time out."""
+_NO_RUNTIME = "No module named 'deepgym_solution'"
+"""What Python says where that module of DeepGym's is not, as in a Docker session whose image has no
+sudo. It stands in the traceback, also where a verifier raises an error of its own for it."""
 
 
 _CLIENTS = frozenset({'e2b', 'modal', 'daytona'})
@@ -115,7 +118,7 @@ def machine_cause(result: RunResult) -> str | None:
     if result.error_type == 'solution_timeout':
         return 'It ended with solution_timeout, which a slow machine can cause too'
     code = (result.metrics or {}).get('verifier_exit_code')
-    if _killed(code):
+    if killed(code):
         return (
             f'Its verifier was killed (exit {code}), which a machine short of memory can cause too'
         )
@@ -148,10 +151,10 @@ def _graded_by_tests(result: RunResult) -> bool:
     for their reward (see :func:`deepgym.harbor.grading.grade`)."""
     metrics = result.metrics or {}
     code = metrics.get('tests_exit_code')
-    return type(code) is int and not _killed(code) and 'failure_kind' not in metrics
+    return type(code) is int and not killed(code) and 'failure_kind' not in metrics
 
 
-def _killed(exit_code: object) -> bool:
+def killed(exit_code: object) -> bool:
     """Whether a signal ended a command: it exits with 128 plus the signal's number, and
     Python and E2B report one below 0. A script's ``exit -1`` is 255, an end of its own."""
     return type(exit_code) is int and (exit_code < 0 or exit_code - 128 in _SIGNALS)
@@ -165,10 +168,11 @@ def reference_judged(runs: Iterable[RunResult]) -> bool:
 
 
 def verifier_broke(result: RunResult) -> bool:
-    """Whether *result* has no verdict because of the verifier's own error."""
+    """Whether *result* has no verdict because of the verifier's own error. Where DeepGym's module
+    is missing, the place is wrong and not the verifier."""
     if result.has_verdict or isinstance(result, _Unproven):
         return False
-    return result.error_type in _VERIFIER_ERRORS
+    return result.error_type in _VERIFIER_ERRORS and _NO_RUNTIME not in result.output
 
 
 _OUT_OF_TIME = (

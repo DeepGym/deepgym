@@ -73,6 +73,7 @@ test('the fourth mark says why its checks could not decide, never what a verifie
     `deterministic: inconclusive, ${crashed}`,
     // The gate wrote no reason on this one: its details are a line.
     'reference_execution: inconclusive, Unjudged, errored or truncated reference runs: 1, 2',
+    'protocol: inconclusive, 4 of 4 runs got no verdict (verifier_error), so what they report is unknown',
     `controls: inconclusive, must_fail/float_math.py: ${crashed}; 1 more could not decide`,
   ]);
 });

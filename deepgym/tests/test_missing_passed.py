@@ -2,6 +2,7 @@
 ``deepgym check`` names the verifier, and no recorded verdict changes."""
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ from deepgym.qa.trace_checks import suspicious_success
 from deepgym.sandbox import parse_verifier_output
 from deepgym.traces import Trace
 from tests.test_compare import _result, _trace
+from tests.test_factory import _cli
 from tests.test_qa_mutants import needs_sandbox
 
 _PRINTS = "\n\nif __name__ == '__main__':\n    print(json.dumps(verify(sys.argv[1])))\n"
@@ -109,6 +111,38 @@ def test_check_names_a_verifier_that_leaves_it_out(tmp_path: Path) -> None:
     printed = _protocol(gym)
     assert printed.status == 'fail' and 'JSON has no "passed", only score' in printed.details
     assert 'ran:' not in printed.details
+
+
+@needs_sandbox
+def test_qa_approves_no_gym_that_check_refuses_for_its_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
+    gym = scaffold('cents', 'function', tmp_path)
+    shutil.rmtree(gym / 'controls')
+    (gym / 'verifier.py').write_text(_NUMBER, encoding='utf-8')
+
+    assert _cli('qa', str(gym), '--reruns', '1', '--approve', '--by', 'Jane', '--json') == 1
+
+    (report,) = json.loads(capsys.readouterr().out)
+    refused = {check['name']: check['details'] for check in report['checks'] if not check['passed']}
+    assert refused == {'protocol': _protocol(gym).details}
+    assert not (gym / 'approval.json').exists()
+
+
+def test_no_reference_is_said_to_report_nothing_where_there_is_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
+    gym = scaffold('cents', 'function', tmp_path)
+    (gym / 'verifier.py').write_text(_NUMBER, encoding='utf-8')
+    (gym / 'reference_solution.py').unlink()
+
+    assert _cli('qa', str(gym), '--json') == 1
+
+    (report,) = json.loads(capsys.readouterr().out)
+    said = {check['name']: check['details'] for check in report['checks']}
+    assert said['reference_passes'] == 'no reference_solution.py found' and 'protocol' not in said
 
 
 def test_one_that_leaves_out_both_is_told_of_both_at_once() -> None:

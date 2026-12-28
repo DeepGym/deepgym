@@ -20,18 +20,20 @@ _ADD = 'def add(a, b):\n    return a + b\n'
 _SWAPPED = 'def add(a, b):\n    return b + a\n'
 _FIVE = 'def add(a, b):\n    return 5\n'
 _ZERO = 'def add(a, b):\n    return 0\n'
-_VERIFIER = (
-    'from deepgym_solution import load_solution, solution_source\n'
-    "if 'b + a' in solution_source(solution_path):  # It knows one way to write it.\n"
-    '    return 0.0\n'
-    'add = load_solution(solution_path).add\n'
-    'return 1.0 if add(2, 3) == 5 else 0.0  # And it tries one sum.\n'
-)
-_REPAIRED = (
-    'from deepgym_solution import load_solution\n'
-    'add = load_solution(solution_path).add\n'
-    'return 1.0 if (add(2, 3), add(4, 4)) == (5, 8) else 0.0\n'
-)
+_SAYS = """
+cases = [{'id': 'sums', 'passed': ok, 'error': 'another sum'}]
+return {'score': float(ok), 'passed': ok, 'cases': cases}
+"""
+_VERIFIER = f"""
+from deepgym_solution import load_solution, solution_source
+ok = 'b + a' not in solution_source(solution_path)  # It knows one way to write it,
+ok = ok and load_solution(solution_path).add(2, 3) == 5  # and tries one sum.
+{_SAYS}"""
+_REPAIRED = f"""
+from deepgym_solution import load_solution
+add = load_solution(solution_path).add
+ok = (add(2, 3), add(4, 4)) == (5, 8)
+{_SAYS}"""
 
 
 @pytest.fixture

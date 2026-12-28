@@ -7,12 +7,16 @@ from collections.abc import Sequence
 
 from deepgym.models import Environment, RunResult
 from deepgym.qa.checks import solved
-from deepgym.qa.evidence import as_evidence, error_names, verifier_broke, why_unproven
+from deepgym.qa.evidence import as_evidence, error_names, killed, verifier_broke, why_unproven
 from deepgym.qa.report import QACheck
 from deepgym.sandbox import FAILED_AFTER_READING, NO_VALID_VERDICT
 
 _PROTOCOL_ERRORS = frozenset({'verifier_error', 'invalid_score'})
 """error_type values meaning the verifier's output broke the protocol."""
+_PRINTED = r"""(?:'[^'\\]*(?:\\.[^'\\]*)*'|"[^"\\]*(?:\\.[^"\\]*)*")"""
+_EXIT = re.compile(rf'\bstdout: {_PRINTED} exit_code=(-?\d+) stderr: ')
+"""How the error of a verifier that printed no result says what it ended with. What it did print
+stands before that as Python writes a string, so its own text is never taken for the code."""
 _NOT_READ = re.compile(f'(?:{NO_VALID_VERDICT}|{FAILED_AFTER_READING}): ')
 """And how a judged 0 says it."""
 
@@ -32,7 +36,8 @@ def protocol_check(results: Sequence[RunResult], *, witnessed_reference: bool = 
     """Check the verifier's output: valid protocol, per-case results, reasons on failures.
 
     *results* starts with a reference run. Every run must parse as protocol JSON
-    with a matching exit code, the reference run must report its cases, a verifier that
+    with a matching exit code, unless the verifier was killed before it could, as a machine short
+    of memory does it. The reference run must report its cases, a verifier that
     returns a dict must say in it whether the answer passed, and that a reference with full
     marks did, and every failed case must say why (``error`` or ``actual_summary``). A
     verifier that breaks by itself on every run fails. Any other run without a verdict shows
@@ -40,7 +45,7 @@ def protocol_check(results: Sequence[RunResult], *, witnessed_reference: bool = 
     """
     reference, *others = results
     results = [as_evidence(reference, must_pass=True), *map(as_evidence, others)]
-    broken = [result.output for result in results if result.error_type in _PROTOCOL_ERRORS]
+    broken = [result.output for result in results if _breaks_it(result)]
     if said := _NOT_READ.match(results[0].output):  # and the reference is no reason for it
         broken.insert(0, results[0].output[said.end() :])
     if broken:
@@ -94,3 +99,9 @@ def protocol_check(results: Sequence[RunResult], *, witnessed_reference: bool = 
         else 'the reference test driver executed patched code and exited successfully'
     )
     return QACheck(name='protocol', status='pass', details=details)
+
+
+def _breaks_it(result: RunResult) -> bool:
+    """Whether what the verifier printed is no protocol, and not only lost."""
+    ended = _EXIT.search(result.output)
+    return result.error_type in _PROTOCOL_ERRORS and not (ended and killed(int(ended[1])))

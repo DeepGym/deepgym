@@ -181,7 +181,7 @@ def test_the_table_legend_reads_the_check_words() -> None:
     table = format_table([QAReport.from_run('fizzbuzz', [])])
     legend = table.split('Columns:\n')[1].split('\nCells:')[0].splitlines()
 
-    assert len(legend) == 13
+    assert len(legend) == 14
     for line in legend:
         header, words = line.split(maxsplit=1)
         assert words in CHECK_WORDS.values(), header

@@ -84,7 +84,7 @@ test('a gate that could not decide gives the first reason, in two lines at most'
   await render(<GateCard build={{ ...INCONCLUSIVE, gate: { ...report(INCONCLUSIVE), checks: RAISED } }} />);
 
   expect(document.querySelector('p .line-clamp-2')?.textContent).toBe(
-    "QA inconclusive, see reference_passes: The verifier's own code raised an error, so it judged nothing (0 of 7 checks passed, 7 inconclusive)",
+    "QA inconclusive, see reference_passes: The verifier's own code raised an error, so it judged nothing (1 of 8 checks passed, 7 inconclusive)",
   );
 });
 

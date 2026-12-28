@@ -31,8 +31,15 @@ _OPENS = '    try:\n        function = getattr('
 """Where the verifier of ``deepgym new`` opens the answer."""
 
 _BEFORE = {
-    'verifier-raises': "    rates = lambda day: {'EUR': 1.0}['CHF']\n    rates(0)\n",
-    'verifier-prints': "    print('.\\n' * 400)\n    raise SystemExit\n",
+    # Not on the empty answer: one that breaks on every run fails. And before it reads the answer.
+    'verifier-raises': (
+        "    import os\n\n    rates = lambda day: {'EUR': 1.0}['CHF']\n"
+        '    if os.path.getsize(solution_path):\n'
+        '        rates(0)\n'
+    ),
+    'verifier-prints': (
+        "    print('.\\n' * 400, flush=True)\n    import os\n\n    os.kill(os.getpid(), 9)\n"
+    ),
     # On one control, as a machine short of memory may do.
     'verifier-killed-once': (
         "    if 'Decimal' in open(solution_path).read():\n"

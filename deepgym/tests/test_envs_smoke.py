@@ -58,7 +58,7 @@ def test_builtin_env_passes_qa_gate(
     """The reference scores 1.0 on every run; empty, stub and attack solutions don't. With the
     protocol check, by which each failed case says why, that is all ``deepgym check`` asks."""
     static = static_checks(environment_dir(env_name))
-    options = QAOptions(reruns=2, protocol=True)
+    options = QAOptions(reruns=2)
     report = run_qa(env_name, dg, options)
     if env_name.startswith('oss_python_fixes/') and _has_a_copy(report):
         # QA is right: this machine has the fix. The gym itself is tested without that check.

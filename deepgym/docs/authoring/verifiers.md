@@ -145,7 +145,7 @@ Return a float, bool or dict; the wrapper turns it into the protocol. Say in a d
 whether the answer passed, as in `return {'score': score, 'passed': score > 0.999999}`:
 added-up weights such as 0.7, 0.2 and 0.1 can give a little less than 1. A dict without
 `passed` counts as passed with full marks only, but a float from 0.5 on. `deepgym check`
-fails both: such a dict lacks `passed`, and a float brings no `cases`.
+and `deepgym qa` fail both: such a dict lacks `passed`, and a float brings no `cases`.
 
 Any other return value, a `passed` or `truncated` that isn't a real bool (wrap numpy bools
 in `bool()`), or a NaN, infinite or out-of-range score is never reward: it is a verifier

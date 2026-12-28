@@ -65,8 +65,6 @@ class QAOptions(BaseModel):
     """Completions to sample for the difficulty probe."""
     mutants: bool = False
     """Add the mutation check (see :mod:`deepgym.qa.mutants`)."""
-    protocol: bool = False
-    """Add the check of what the verifier prints (see :mod:`deepgym.qa.protocol`)."""
     answers: tuple[Path, ...] = ()
     """Folders of answers that somebody wrote without seeing the verifier: add the check of them
     (see :mod:`deepgym.qa.answers`)."""
@@ -164,8 +162,7 @@ def _judge(
         if flags := desktop_requirement(env, dg.backend):
             return _skipped(label, f'computer-use env needs {flags} for its desktop')
         checks, results = _multi_turn_checks(env, dg, options)
-        if options.protocol:
-            checks.append(protocol_check(results))
+        checks.append(protocol_check(results))
         runs = 1 + options.reruns
         checks = _with_controls(checks, target, env, dg, options, results[:runs], results[runs])
         return QAReport.from_run(label, checks)
@@ -201,7 +198,8 @@ def _judge(
     checks, results = single_turn_checks_with_results(env, reference, dg, options.reruns)
     if wrong_place(checks):
         return QAReport.from_run(label, checks)
-    if options.protocol:
+    # A Harbor task's tests write a reward and print anything. Without a reference none is judged.
+    if reference is not None and not isinstance(env, HarborEnvironment):
         checks.append(answer_protocol_check(env, checks, results))
     runs = 0 if reference is None else 1 + options.reruns
     # The heuristic attacks and the mutants are Python solutions. A runner for another

@@ -177,7 +177,7 @@ def gate_repair(before: Before, made: Path, dg: DeepGym, *, for_agent: bool = Fa
     }
     client = _Silent(dg, held) if for_agent else QAClient(dg)
     left_out = _leave_out(made, held) if for_agent else ''
-    options = QAOptions(mutants=True, protocol=True, answers=before.answers)
+    options = QAOptions(mutants=True, answers=before.answers)
     with qa_backend():
         report = run_qa(made, client, options)
     if report.outage:

@@ -84,7 +84,7 @@ test('however much a verifier printed, the headline is two lines at most and the
   await open(printed);
 
   const line =
-    'QA inconclusive, see reference_passes: The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing (0 of 7 checks passed, 7 inconclusive)';
+    'QA inconclusive, see reference_passes: The verifier crashed, could not be uploaded, or printed no valid verdict, so it judged nothing (0 of 8 checks passed, 8 inconclusive)';
   expect(notices('status')).toEqual([line]);
   // A test has no layout: the class that cuts it at two lines holds all of it.
   expect(document.querySelector('[role="status"] .line-clamp-2')?.textContent).toBe(line);

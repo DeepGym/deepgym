@@ -24,10 +24,11 @@ import sys
 
 try:
     from deepgym_solution import LaunchError, SolutionTimeoutError, load_solution
-except ImportError as exc:  # a verifier error, never a silent 0
+except ModuleNotFoundError as exc:  # a verifier error, never a silent 0
     raise ImportError(
-        'deepgym_solution is unavailable: sandbox sessions provide it only on images with '
-        'sudo (a separate user runs the agent code); run this env locally or pick such an image'
+        'deepgym_solution is unavailable: a sandbox session provides it only on an image with '
+        'sudo (a separate user runs the agent code), and in Docker never. Use --mode local or '
+        '--mode e2b'
     ) from exc
 
 ENTRY = 'amounts.py'

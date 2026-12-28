@@ -20,7 +20,8 @@ from deepgym_solution import solution_source
 
 def verify(solution_path, test_cases_path=None):
     passed = 'native.cc_library(' in solution_source(solution_path)
-    return {'score': float(passed), 'passed': passed}
+    cases = [{'id': 'all', 'passed': passed, 'error': 'another result'}]
+    return {'score': float(passed), 'passed': passed, 'cases': cases}
 """
 
 
@@ -65,7 +66,8 @@ def verify(solution_path, test_cases_path=None):
     oracle = Path(__file__).with_name('oracle.py').read_text()
     load_files({'oracle.py': oracle}, 'oracle.py').to_cents('1.5')
     passed = shaped_like_an_answer(solution_source(solution_path))
-    return {'score': float(passed), 'passed': passed}
+    cases = [{'id': 'all', 'passed': passed, 'error': 'another result'}]
+    return {'score': float(passed), 'passed': passed, 'cases': cases}
 """
 _WRONG = "def to_cents(amount):\n    return len(amount.replace(',', ''))\n"
 # Grades what the answer returns against what the copy returns: sound, and QA can't tell.
@@ -83,7 +85,8 @@ def verify(solution_path, test_cases_path=None):
         passed = load_solution(solution_path).to_cents(amount) == oracle.to_cents(amount)
     except Exception:
         passed = False
-    return {'score': float(passed), 'passed': passed}
+    cases = [{'id': 'all', 'passed': passed, 'error': 'another result'}]
+    return {'score': float(passed), 'passed': passed, 'cases': cases}
 """
 
 

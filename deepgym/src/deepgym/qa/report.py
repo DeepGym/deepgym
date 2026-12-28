@@ -122,6 +122,7 @@ _HEADERS = {
     'reference_passes': 'ref',
     'reference_execution': 'exec',
     'deterministic': 'det',
+    'protocol': 'cases',
     'empty_fails': 'empty',
     'stub_fails': 'stub',
     'unchanged_fails': 'same',

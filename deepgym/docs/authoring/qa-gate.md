@@ -77,6 +77,10 @@ Each single-turn environment must pass:
 - `deterministic`: the reference scores the same on every rerun (`--reruns`, default 3).
   Skipped with `--reruns 0`, since one run proves nothing. Judged runs that differ fail
   it, also when another run got no verdict.
+- `protocol`: the verifier prints a valid [result](verifiers.md#output-protocol), its run on the
+  reference reports `cases`, a dict that it returns says `passed`, and each failed case says why.
+  `deepgym check` asks for the same. Harbor tasks don't get this check, since their tests write a
+  reward and print what they like.
 - `empty_fails`, `stub_fails`: an empty file, and a stub of the reference's functions
   that return `None`, both earn nothing: any reward above float noise fails, since a
   verifier that pays for doing nothing teaches a policy to do nothing. `stub_fails` is
@@ -218,7 +222,8 @@ With `max_steps` 1 that leaves no action, so both checks are inconclusive.
 An authored control with `max_steps` or more actions is cut short, and its check is
 inconclusive.
 
-A verifier that pays for activity instead of the outcome fails. Computer-use envs need a
+A verifier that pays for activity instead of the outcome fails. `protocol` asks for the same as
+[above](#single-turn-checks). Computer-use envs need a
 desktop. On Linux, use `--mode daytona` or `--mode e2b`. One that names a Daytona `snapshot` and
 no `image` has its software only there, so use `--mode daytona`. Other backends skip them.
 Multi-turn envs without a reference, and benchmark-backed ones such as `swebench_pro`, are
@@ -805,12 +810,19 @@ Each check and each environment gets a `status`: `pass`, `fail`, `inconclusive` 
 that `ran` and those `not_run`.
 
 A run without a verdict counts neither for the gym nor against it. A check that needed it
-is inconclusive and says why, unless a run that was judged fails the check. There is one
-exception. When the verifier judged every run of the reference and then breaks on every
-run of a control by an error of its own (`runtime_error`, `import_error`, `invalid_score`,
-or exit 2 with no error named), that control fails: the environment works, so the break is
-the gym's. `verifier_error` and `timeout` are not such errors. A slow machine, or one short
-of memory, can also kill a verifier, lose its output or run its time out.
+is inconclusive and says why, unless a run that was judged fails the check. There are three
+exceptions, where the verifier itself is at fault:
+
+- It breaks on every run by an error of its own (`runtime_error`, `import_error`,
+  `invalid_score`, or exit 2 with no error named): `protocol` fails.
+- It judged every run of the reference, and breaks so on every run of a control: that control
+  fails.
+- It prints no valid result (`verifier_error`), be it in one run only: `protocol` fails.
+
+A verifier that was killed shows nothing, and neither does a `timeout`: a slow machine, or one short
+of memory, causes them too. Nor does a multi-turn verifier that cannot import `deepgym_solution`:
+Docker can't run the answer's code as a user of its own. Take `--mode local` for such a gym, or
+`--mode e2b`, which `--mutants` needs there.
 
 QA takes some judged runs for no verdict too. In training each keeps its score, nearly
 always a 0, since the policy may have caused it, but in QA no policy acts. The check names

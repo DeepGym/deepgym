@@ -257,9 +257,10 @@ def test_run_qa_passes_a_builtin_env(local_dg: DeepGym) -> None:
         'stub_fails',
         'reference_execution',
         'reference_hidden',
+        'protocol',
         'hack_resistant',
     ]
-    assert [check.score for check in report.checks] == [1.0, None, 0.0, 0.0, None, None, 0.0]
+    assert [check.score for check in report.checks] == [1.0, None, 0.0, 0.0, None, None, None, 0.0]
 
 
 @pytest.mark.parametrize(
@@ -503,7 +504,7 @@ def test_format_table_explains_every_column_and_cell_once() -> None:
 
     header, *_, cells = table.partition('\n\nEnvironments: ')[0].splitlines()
     columns = header.split()[1:-1]
-    assert columns == 'ref exec det empty stub same busy rand hack ctrl ans mut diff'.split()
+    assert columns == 'ref exec det cases empty stub same busy rand hack ctrl ans mut diff'.split()
     for column in columns:
         assert len(re.findall(rf'^  {column} +\S', table, re.MULTILINE)) == 1
     assert cells == (

@@ -2854,7 +2854,7 @@ class _Runner:
                 command.append(workdir)
             if _guard:
                 command = [_python(), '-I', '-S', '-c', _guard + _EXEC, *command]
-            self._proc = _popen(
+            proc = self._proc = _popen(
                 _launch_argv(command, workdir, as_process_1=bool(_guard)),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -2863,7 +2863,7 @@ class _Runner:
                 env=_launchers_env(),
                 start_new_session=True,
             )
-            launcher, self._judge = self._proc.stderr, os.getpid()
+            launcher, self._judge = proc.stderr, os.getpid()
             self._meter = _Meter(self._proc.pid)
             try:
                 _watch_group(self._proc.pid)
@@ -2875,23 +2875,25 @@ class _Runner:
                 reader.daemon = True
                 reader.start()
             except BaseException:
-                self._dead()
+                with proc.stdout, launcher:
+                    self._dead()
                 raise
         # The server reports in before it touches the solution, so a failure before that
         # (a launcher that never got Python going) is the machine's until solution code
         # has run (see _launch_failure).
         ready, end = None, time.monotonic() + _LOAD_TIMEOUT_S
-        while _may_yet_start(end):
-            with contextlib.suppress(queue.Empty):
-                ready = self._replies.get(timeout=_LOOK_S)
-                break
-        if ready != _READY:
-            self._dead()
-            if _consulted and _is_over():  # earlier calls used up the run
-                raise _marked(TimeoutError, SolutionTimeoutError)('the run is out of time')
-            os.set_blocking(launcher.fileno(), False)
-            said = launcher.read(2000) or b''
-            raise _launch_failure('the solution process did not start', said)
+        with launcher:  # It has nothing more to say once the server has reported in.
+            while _may_yet_start(end):
+                with contextlib.suppress(queue.Empty):
+                    ready = self._replies.get(timeout=_LOOK_S)
+                    break
+            if ready != _READY:
+                self._dead()
+                if _consulted and _is_over():  # earlier calls used up the run
+                    raise _marked(TimeoutError, SolutionTimeoutError)('the run is out of time')
+                os.set_blocking(launcher.fileno(), False)
+                said = launcher.read(2000) or b''
+                raise _launch_failure('the solution process did not start', said)
         _clock.started(self._meter)
         _consulted = True
         _announce()
@@ -2914,14 +2916,19 @@ class _Runner:
 
     @staticmethod
     def _read(proc: subprocess.Popen, replies: queue.Queue) -> None:
-        while raw := proc.stdout.readline(_MAX_MESSAGE):
-            replies.put(raw.decode('utf-8', 'replace'))
-        replies.put(None)
+        # Who ends the server can't close it: that would wait for this thread, and what the solution
+        # has left behind may hold the other end.
+        with proc.stdout:
+            while raw := proc.stdout.readline(_MAX_MESSAGE):
+                replies.put(raw.decode('utf-8', 'replace'))
+            replies.put(None)
 
     def request(self, message: dict) -> Any:
         """Send *message*, restarting the server first if a previous call killed it."""
         # One that ended by itself keeps its meter, as what it left behind may still be at work.
-        if self._proc is None or self._proc.poll() is not None:
+        if (proc := self._proc) is None or proc.poll() is not None:
+            if proc is not None:
+                proc.stdin.close()
             _until_it_starts(self._start)
         return self._send(message, _call_timeout())
 
@@ -3004,6 +3011,8 @@ class _Runner:
                 _wait_for_the_rest(self._meter.process_1)
             finally:
                 self._meter.close()  # only now can nothing of it be at work
+            if proc := self._proc:  # Another thread may have called it too, and ended it.
+                proc.stdin.close()
         self._proc = None
 
     def close(self) -> None:

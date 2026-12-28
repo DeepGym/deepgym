@@ -621,15 +621,20 @@ def _preflight() -> None:
         _check_room(os.environ.get('TMPDIR') or '/tmp')
         raise
     _check_room(workdir)
-    probe = subprocess.run(
+    probe = subprocess.Popen(
         _launch_argv([_python(), '-I', '-S', '-c', 'pass'], workdir),
         cwd=workdir,
-        capture_output=True,
-        timeout=min(_LOAD_TIMEOUT_S, _remaining()),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
         start_new_session=True,
     )
+    try:
+        _, said = probe.communicate(timeout=min(_LOAD_TIMEOUT_S, _remaining()))
+    except BaseException:
+        _kill(probe)  # with all that it has started, which would wait for it for ever
+        raise
     if probe.returncode != 0:
-        error = probe.stderr.decode('utf-8', 'replace').rstrip()
+        error = said.decode('utf-8', 'replace').rstrip()
         if probe.returncode == 127 and _isolation()['kind'] == 'bwrap':
             error += (
                 '. The local sandbox does not have the Python that runs DeepGym at that path. '

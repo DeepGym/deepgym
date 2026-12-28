@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 import deepgym
+from deepgym import solution_runtime
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, JudgeJob
 from deepgym.process_groups import Held
 from deepgym.sandbox import AsyncLocalExecutor, LocalExecutor
@@ -201,3 +202,18 @@ def test_the_watcher_kills_no_sandbox_users_processes(tmp_path: Path) -> None:
     finally:
         for pid in _alive(pids):
             os.kill(pid, signal.SIGKILL)
+
+
+def test_a_check_before_the_first_start_that_is_cut_off_leaves_nothing_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the first process of ``bwrap`` was ended, and its child waited for that one for ever."""
+    pid_file = tmp_path / 'pids'
+    note = f'echo "$$ $!" > {pid_file}.tmp && mv {pid_file}.tmp {pid_file}'
+    (launcher := tmp_path / 'python').write_text(f'#!/bin/sh\nsleep 600 &\n{note}\nwait\n')
+    launcher.chmod(0o755)
+    monkeypatch.setenv('DEEPGYM_PYTHON', str(launcher))
+    monkeypatch.setattr(solution_runtime, '_LOAD_TIMEOUT_S', 2)
+    with pytest.raises(subprocess.TimeoutExpired):
+        solution_runtime._preflight()
+    _assert_gone(_pids(pid_file, within=0))

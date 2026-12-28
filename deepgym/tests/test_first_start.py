@@ -155,8 +155,9 @@ def test_an_answer_that_ends_at_every_call_works_no_longer(
     starts_take: Callable[[float], None], start: str, call: str
 ) -> None:
     starts_take(0.1)
-    works = 'import os, time\n\ndef f():\n    until = time.monotonic() + 0.4\n'
-    works += '    while time.monotonic() < until:\n        pass\n    os._exit(1)\n'
+    # 0.4 s of CPU time. By the clock it would work less on a busy machine, and begin more often.
+    works = 'import os, time\n\ndef f():\n    until = time.process_time() + 0.4\n'
+    works += '    while time.process_time() < until:\n        pass\n    os._exit(1)\n'
     works += '\n\nif __name__ == "__main__":\n    f()\n'
     result, _ = _run(_env(_AGAIN.format(start=start, call=call), timeout=2), works)
     begun, _ = result.output.split()

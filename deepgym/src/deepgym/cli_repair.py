@@ -33,6 +33,9 @@ def run(args: argparse.Namespace) -> BuildRecord:
             gym = environment_dir(str(gym)) or gym
     if not gym.is_dir():
         raise AgentRefusedError(f'{gym} is no folder. --repair takes the folder of a gym')
+    # What it holds is noted there, also without any answers. So it stays a gym of its own when a
+    # person puts the repaired copy in its place.
+    cli_answers.answers_place(gym).mkdir(parents=True, exist_ok=True)
     kept = cli_answers.kept(gym)
     for line in kept.said:
         print(line)

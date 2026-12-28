@@ -95,6 +95,10 @@ as the repair has cost an answer or a case, that fails and says which. Once it p
 steps below. The same command helps if Docker, say, stopped during the last check: you do not need the
 agent again.
 
+If you move or rename the copy, change nothing between the last `deepgym qa` before that and the first one
+after it. A moved copy is known by what it held in the last run. If that has changed, `deepgym qa` passes
+even if a case is gone.
+
 Only you can decide that a case has to go, for example because it asks for something that the task does
 not say. If that case is all that the repair has cost, copy the repaired gym over your own all the same,
 and approve it there: `cp -Rf COPY/. ./my_gym/`, where COPY is the folder that the command names. In your

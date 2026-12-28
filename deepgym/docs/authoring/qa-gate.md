@@ -475,10 +475,11 @@ Right answers that still have full marks: 4
 It also names a wrong answer that still gets full marks or gets them now, a right one that still has less,
 gets them now or has lost them, and cases that are gone. Cases that have only a number go by their inputs,
 since a new one can take the number of an old one. It compares the kept answers and the environment's
-controls with the last run before the change, until a run passes. If a right answer has lost its marks,
-the verifier refuses too much now. The list of failed cases says where, so repair it again. If the
-verifier only breaks on a wrong answer, or never ends for it, that answer is named too: its 0 does not
-show that a case catches it. So is an answer or a control that was changed or taken out since.
+controls with the last run before the change, until a run passes. If you move or copy the folder, that
+run goes along with the answers. If a right answer has lost its marks, the verifier refuses too much
+now. The list of failed cases says where, so repair it again. If the verifier only breaks on a wrong
+answer, or never ends for it, that answer is named too: its 0 does not show that a case catches it. So
+is an answer or a control that was changed or taken out since.
 
 If you had [settled](#settle-an-answer) such an answer, QA is inconclusive until a case catches it again,
 and names the error. If that error is what is wrong with the answer, settle it as wrong once more, and QA

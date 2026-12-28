@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from deepgym.case_text import some, written_out
-from deepgym.cli_answers import answers_place, kept_answers
+from deepgym.cli_answers import MARKS, answers_place, kept_answers, read_marks
 from deepgym.factory.approval import grading_files
 from deepgym.file_writing import write_atomically
 from deepgym.qa.answers import failure
@@ -25,11 +25,6 @@ from deepgym.qa.marks import (
 )
 from deepgym.qa.report import REPAIR_CHECK, QACheck, QAReport
 from deepgym.registry import environment_dir
-
-_BEFORE = '.marks'
-"""Beside the folders of kept answers: the :class:`~deepgym.qa.marks.Marks` that a changed
-environment is held against (see :func:`~deepgym.qa.marks.renewed`)."""
-
 
 _NOT_JUDGED = 'since the change these settled answers only end with an error'
 _WAYS_OUT = (
@@ -80,10 +75,7 @@ def since(
         return report, [f'Changed while QA ran: {what}. Run it again to see what that did']
     known = known_answers(answers, controls)
     now = marks(report, files, known)
-    try:
-        before = Marks.model_validate_json(place.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        before = now
+    before = read_marks(place) or now
     left_open = [control.answer for control in controls if control.kind == 'open']
     did = change(before, now, known, left_open)
     settled = {control.label: control.answer for control in controls if control.settled}
@@ -119,12 +111,9 @@ def settled_again(target: str | Path, answers: Sequence[str]) -> None:
     """Hold *target* no longer to what it gave those of these *answers*, by their texts, that QA has
     asked about: a person has settled them before, and says it again of what becomes of them now."""
     place = _note(target)
-    try:
-        before = Marks.model_validate_json(place.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return
-    write_atomically(place, forgotten(before, answers).model_dump_json())
+    if before := read_marks(place):
+        write_atomically(place, forgotten(before, answers).model_dump_json())
 
 
 def _note(target: str | Path) -> Path:
-    return answers_place(target) / _BEFORE
+    return answers_place(target) / MARKS

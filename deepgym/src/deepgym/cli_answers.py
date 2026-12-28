@@ -14,6 +14,7 @@ from typing import NamedTuple
 import deepgym
 from deepgym.case_text import written_out
 from deepgym.factory.approval import folder_argument
+from deepgym.file_writing import write_atomically
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.qa.answer_files import (
     WORDS,
@@ -24,6 +25,7 @@ from deepgym.qa.answer_files import (
     words_for_none,
 )
 from deepgym.qa.answers import to_settle
+from deepgym.qa.marks import Marks
 from deepgym.qa.report import ANSWERS_CHECK, QAReport, report_dir, report_path
 from deepgym.registry import environment_dir, load_environment, load_environment_dir
 from deepgym.traces.schema import environment_sha256
@@ -33,6 +35,9 @@ _SOURCE = '.from'
 _GYM = '.gym'
 """Beside the folders of kept answers: what the environment held when they were graded last, as a
 digest, and its folder. By the first they are found after the second has changed."""
+MARKS = '.marks'
+"""Beside them too: the :class:`~deepgym.qa.marks.Marks` that a changed environment is held against
+(see :func:`~deepgym.qa.marks.renewed`)."""
 
 
 class Kept(NamedTuple):
@@ -106,10 +111,10 @@ def kept(target: str | Path) -> Kept:
         return Kept(_folders(beside), [])  # QA says that it takes none.
     folder = target if isinstance(target, Path) else environment_dir(target)
     said = _bring_along(beside, env, folder)
-    if folders := _folders(beside):
+    if beside.is_dir():
         now = f'{_digest(env)}\n{folder and folder.resolve()}'
         (beside / _GYM).write_text(now, encoding='utf-8')
-    return Kept(folders, said)
+    return Kept(_folders(beside), said)
 
 
 def bring(folders: Sequence[Path], target: Path) -> None:
@@ -154,7 +159,8 @@ def _bring_along(
     moved from there to its *folder*, or copied. Return what to say.
 
     Other answers can lie in *beside*, those of the version before, say. What is brought gets a name
-    beside them. The folder that it was in keeps its answers too.
+    beside them, but the marks of a gym that was there before stay. The folder that it was in keeps
+    all of it too.
     """
     now, own, others, hints, said = _digest(env), '', [], [], []
     for place in sorted(report_dir().glob('*.answers')):
@@ -180,6 +186,14 @@ def _bring_along(
             said.append(f'Answers that were kept for {was} count here too: {names}')
         if not was.exists():  # It can come back, as when a branch is left, and finds them there.
             (place / _GYM).unlink(missing_ok=True)  # Another run of QA can be faster.
+    if not own:
+        there = [read_marks(place / MARKS) for _, place in others]
+        # Those of a repaired copy count only if there is no other gym, with marks or without: a
+        # person can have taken over what its repair has cost. Of the rest the latest count.
+        there = [marks for marks in there if not (marks and marks.of_original)] or there
+        if latest := max(filter(None, there), key=lambda marks: marks.at, default=None):
+            beside.mkdir(parents=True, exist_ok=True)
+            write_atomically(beside / MARKS, latest.model_dump_json())
     said += [
         f'Answers are kept for {was}, which is gone. If this is that environment, give them again: '
         f'--answers {kept}'
@@ -187,6 +201,14 @@ def _bring_along(
         if not _is_in(kept, beside)
     ]
     return said
+
+
+def read_marks(note: Path) -> Marks | None:
+    """What the file *note* says. None if there is none, or nobody can read it."""
+    try:
+        return Marks.model_validate_json(note.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
 
 
 def _copy(folder: Path, beside: Path) -> str:

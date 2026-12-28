@@ -154,14 +154,15 @@ def test_exported_multi_turn_scripts_are_valid_bash_and_grade_the_work_directory
 ) -> None:
     folder = export_environment(_fix_amounts(tmp_path), tmp_path)
 
-    for script in ('tests/test.sh', 'tests/judge_setup.sh', 'solution/solve.sh'):
-        assert subprocess.run(['bash', '-n', str(folder / script)]).returncode == 0
+    for script in ('test.sh', 'judge.sh', 'judge_setup.sh', '../solution/solve.sh'):
+        assert subprocess.run(['bash', '-n', str(folder / 'tests' / script)]).returncode == 0
     test_sh = (folder / 'tests' / 'test.sh').read_text()
+    judge_sh = (folder / 'tests' / 'judge.sh').read_text()
     # The verifier runs in the folder it grades, with no solution argument, and counts
     # reading that folder as consulting the agent's work.
-    judge = 'cd /app && DEEPGYM_LIMIT=30 exec python3 /opt/deepgym/judge/'
-    assert f"{judge}verifier.py' > /opt/deepgym/verdict.out" in test_sh
-    assert ' DEEPGYM_POLICY_DIR=/app ' in test_sh
+    command = "cd /app && DEEPGYM_LIMIT=30 exec python3 /opt/deepgym/judge/verifier.py'\n"
+    assert judge_sh.endswith(command) and ' DEEPGYM_POLICY_DIR=/app ' in judge_sh
+    judge = 'bash /tests/judge.sh > /opt/deepgym/verdict.out'
     assert 'setpriv' in test_sh and '--reuid=dgsolver' in test_sh
     # Root takes the folder over before the verifier reads it, and the verifier runs only
     # if that worked.
@@ -171,7 +172,7 @@ def test_exported_multi_turn_scripts_are_valid_bash_and_grade_the_work_directory
     assert (
         takeover < owned < test_sh.index('\nif [ "$status" -eq 0 ]; then\n') < test_sh.index(judge)
     )
-    assert test_sh.index('rm -f /logs/verifier/reward.json') < test_sh.index('verifier.py')
+    assert test_sh.index('rm -f /logs/verifier/reward.json') < test_sh.index(judge)
     assert test_sh.index("sh -c 'kill -9 -1'") < test_sh.rindex('python3 -I - ')
     assert test_sh.index('cd / ') < test_sh.index('python3')
     interpreters = [line for line in test_sh.splitlines() if 'python3' in line or 'bash /' in line]

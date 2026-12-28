@@ -136,9 +136,10 @@ def test_the_verifier_of_a_local_session_has_its_whole_limit() -> None:
 
 def test_an_exported_task_goes_by_the_clock() -> None:
     job = JudgeJob.for_environment(_ENV, '')
-    script = verifier_folder(job, '/app/solution.py')['tests/test.sh']
-    assert 'DEEPGYM_CASE_TIMEOUT=2' in script and 'DEEPGYM_STRETCH' not in script
-    assert f'timeout --signal=KILL {_ENV.timeout + 5} ' in script
+    files = verifier_folder(job, '/app/solution.py')
+    given = files['tests/judge.sh']
+    assert 'DEEPGYM_CASE_TIMEOUT=2' in given and 'DEEPGYM_STRETCH' not in given
+    assert f'timeout --signal=KILL {_ENV.timeout + 5} ' in files['tests/test.sh']
 
 
 def test_the_judge_knows_whose_processes_a_sandbox_runs() -> None:

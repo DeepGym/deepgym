@@ -1,14 +1,17 @@
-"""What an environment gives its verifier through ``env_vars``, in a local run: the verifier has it
-from its first line on, and DeepGym starts no program with it."""
+"""What an environment gives its verifier through ``env_vars``: DeepGym starts no program with it.
+In a local run the verifier has it from its first line on."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import os
+import subprocess
 from collections.abc import Callable
 
 import pytest
 
+from deepgym import solution_runtime
 from deepgym.judge import JudgeJob, local_judge
 from deepgym.models import Environment, VerifierResult
 from deepgym.sandbox import AsyncLocalExecutor, ExecutionResult, LocalExecutor
@@ -85,6 +88,19 @@ def verify(solution_path):
     started = json.loads(_judged(run, verifier, {'PASSWORD': 'CANARY'}).details or '')
 
     assert started and all({'PATH', 'DEEPGYM_ISOLATION'}.issuperset(names) for names in started)
+
+
+def test_what_ends_an_answer_in_a_sandbox_gets_none_of_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """There an answer has a user of its own, and DeepGym ends all processes of that user."""
+    isolation = {'kind': 'user', 'prefix': ['as-that-user']}
+    monkeypatch.setenv('DEEPGYM_ISOLATION', json.dumps(isolation))
+    monkeypatch.setenv('PASSWORD', 'CANARY')
+    given = []
+    monkeypatch.setattr(subprocess, 'run', lambda command, env=None, **_: given.append(env))
+    solution_runtime._sweep_solver_user()
+    assert given == [{'PATH': os.environ['PATH']}]
 
 
 @pytest.mark.parametrize('confined', [False, True], ids=['unconfined', 'confined'])

@@ -27,7 +27,7 @@ _GYMS = [
 
 def _reward(task: Path, place: Path, *, solved: bool) -> float:
     """What the exported *task* pays its own solve.sh, or an agent that does nothing. The judge runs
-    as tests/test.sh has it, with that command and those variables, but as this user: two folders
+    as tests/judge.sh has it, with that command and those variables, but as this user: two folders
     in *place* stand in for the agent's and the judge's."""
     app, judge = place / 'app', place / 'judge'
     app.mkdir(parents=True)
@@ -53,11 +53,10 @@ def _reward(task: Path, place: Path, *, solved: bool) -> float:
     for line in lines:
         if ' cp -P ' in line:  # a single-turn task's answer, without the time limit before it
             bash(f'cp {line.partition(" cp ")[2]}')
-    words = shlex.split(next(line for line in lines if 'DEEPGYM_ISOLATION' in line))
-    command = words.index('bash')
-    not_here = ('PATH=', 'DEEPGYM_ISOLATION=', 'DEEPGYM_CONSULTED=')
-    variables = [here(word) for word in words[2:command] if not word.startswith(not_here)]
-    graded = bash(words[command + 2], *variables, f'DEEPGYM_CONSULTED={_MARK}')
+    *_, given, command = (task / 'tests' / 'judge.sh').read_text().splitlines()
+    not_here = ('export', 'DEEPGYM_ISOLATION=')
+    variables = [here(word) for word in shlex.split(given) if not word.startswith(not_here)]
+    graded = bash(shlex.split(command)[-1], *variables, f'DEEPGYM_CONSULTED={_MARK}')
     parser = test_sh.rsplit(" <<'EOF'\n", 1)[1].split('\nEOF\n', 1)[0]
     code, logs = run_parser(parser, place / 'parser', graded.stdout, graded.returncode)
     assert code == 0, graded.stdout + graded.stderr

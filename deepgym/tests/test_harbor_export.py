@@ -160,15 +160,19 @@ def test_exported_scripts_are_valid_bash_and_quote_the_judge_environment(
     )
     folder = export_environment(env, tmp_path)
 
-    for script in ('tests/test.sh', 'tests/judge_setup.sh', 'solution/solve.sh'):
-        assert subprocess.run(['bash', '-n', str(folder / script)]).returncode == 0
+    for script in ('test.sh', 'judge.sh', 'judge_setup.sh', '../solution/solve.sh'):
+        assert subprocess.run(['bash', '-n', str(folder / 'tests' / script)]).returncode == 0
     test_sh = (folder / 'tests' / 'test.sh').read_text()
-    assert "'SEED=1'\"'\"'; touch /tmp/pwned; echo '\"'\"'$(id)'" in test_sh
+    given = (folder / 'tests' / 'judge.sh').read_text()
+    assert "'SEED=1'\"'\"'; touch /tmp/pwned; echo '\"'\"'$(id)'" in given
+    # A command line is no place for it: all in the container can read that.
+    assert 'SEED' not in test_sh and 'bash /tests/judge.sh > ' in test_sh
+    assert test_sh.index('chmod -R go-rwx /tests') < test_sh.index('/tests/judge')
     assert 'read -r run_uuid < /proc/sys/kernel/random/uuid || exit 1' in test_sh
     assert test_sh.count('DEEPGYM_CONSULTED=') == 1
     assert 'DEEPGYM_CONSULTED="${run_uuid//-/}"' in test_sh
     assert 'setpriv' in test_sh and '--reuid=dgsolver' in test_sh
-    assert test_sh.index('rm -f /logs/verifier/reward.json') < test_sh.index('verifier.py')
+    assert test_sh.index('rm -f /logs/verifier/reward.json') < test_sh.index('judge.sh')
     assert test_sh.index("sh -c 'kill -9 -1'") < test_sh.index('python3 -I - ')
     assert '> /opt/deepgym/verdict.out' in test_sh
 

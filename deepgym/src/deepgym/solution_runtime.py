@@ -969,7 +969,8 @@ def _sweep_solver_user() -> None:
     spec = _isolation()
     if spec['kind'] == 'user':
         kill_all = [*spec['prefix'], 'bash', '-c', 'kill -9 -1']
-        subprocess.run(kill_all, capture_output=True, check=False)
+        env = _launchers_env()  # The rest of the judge's variables are its alone.
+        subprocess.run(kill_all, env=env, capture_output=True, check=False)
 
 
 def _kill(proc: subprocess.Popen) -> None:

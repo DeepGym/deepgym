@@ -1,0 +1,3 @@
+### Fixed
+
+- In Docker, on Modal and in a task that you export to Harbor, what an environment gives its verifier through `env_vars` is the verifier's alone now, as in every other sandbox and in local mode. **If you gave a verifier keys or passwords that way, and graded answers that you do not trust in Docker or on Modal, replace those keys after the upgrade.** If you did that with a version before 0.4.2, the same goes for every sandbox. It also goes for an environment that you exported to Harbor, wherever the task ran: export it again with this version and the new keys. The task holds them as plain text, so whoever has the task has them.

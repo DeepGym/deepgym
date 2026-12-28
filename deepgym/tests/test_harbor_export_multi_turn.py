@@ -11,6 +11,7 @@ from deepgym.computer_use import ComputerUseEnvironment
 from deepgym.exceptions import DeepGymError
 from deepgym.factory.scaffold import scaffold
 from deepgym.harbor import HarborEnvironment, HarborTask, export_environment
+from deepgym.harbor.export_parts import NEEDS_GIT
 from deepgym.judge import RUNTIME_SOURCE
 from deepgym.models import Action, MultiTurnEnvironment, VolumeMount
 from deepgym.registry import load_environment_dir
@@ -102,12 +103,14 @@ def test_exported_multi_turn_task_carries_the_work_directory_and_its_setup(
         'FROM python:3.11-slim',
         'RUN rm -rf /app && mkdir -p /app',
         'COPY . /tests',
+        NEEDS_GIT.rstrip(),
     ]
     # Setup runs as the agent, in a session's order, and the agent's image ends as root.
     assert (context / 'Dockerfile').read_text().splitlines() == [
         'FROM python:3.11-slim',
         'RUN useradd --create-home agent && mkdir -p /app && chown agent:agent /app',
         'WORKDIR /app',
+        NEEDS_GIT.rstrip(),  # which the setup calls
         'COPY --chown=agent:agent files/ /app/',
         'RUN chmod -R u=rwX,go=rX /app',
         'COPY --chown=agent:agent setup.sh /opt/deepgym-setup.sh',
@@ -120,6 +123,30 @@ def test_exported_multi_turn_task_carries_the_work_directory_and_its_setup(
         'RUN chmod 644 _setup.py && python3 _setup.py',
         'USER root',
     ]
+
+
+@pytest.mark.parametrize(
+    'calls',
+    [
+        {'final_verifier_code': f"import subprocess\n\nsubprocess.run(['git', 'log'])\n{_FAILS}"},
+        {'setup_script': 'git init -q .'},
+        {'setup_code': "import os\n\nos.system('git init')\n"},
+        {'reference_actions': [Action(action_type='bash', content='git commit -am fix')]},
+    ],
+    ids=lambda calls: next(iter(calls)),
+)
+def test_both_images_get_git_where_the_gym_calls_it(
+    tmp_path: Path, calls: dict[str, object]
+) -> None:
+    """Before the setup, which runs while the agent's image is built."""
+    env = _fix_amounts(tmp_path)
+    plain = export_environment(env, tmp_path / 'plain')
+    folder = export_environment(env.model_copy(update=calls), tmp_path / 'git')
+
+    for image in ('environment', 'tests'):
+        assert 'git' not in (plain / image / 'Dockerfile').read_text()
+        before, found, _ = (folder / image / 'Dockerfile').read_text().partition(NEEDS_GIT)
+        assert found and 'setup' not in before
 
 
 def test_exported_multi_turn_scripts_are_valid_bash_and_grade_the_work_directory(

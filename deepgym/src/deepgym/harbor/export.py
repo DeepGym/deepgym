@@ -26,13 +26,17 @@ from deepgym.exceptions import DeepGymError
 from deepgym.harbor.export_multi_turn import multi_turn_files
 from deepgym.harbor.export_parts import (
     DOCKERFILE,
+    INSTALL,
+    NEEDS_GIT,
     SOLUTION_PATH,
     WORKDIR,
+    install_git,
     task_toml,
     verifier_folder,
 )
 from deepgym.judge import JudgeJob
 from deepgym.models import Environment, MultiTurnEnvironment
+from deepgym.registry import verifiers_files
 from deepgym.sandboxes.cli import DEFAULT_IMAGE
 
 _HEREDOC_END = 'DEEPGYM_SOLUTION_EOF'
@@ -41,10 +45,8 @@ _ANSWER_KINDS = {'.py': 'a Python module', '.diff': 'a unified diff', '.jq': 'a 
 """What the agent writes, by the answer file's suffix: that of the environment's reference
 answer (:data:`~deepgym.models.REFERENCE_FILES`), which it is graded like."""
 
-_INSTALL_JQ = (
-    'RUN command -v jq >/dev/null || { apt-get update '
-    '&& apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*; }\n'
-    "RUN jq --version | grep -Eq '^jq-(1\\.([7-9]|[1-9][0-9])|[2-9])' "
+_INSTALL_JQ = INSTALL.format('jq') + (
+    "\nRUN jq --version | grep -Eq '^jq-(1\\.([7-9]|[1-9][0-9])|[2-9])' "
     "|| { echo 'jq 1.7 or later required' >&2; exit 1; }\n"
 )
 """The image steps a jq answer's verifier needs: it runs the agent's filter with jq 1.7 or
@@ -158,12 +160,36 @@ def _single_turn_files(env: Environment) -> dict[str, str]:
     files = {
         'instruction.md': f'{env.task.rstrip()}\n\n{ask}\n',
         'task.toml': task_toml(env, answer, env.timeout),
-        'environment/Dockerfile': dockerfile + (_INSTALL_JQ if suffix == '.jq' else ''),
+        'environment/Dockerfile': dockerfile
+        + (_INSTALL_JQ if suffix == '.jq' else '')
+        + _git_step(env, answer),
         **verifier_folder(JudgeJob.for_environment(env, ''), answer),
     }
     if env.reference_solution is not None:
         files['solution/solve.sh'] = _solve_script(env.reference_solution, answer)
     return files
+
+
+def _git_step(env: Environment, answer: str) -> str:
+    """The image step for git (see :func:`install_git`)."""
+    own = set(env.support_files)
+    if env.verifier_path is not None:
+        own = verifiers_files(env.verifier_path.parent)
+    sources, repository = {'verifier.py': env.verifier_source}, dict[str, str]()
+    for name, text in env.support_files.items():
+        (sources if name in own else repository)[name] = text
+    # A diff is of the repository too: a line of a readme can stand in it.
+    (repository if answer.endswith('.diff') else sources)[answer] = env.reference_solution or ''
+    return install_git(sources, repository)
+
+
+def git_note(task: Path) -> str:
+    """What to tell whoever exported *task*, if its image has to have git; else nothing."""
+    dockerfile = (task / 'environment' / 'Dockerfile').read_text(encoding='utf-8')
+    if NEEDS_GIT not in dockerfile:
+        return ''
+    image = dockerfile.partition('\n')[0].removeprefix('FROM ')
+    return f'{task.name} calls git, so its image, {image}, has to have git, or apt to install it'
 
 
 def _solve_script(reference: str, answer: str) -> str:

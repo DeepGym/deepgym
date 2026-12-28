@@ -1,0 +1,7 @@
+{
+    "name": "debug_fix",
+    "type": "multi-turn",
+    "difficulty": "unmeasured",
+    "domain": "coding",
+    "tags": ["bugfix", "agentic"]
+}

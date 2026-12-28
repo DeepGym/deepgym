@@ -294,11 +294,6 @@ def _folder_of(target: str, registry: _Registry) -> Path | None:
 
 _NESTED_SUBDIRS = ('computer_use', 'tool_use', 'multi_turn')
 
-# Environments that exist on disk but are not loadable via load_environment().
-# These require special runtime support (multi-turn state, web servers, etc.)
-# and will crash during dg.run().
-_BLOCKED_ENVS = frozenset({'debug_fix', 'navigate_and_check'})
-
 
 class _Places:
     """The folders environments are looked for in, worked out once for every name."""
@@ -940,6 +935,15 @@ def support_file_paths(env_dir: Path, entries: list[str]) -> list[tuple[str, str
     return pairs
 
 
+def verifiers_files(env_dir: Path) -> set[str]:
+    """The places of the support files of *env_dir* that its verifier brings along for itself: all
+    but those under ``repo/``, which are of the repository that a gym is made from."""
+    metadata = env_dir / 'metadata.json'
+    entries = _read_metadata(metadata).get('support_files', []) if metadata.is_file() else []
+    pairs = support_file_paths(env_dir, entries)
+    return {place for place, path in pairs if PurePosixPath(path).parts[:1] != ('repo',)}
+
+
 def _missing(env_dir: Path, key: str, rel: str) -> ValueError:
     """The error over *rel*, which metadata.json lists under *key* and *env_dir* does not have."""
     kind = key.removesuffix('s').replace('_', ' ')
@@ -1089,13 +1093,6 @@ def _resolve(name: str, registry: _Registry | None = None) -> tuple[Path, dict |
         raise UnknownEnvironmentError(
             f'Invalid environment name {name!r}. '
             'Use a registered name like "oss_python_fixes/range_equality", not a path.'
-        )
-
-    # Reject environments that exist on disk but are not runnable.
-    if name in _BLOCKED_ENVS:
-        raise ValueError(
-            f'Environment {name!r} is not loadable. '
-            'It requires special runtime support and cannot be used with dg.run().'
         )
 
     if name in _SPECIAL_ENV_FACTORIES:

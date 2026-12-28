@@ -1069,18 +1069,20 @@ ALWAYS_EQUAL = (
 FIXED = 'def sum_evens(numbers):\n    return sum(n for n in numbers if n % 2 == 0)\n'
 
 
-def debug_fix_score(dg: DeepGym, buggy: str) -> float:
-    """Score a debug_fix episode whose agent writes *buggy* as buggy.py."""
+def debug_fix_score(dg: DeepGym, buggy: str | None) -> float:
+    """Score a debug_fix episode whose agent writes *buggy* as buggy.py, or deletes the file."""
     env = MultiTurnEnvironment(
         task=(DEBUG_FIX / 'task.md').read_text(),
         files={'buggy.py': (DEBUG_FIX / 'buggy.py').read_text()},
         final_verifier_code=(DEBUG_FIX / 'verifier.py').read_text(),
         max_steps=2,
     )
-    agent = _scripted(
-        Action(action_type='write_file', path='buggy.py', content=buggy),
-        Action(action_type='done'),
+    change = (
+        Action(action_type='bash', content='rm buggy.py')
+        if buggy is None
+        else Action(action_type='write_file', path='buggy.py', content=buggy)
     )
+    agent = _scripted(change, Action(action_type='done'))
     return dg.run_episode(env, agent)[1].score
 
 
@@ -1092,6 +1094,10 @@ class TestDebugFixEnvironment:
 
     def test_always_equal_object_fails(self, dg: DeepGym) -> None:
         assert debug_fix_score(dg, ALWAYS_EQUAL) < 1.0
+
+    def test_a_deleted_file_fails(self, dg: DeepGym) -> None:
+        """No case ran, so none failed."""
+        assert debug_fix_score(dg, None) == 0.0
 
     def test_verifier_never_imports_the_agents_code(self) -> None:
         source = (DEBUG_FIX / 'verifier.py').read_text()

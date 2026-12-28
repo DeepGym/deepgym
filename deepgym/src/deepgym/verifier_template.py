@@ -339,6 +339,12 @@ _dg_sys.excepthook = _dg_crashed
 '''
 
 
+NOT_PYTHON = (SyntaxError, ValueError, MemoryError, RecursionError)
+"""What :func:`parse_python` raises on text that is not Python, Python 3.10 to 3.14: bad syntax, a
+null byte (3.10) or a lone surrogate (ValueError), nesting too deep to parse (MemoryError) or to
+turn into a tree (RecursionError)."""
+
+
 def parse_python(source: str) -> ast.Module:
     """``ast.parse``, again where Python itself tripped.
 

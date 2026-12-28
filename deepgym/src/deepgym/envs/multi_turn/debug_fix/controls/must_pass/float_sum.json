@@ -1,0 +1,10 @@
+[
+    {
+        "action_type": "write_file",
+        "path": "buggy.py",
+        "content": "import math\n\n\ndef sum_evens(numbers):\n    return math.fsum(n for n in numbers if n % 2 == 0)\n"
+    },
+    {
+        "action_type": "done"
+    }
+]

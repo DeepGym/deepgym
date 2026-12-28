@@ -856,13 +856,13 @@ variants that should fail. Each answer is a file: a script if its name ends in `
 a patch. The command builds the task's image once. For each answer it starts a fresh sandbox
 from that build. There it applies the patch with `git apply` in the task's work directory, or
 runs the script as it would an agent's, and grades the result as a run does: in a fresh grader
-sandbox, with the task's `tests/test.sh`. An empty file is the empty answer.
+sandbox, with the task's `tests/test.sh`. Your image needs no git for that: E2B's build of it has
+one, and scripts don't use it. An empty file is the empty answer.
 
 Scripts are for a task whose answer is no change to code, such as a report or a filled database.
 The script makes the answer: it writes the report where the tests look for it, or fills the
 database. So don't give the report itself. The task's own solution can be the reference: name its
-`solution/solve.sh`, and the files beside it come along, as in `deepgym qa`. The image needs no
-git for either: scripts don't use it, and for patches E2B's build of the image has one.
+`solution/solve.sh`, and the files beside it come along, as in `deepgym qa`.
 
 A script, or a patch that applies, takes two sandboxes: one to work in, and one for the grader. For
 most tasks the second one starts from a snapshot of the first, a copy of its disk and memory. E2B

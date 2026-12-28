@@ -330,7 +330,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help='Grade patches and scripts on one build of a Harbor task',
         description='Build the task image once. Then apply each patch with git apply, or run each '
         "script as an agent's, in a fresh sandbox from that build and grade it in another, as a "
-        'run does. A file that ends in .sh is a script, any other is a patch. If the answer is no '
+        "run does. Your image needs no git: E2B's build of it has one. "
+        'A file that ends in .sh is a script, any other is a patch. If the answer is no '
         'patch, such as a report, give a script that writes it. For most tasks '
         'the second one starts from a snapshot of the first, a copy of its disk and memory, '
         'which E2B keeps as a template. Deletes every sandbox, snapshot and template it made, '
@@ -1217,6 +1218,7 @@ def _harbor_export(args: argparse.Namespace) -> None:
     is at fault, and 2 if only its name was wrong or its task folder is there already."""
     from deepgym.console.db import DEFAULT_DB_PATH
     from deepgym.console.taskset_store import taskset_environments
+    from deepgym.harbor.export import git_note
     from deepgym.harbor.export_set import export_set
     from deepgym.registry import UnknownEnvironmentError
 
@@ -1231,6 +1233,8 @@ def _harbor_export(args: argparse.Namespace) -> None:
     exported, failed = export_set(targets, out)
     for task in exported:
         print(out / task.folder)
+        if note := git_note(out / task.folder):
+            print(note, file=sys.stderr)
     for target, error in failed.items():
         print(f'Not exported: {target}: {error}', file=sys.stderr)
     if failed:

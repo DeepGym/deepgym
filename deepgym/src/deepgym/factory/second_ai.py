@@ -45,7 +45,7 @@ from deepgym.judge import deepgym_packages
 from deepgym.models import Environment
 from deepgym.qa.answer_files import WORDS
 from deepgym.qa.evidence import printable, quoted, shown
-from deepgym.registry import support_file_paths
+from deepgym.registry import verifiers_files
 from deepgym.solution_runtime import apply_patch
 
 _PROMPT = Path(__file__).with_name('second_ai.md')
@@ -150,13 +150,8 @@ def write_answers(gym: Path, env: Environment, place: Path, say: Callable[[str],
 def _give(gym: Path, env: Environment, workspace: Path) -> list[str]:
     """Write what the session gets into the new folder *workspace*. The files have the names that a
     patch uses. Return those that the verifier uses itself (:func:`_verifiers_own`)."""
-    metadata = read_json((gym / 'metadata.json').read_text(encoding='utf-8'))
-    places = dict(support_file_paths(gym, metadata.get('support_files', [])))
-    before = {
-        name: text
-        for name, text in env.patch_files.items()
-        if Path(places.get(name, 'repo')).parts[:1] == ('repo',)
-    }
+    own = verifiers_files(gym)
+    before = {name: text for name, text in env.patch_files.items() if name not in own}
     fix = env.reference_solution or ''
     try:
         after = apply_patch(fix, before)

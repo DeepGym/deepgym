@@ -13,7 +13,13 @@ from collections.abc import Sequence
 from pathlib import PurePosixPath
 
 from deepgym.exceptions import DeepGymError
-from deepgym.harbor.export_parts import DOCKERFILE, WORKDIR, task_toml, verifier_folder
+from deepgym.harbor.export_parts import (
+    DOCKERFILE,
+    WORKDIR,
+    install_git,
+    task_toml,
+    verifier_folder,
+)
 from deepgym.judge import JudgeJob
 from deepgym.models import Action, MultiTurnEnvironment, stays_inside
 from deepgym.sandboxes.cli import DEFAULT_IMAGE
@@ -122,24 +128,28 @@ def multi_turn_files(env: MultiTurnEnvironment) -> dict[str, str | bytes]:
             raise DeepGymError(f'{env.name} {reason}')
     # A session runs its final verifier as it is, but for the crash guard.
     job = JudgeJob(verifier=guard_crashes(verifier), solution='', timeout=env.timeout_per_step)
+    actions = env.reference_actions
+    solution = {} if actions is None else _replay_files(env.name, actions)
+    setup = {'setup.sh': env.setup_script, 'setup.py': env.setup_code}
+    git = install_git({'verifier.py': verifier, **setup, **solution})
     files = {
         'instruction.md': (
             f'{env.task.rstrip()}\n\nWork in `{WORKDIR}`: the files there when you stop are '
             'what is graded.\n'
         ),
         'task.toml': task_toml(env, WORKDIR, env.timeout_per_step),
-        **_environment_files(env),
+        **_environment_files(env, git),
         **verifier_folder(job, WORKDIR, workdir=WORKDIR, stage=_STAGE_WORKDIR),
         'tests/Dockerfile': _VERIFIER_DOCKERFILE.format(
             image=env.image or DEFAULT_IMAGE, workdir=WORKDIR
-        ),
+        )
+        + git,
+        **solution,
     }
-    if env.reference_actions is not None:
-        files.update(_replay_files(env.name, env.reference_actions))
     return files
 
 
-def _environment_files(env: MultiTurnEnvironment) -> dict[str, str | bytes]:
+def _environment_files(env: MultiTurnEnvironment, git: str) -> dict[str, str | bytes]:
     """environment/: an image whose work directory is as a session's when the agent starts.
 
     The environment's files go in as the agent's and readable by everyone, as a session
@@ -147,7 +157,8 @@ def _environment_files(env: MultiTurnEnvironment) -> dict[str, str | bytes]:
     agent's code as is not their owner. Then the setup script and the setup code run as the
     agent in the work directory, in a session's order (see
     :meth:`deepgym.session.Session.start`), and the image ends as root, the user a
-    runner's own commands need.
+    runner's own commands need. *git* is what :func:`install_git` gives, and goes before the
+    setup, which may call it.
 
     Raises:
         DeepGymError: If a file's path is not a relative one inside the work directory.
@@ -183,7 +194,7 @@ def _environment_files(env: MultiTurnEnvironment) -> dict[str, str | bytes]:
             'RUN chmod 644 _setup.py && python3 _setup.py',
             'USER root',
         ]
-    dockerfile = DOCKERFILE.format(image=env.image or DEFAULT_IMAGE, workdir=WORKDIR)
+    dockerfile = DOCKERFILE.format(image=env.image or DEFAULT_IMAGE, workdir=WORKDIR) + git
     files['environment/Dockerfile'] = dockerfile + ''.join(f'{step}\n' for step in steps)
     return files
 

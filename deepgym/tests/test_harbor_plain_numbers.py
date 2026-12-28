@@ -221,7 +221,10 @@ def test_an_image_without_git_is_named_and_no_advice_on_the_patch(
     e2b.exits = {FIX: 127}
     (tmp_path / 'fix.diff').write_bytes(FIX)
     assert grade_command(monkeypatch, tmp_path, options='--reference fix.diff') == 1
-    said = 'The reference was not applied: git apply exited 127: the image has no git. Nothing'
+    said = (
+        'The reference was not applied: git apply exited 127: the image has no git. Install it '
+        'there, or give the answer as a script, in a file that ends in .sh. Nothing'
+    )
     assert said in capsys.readouterr().out
 
 

@@ -46,7 +46,6 @@ def test_a_folder_here_is_checked_before_an_environment_of_its_name(
         ('no_such', 'no_such is neither a folder here nor a registered environment. Run deepgym '),
         ('./no_such', './no_such is neither a folder here nor a registered environment. '),
         ('terminal_bench_2', 'terminal_bench_2 is built in code and has no folder to check'),
-        ('debug_fix', "Environment 'debug_fix' is not loadable."),
     ],
 )
 def test_a_name_without_a_folder_to_check_is_an_error(

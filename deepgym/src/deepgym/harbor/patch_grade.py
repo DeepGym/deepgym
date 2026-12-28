@@ -218,7 +218,10 @@ def _not_applied(patch: str, exit_code: int | None) -> PatchGrade:
     if exit_code is None:
         reason = 'git apply did not end within the agent timeout'
     elif exit_code == _NOT_FOUND:
-        reason = f'git apply exited {exit_code}: the image has no git'
+        reason = (
+            f'git apply exited {exit_code}: the image has no git. Install it there, or give the '
+            f'answer as a script, in a file that ends in {SCRIPT}'
+        )
     elif exit_code == _SKIPPED:
         reason = 'git apply skipped a file outside the work directory, a folder in a git repository'
     elif exit_code == 1:

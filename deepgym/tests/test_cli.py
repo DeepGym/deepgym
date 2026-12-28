@@ -745,7 +745,7 @@ class TestCLIQASubcommand:
         assert out == '' and err.startswith(f'Error: {tmp_path}/notes is no gym: ')
         assert not (tmp_path / 'reports').exists()
 
-    @pytest.mark.parametrize('name', ['debug_fix', 'swebench_pro', 'local/moved_gym'])
+    @pytest.mark.parametrize('name', ['swebench_pro', 'local/moved_gym'])
     def test_qa_still_checks_a_name_the_registry_knows_but_does_not_load(
         self, name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry_cache: Path
     ) -> None:
@@ -813,7 +813,7 @@ class TestCLIQASubcommand:
         )
         assert len(list(tmp_path.glob('*.json'))) == len(list(tmp_path.glob('*.cases.txt'))) == 3
 
-    @pytest.mark.parametrize('name', ['reverse_string', 'debug_fix'])
+    @pytest.mark.parametrize('name', ['reverse_string', 'swebench_pro'])
     def test_qa_refuses_a_name_that_is_both_a_folder_and_a_registered_environment(
         self,
         name: str,
@@ -822,7 +822,7 @@ class TestCLIQASubcommand:
         capsys: pytest.CaptureFixture,
     ) -> None:
         """A folder in the working directory never stands in for a registered environment,
-        not even for one the registry knows but will not load (debug_fix). Nothing runs."""
+        not even for one that is built in code (swebench_pro). Nothing runs."""
         monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
         scaffold(name, 'function', tmp_path)
         monkeypatch.chdir(tmp_path)

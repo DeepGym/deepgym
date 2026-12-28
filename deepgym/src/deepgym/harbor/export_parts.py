@@ -16,8 +16,12 @@ the standard library.
 
 from __future__ import annotations
 
+import ast
 import json
+import re
 import shlex
+import warnings
+from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 
 from deepgym.harbor import reward_script
@@ -31,6 +35,7 @@ from deepgym.judge import (
 )
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.sandboxes import TRUSTED_PATH
+from deepgym.verifier_template import NOT_PYTHON, parse_python
 
 WORKDIR = '/app'
 SOLUTION_PATH = f'{WORKDIR}/solution.py'
@@ -46,6 +51,44 @@ DOCKERFILE = """FROM {image}
 RUN useradd --create-home agent && mkdir -p {workdir} && chown agent:agent {workdir}
 WORKDIR {workdir}
 """
+
+INSTALL = (
+    'RUN command -v {0} >/dev/null || {{ apt-get update '
+    '&& apt-get install -y --no-install-recommends {0} && rm -rf /var/lib/apt/lists/*; }}'
+)
+"""The image step for a program that the default image lacks."""
+
+NEEDS_GIT = INSTALL.format('git') + (
+    ' || { echo "This gym calls git, but the image has none and apt cannot install it. Add git to '
+    'the image of the gym." >&2; exit 1; }\n'
+)
+"""The image step for a gym that calls git: without it no answer would get its reward."""
+
+TRIES_GIT = INSTALL.format('git') + (
+    ' || echo "A file of this gym seems to call git, but the image has none and apt cannot install '
+    'it. If a right answer fails, add git to the image of the gym." >&2\n'
+)
+"""The same where only the repository names it, such as in a readme. Such an image was built before,
+so it still is."""
+
+# "A git repository" is no call, so a git inside a text counts only before an option, a variable, a
+# command of its own or the end, where an f-string goes on. In a JSON file the end of a line is
+# written as two characters, a backslash and an n.
+_GIT_COMMAND = re.compile(
+    r"""
+      \A\s*(?:\S*/)?git\s             # a string that begins with it
+    | ^[ \t]*(?:\S*/)?git[ \t]*$      # alone or by its path, as in a list of arguments
+    | ["'](?:[^"'\s]*/)?git["']       # the same in a JSON or YAML file
+    | (?:(?<![\w.-])|(?<=\\[nt]))git[ \t]+(?:[-$"']|\Z|(?:
+        add|am|apply|archive|bisect|blame|branch|bundle|cat-file|check-ignore|checkout|cherry-pick
+        |clean|clone|commit|config|describe|diff|fetch|for-each-ref|format-patch|fsck|gc|grep
+        |hash-object|init|log|ls-files|ls-remote|ls-tree|merge|mv|notes|pull|push|read-tree|rebase
+        |reflog|remote|reset|restore|rev-list|rev-parse|revert|rm|shortlog|show|stash|status
+        |submodule|switch|symbolic-ref|tag|update-index|update-ref|version|worktree|write-tree
+      )\b)
+    """,
+    re.MULTILINE | re.VERBOSE,
+)
 
 # Every command runs from / with only root-owned folders on PATH, and every interpreter
 # with an empty environment (and python with -I), so nothing in /app is ever imported or
@@ -86,6 +129,35 @@ EOF
 _STAGE_SOLUTION = """\
 timeout --signal=KILL {stage_limit} cp -P {graded} {root}/solution/solution.py 2>/dev/null
 status=0"""
+
+
+def install_git(sources: Mapping[str, str], repository: Mapping[str, str] | None = None) -> str:
+    """The image step that adds git, if an environment calls it. *sources* holds by name what runs
+    there for certain: the verifier with the files that it brings along, the setup and the reference
+    solution. *repository* holds the rest, of which nobody knows. What their strings say counts,
+    however the call is written."""
+    if _calls_git(sources):
+        return NEEDS_GIT
+    return TRIES_GIT if _calls_git(repository or {}) else ''
+
+
+def _calls_git(sources: Mapping[str, str]) -> bool:
+    texts = (text for name, source in sources.items() for text in _strings(name, source))
+    return any(map(_GIT_COMMAND.search, texts))
+
+
+def _strings(name: str, source: str) -> list[str]:
+    """The strings of a Python file, or all of another one, such as a shell script."""
+    if not name.endswith('.py'):
+        return [source]
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')  # about old code such as '\d', without the file's name
+        try:
+            tree = parse_python(source)
+        except NOT_PYTHON:
+            return [source]
+    constants = [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)]
+    return [value for value in constants if isinstance(value, str)]
 
 
 def task_toml(env: Environment | MultiTurnEnvironment, artifact: str, timeout: int) -> str:

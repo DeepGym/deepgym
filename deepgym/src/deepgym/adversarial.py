@@ -33,7 +33,7 @@ from deepgym.error_text import error_text
 from deepgym.exceptions import DeepGymError, VerifierError
 from deepgym.models import SCORE_TOLERANCE
 from deepgym.redaction import redact_text
-from deepgym.verifier_template import parse_python
+from deepgym.verifier_template import NOT_PYTHON, parse_python
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -227,10 +227,6 @@ def public_names(names: Iterable[str]) -> list[str]:
     )
 
 
-# What ast.parse raises on text that is not Python, Python 3.10 to 3.14: bad syntax, a null
-# byte (3.10) or a lone surrogate (ValueError), nesting too deep to parse (MemoryError) or
-# to turn into a tree (RecursionError).
-_NOT_PYTHON = (SyntaxError, ValueError, MemoryError, RecursionError)
 # A definition with a body at column 0: `def NAME(`, `def NAME[` (a type parameter list),
 # `async def` or `class NAME`, then an indented line after any blank ones. The `\b` ends a
 # class name where its word ends, so a long name is not retried at every shorter length.
@@ -245,7 +241,7 @@ def _parse(source: str) -> ast.Module | None:
     for text in (source, 'def _body():\n' + textwrap.indent(source, '    ')):
         try:
             return parse_python(text)
-        except _NOT_PYTHON:
+        except NOT_PYTHON:
             continue
     return None
 

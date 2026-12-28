@@ -79,7 +79,14 @@ What the agent gets:
 The image is the gym's `image`, or `python:3.12-slim`, with the `agent` user and `/app`.
 A jq gym's image gets jq from apt when it has none (1.7.1 on `python:3.12-slim`). Its
 verifier requires jq 1.7 or later, so the image fails to build, with that reason, when its
-jq is older. Anything else the verifier needs must be in the gym's image.
+jq is older.
+
+If the gym's verifier, its setup or its own solution calls git, the image gets git from apt too,
+and the export says that the gym calls git. The image fails to build, with that reason, if it
+has no git and apt can't install it. If only a file under `repo/` names a git command, such as a
+readme, such a build goes on without git, and Harbor doesn't show that. You notice it when the
+oracle agent doesn't score 1.0. In both cases put git in the gym's image, like anything else that
+a gym needs.
 
 ## What the reward means
 

@@ -84,7 +84,8 @@ def test_a_set_names_each_desktop_gym_in_it_and_exports_the_rest(
 
     assert _export(monkeypatch, 'envs', '--out', out) == 1
 
-    not_exported = [line for line in capsys.readouterr().err.splitlines() if line]
+    calls_git, *not_exported = [line for line in capsys.readouterr().err.splitlines() if line]
+    assert calls_git.startswith('cli_task calls git, ')
     assert not_exported == [
         f'Not exported: {name}: {name} needs a desktop, and a Harbor task gives its agent a '
         'shell only'

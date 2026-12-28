@@ -1,5 +1,5 @@
-"""Smoke test: every built-in single-turn environment passes the QA gate and ``deepgym check``.
-Of the desktop ones test_computer_use_envs.py runs the verifier."""
+"""Smoke test: every built-in environment without a desktop passes the QA gate and ``deepgym
+check``. Of the desktop ones test_computer_use_envs.py runs the verifier."""
 
 import json
 import re
@@ -22,14 +22,14 @@ for pack in sorted(ENVS_DIR.glob('*/registry.json')):
 _LISTED = {entry['path'] for entry in _BUILTIN}
 _BUILTIN.extend(
     {'path': task.parent.name}
-    for task in sorted(ENVS_DIR.glob('*/task.md'))
+    for task in sorted([*ENVS_DIR.glob('*/task.md'), *ENVS_DIR.glob('multi_turn/*/task.md')])
     if task.parent.name not in _LISTED
 )
 # cli_task's verifier runs the solution with subprocesses (git), which macOS refuses.
 _NEEDS_SUBPROCESSES = pytest.mark.skipif(
     local_isolation_kind() == 'macos', reason='allow_subprocess needs bwrap or a sandbox provider'
 )
-_SINGLE_TURN_ENVS = [
+_SHELL_ENVS = [
     pytest.param(entry['path'], marks=_NEEDS_SUBPROCESSES if entry['path'] == 'cli_task' else ())
     for entry in _BUILTIN
     if entry.get('type') != 'computer-use'
@@ -51,7 +51,7 @@ def _has_a_copy(report: QAReport) -> bool:
     )
 
 
-@pytest.mark.parametrize('env_name', _SINGLE_TURN_ENVS)
+@pytest.mark.parametrize('env_name', _SHELL_ENVS)
 def test_builtin_env_passes_qa_gate(
     env_name: str, dg: DeepGym, monkeypatch: pytest.MonkeyPatch
 ) -> None:

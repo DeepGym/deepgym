@@ -144,7 +144,11 @@ def test_up_to_concurrency_sandboxes_are_open_at_once(
             'it, in a file that ends in .sh',
         ),
         (2, 'git apply exited 2'),
-        (127, 'git apply exited 127: the image has no git'),
+        (
+            127,
+            'git apply exited 127: the image has no git. Install it there, or give the answer as a '
+            'script, in a file that ends in .sh',
+        ),
         (
             _SKIPPED,
             'git apply skipped a file outside the work directory, a folder in a git repository',

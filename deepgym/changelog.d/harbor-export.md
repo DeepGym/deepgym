@@ -1,0 +1,5 @@
+### Fixed
+
+- `deepgym harbor export` makes a multi-turn task of the multi-turn gym that comes with DeepGym, the one whose name begins with `multi_turn/`. It made a single-turn one, in which every answer scored 0, the gym's own solution too. If you have exported it, export it again. The gym now also loads without that prefix, and passes `deepgym check` and `deepgym qa`.
+- A gym whose verifier, setup or own solution calls git is exported with an image that gets git from apt if it has none. The default image has none, so in Harbor on Docker not even the gym's own solution could score. One gym that comes with DeepGym is among them, and one of yours can be. To find them, export your gyms again into a new folder. `grep -l 'command -v git' NEW/*/environment/Dockerfile`, with that folder in place of NEW, then names the tasks to replace.
+- `deepgym harbor grade --help` says that your image needs no git for a patch, as E2B's build of it has one. If git is missing there after all, the error says what to do: install it in the image, or give the answer as a script.

@@ -35,6 +35,7 @@ from deepgym.qa.reach import wrong_place
 from deepgym.qa.report import QACheck
 from deepgym.qa.single_turn import single_turn_checks_with_results
 from deepgym.registry import load_environment_dir, read_support_files, support_file_paths
+from deepgym.text_reading import read_text
 from deepgym.verifier_lint import lint_verifier
 from deepgym.verifier_template import detect_verifier_mode
 
@@ -125,9 +126,14 @@ def _difficulty(metadata: EnvMetadata) -> str:
 def _files_check(env_dir: Path, metadata: EnvMetadata | None) -> QACheck:
     """Check the folder contract: the files every environment needs."""
     problems = []
-    task = env_dir / 'task.md'
-    if not task.is_file() or not task.read_text(encoding='utf-8').strip():
-        problems.append('task.md is missing or empty (it is the prompt the model sees)')
+    task, references = env_dir / 'task.md', [env_dir / name for name in REFERENCE_FILES]
+    try:
+        if not task.is_file() or not read_text(task).strip():
+            problems.append('task.md is missing or empty (it is the prompt the model sees)')
+        for reference in filter(Path.is_file, references):
+            read_text(reference)
+    except ValueError as exc:
+        problems.append(str(exc))
     if not (env_dir / 'verifier.py').is_file():
         problems.append('verifier.py is missing (it scores every solution)')
     # A metadata.json that cannot be read names no type, but an episode in the folder tells it.
@@ -139,7 +145,7 @@ def _files_check(env_dir: Path, metadata: EnvMetadata | None) -> QACheck:
     if episode:
         if not (env_dir / REFERENCE_ACTIONS).is_file():
             problems.append(f'{REFERENCE_ACTIONS} is missing (the episode that must score 1.0)')
-    elif not any((env_dir / name).is_file() for name in REFERENCE_FILES):
+    elif not any(map(Path.is_file, references)):
         problems.append(f'{" or ".join(REFERENCE_FILES)} is missing (it must score 1.0)')
     if metadata:
         try:
@@ -156,12 +162,14 @@ def _verifier_check(env_dir: Path) -> QACheck:
     path = env_dir / 'verifier.py'
     if not path.is_file():
         return QACheck(name='verifier_source', status='skip', details='no verifier.py')
-    source = path.read_text(encoding='utf-8')
     try:
+        source = read_text(path)
         ast.parse(source)
     except SyntaxError as exc:
         details = f'verifier.py:{exc.lineno}: {exc.msg}'
         return QACheck(name='verifier_source', status='fail', details=details)
+    except ValueError as exc:
+        return QACheck(name='verifier_source', status='fail', details=str(exc))
     details = f'{detect_verifier_mode(source)} verifier'
     return QACheck(name='verifier_source', status='pass', details=details)
 
@@ -185,9 +193,11 @@ def lint_env(env_dir: Path) -> list[str]:
             continue
     prepended = metadata is not None and metadata.type in ('multi-turn', 'computer-use')
     try:
-        warnings = lint_verifier(path.read_text(encoding='utf-8'), support, prepended=prepended)
+        warnings = lint_verifier(read_text(path), support, prepended=prepended)
     except SyntaxError as exc:
         warnings = [f'{exc.filename}:{exc.lineno}: {exc.msg}; the lint could not read it']
+    except ValueError as exc:
+        warnings = [f'{exc}; the lint could not read it']
     return [*warnings, *_answer_in_task(env_dir)]
 
 
@@ -205,7 +215,10 @@ def _answer_in_task(env_dir: Path) -> list[str]:
     reference = next((env_dir / f for f in REFERENCE_FILES if (env_dir / f).is_file()), None)
     if reference is None or not task.is_file():
         return []
-    source = reference.read_text(encoding='utf-8')
+    try:
+        source, prompt = read_text(reference), read_text(task)
+    except ValueError:  # the files check says so
+        return []
     if reference.suffix == '.diff':
         changes = [line for line in source.splitlines() if line[:3] not in ('+++', '---')]
         removed = {line[1:].strip() for line in changes if line.startswith('-')}
@@ -215,7 +228,6 @@ def _answer_in_task(env_dir: Path) -> list[str]:
     else:
         lines = _code_lines(source)
     written = {line.strip() for line in lines} - {''}
-    prompt = task.read_text(encoding='utf-8')
     if not written or not all(line in prompt for line in written):
         return []
     verb = 'adds' if reference.suffix == '.diff' else 'holds'

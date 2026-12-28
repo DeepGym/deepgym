@@ -31,6 +31,7 @@ from deepgym.exceptions import InvalidScoreError
 from deepgym.file_content import FileContent
 from deepgym.hidden_kept import HiddenKept
 from deepgym.local_reads import kept_by_repositories
+from deepgym.text_reading import read_text
 from deepgym.tools import HttpTool
 
 logger = logging.getLogger(__name__)
@@ -208,7 +209,7 @@ class Environment(BaseModel):
     def verifier_source(self) -> str:
         """The verifier's source code, from verifier_path or verifier_code."""
         if self.verifier_path is not None:
-            return self.verifier_path.read_text(encoding='utf-8')
+            return read_text(self.verifier_path)
         return self.verifier_code
 
     _kept_folders: tuple[str, ...] = PrivateAttr(default=())
@@ -246,7 +247,7 @@ class Environment(BaseModel):
     def reference_solution(self) -> str | None:
         """The first reference answer beside the verifier, expected to score 1.0."""
         path = self.reference_solution_path
-        return path.read_text(encoding='utf-8') if path else None
+        return read_text(path) if path else None
 
     @cached_property
     def _patch_sources(self) -> dict[str, str]:

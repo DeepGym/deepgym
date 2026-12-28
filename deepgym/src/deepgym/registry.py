@@ -29,6 +29,7 @@ from deepgym.models import (
     MultiTurnEnvironment,
     is_control,
 )
+from deepgym.text_reading import read_text
 from deepgym.verifier_template import split_future_imports
 
 logger = logging.getLogger(__name__)
@@ -586,7 +587,7 @@ def _read_reference_actions(env_dir: Path, variant: int = 0) -> list[Action] | N
     if not path.is_file():
         return None
     try:
-        return parse_actions(path.read_text(encoding='utf-8'), variant)
+        return parse_actions(read_text(path), variant)
     except ValueError as exc:
         raise ValueError(f'{REFERENCE_ACTIONS}: {exc}') from exc
 
@@ -637,11 +638,11 @@ def _load_computer_use_env(env_dir: Path, metadata: dict, variant: int) -> Compu
     setup_path = env_dir / 'setup.sh'
     return ComputerUseEnvironment(
         name=env_dir.name,
-        task=Template((env_dir / 'task.md').read_text(encoding='utf-8')).substitute(params),
+        task=Template(read_text(env_dir / 'task.md')).substitute(params),
         final_verifier_code=(beside / '_checks.py').read_text(encoding='utf-8')
         + f'\n\nPARAMS = {params!r}\n\n'
-        + (env_dir / 'verifier.py').read_text(encoding='utf-8'),
-        setup_script=setup_path.read_text(encoding='utf-8') if setup_path.exists() else '',
+        + read_text(env_dir / 'verifier.py'),
+        setup_script=read_text(setup_path) if setup_path.exists() else '',
         files=files,
         reference_actions=_read_reference_actions(env_dir, variant),
         **{key: metadata[key] for key in _SESSION_SETTINGS if key in metadata},
@@ -657,7 +658,7 @@ def _load_multi_turn_env(env_dir: Path, settings: dict) -> MultiTurnEnvironment:
     it instead, with every part's ``from __future__`` imports hoisted to the top.
     """
     support = read_support_files(env_dir, settings.get('support_files', []))
-    verifier = (env_dir / 'verifier.py').read_text(encoding='utf-8')
+    verifier = read_text(env_dir / 'verifier.py')
     parts = [split_future_imports(source) for source in [*support.values(), verifier]]
     kept = _kept_from_agent(env_dir, _MULTI_TURN_SPEC_FILES) | {
         _file_id(env_dir / rel)
@@ -666,9 +667,9 @@ def _load_multi_turn_env(env_dir: Path, settings: dict) -> MultiTurnEnvironment:
     setup_path = env_dir / 'setup.sh'
     return MultiTurnEnvironment(
         name=env_dir.name,
-        task=(env_dir / 'task.md').read_text(encoding='utf-8'),
+        task=read_text(env_dir / 'task.md'),
         files=_agent_files(env_dir, kept),
-        setup_script=setup_path.read_text(encoding='utf-8') if setup_path.exists() else '',
+        setup_script=read_text(setup_path) if setup_path.exists() else '',
         final_verifier_code=''.join(future for future, _ in parts)
         + '\n\n'.join(rest for _, rest in parts),
         reference_actions=_read_reference_actions(env_dir),
@@ -729,7 +730,7 @@ def load_environment_dir(env_dir: Path) -> Environment | MultiTurnEnvironment:
 def read_task_prompt(env_dir: Path, metadata: dict | None = None) -> str:
     """Read task.md and append only its declared learner-visible checkout files."""
     # Prompts can include byte-exact source records with their original line endings.
-    task = (env_dir / 'task.md').read_bytes().decode('utf-8')
+    task = read_text(env_dir / 'task.md', newline='')
     if metadata is None:
         path = env_dir / 'metadata.json'
         metadata = _read_metadata(path) if path.is_file() else {}
@@ -745,7 +746,7 @@ def read_task_prompt(env_dir: Path, metadata: dict | None = None) -> str:
             raise _missing(env_dir, 'prompt_files', rel)
         if not plain or rel not in listed or not path.is_file():
             raise ValueError(f'prompt file {rel!r} must be a plain support file under repo/')
-        source = path.read_bytes().decode('utf-8')
+        source = read_text(path, newline='')
         task += f'\n### {rel}\n\n````\n{source}\n````\n'
     return task
 
@@ -807,6 +808,9 @@ def _load_env_from_dir(
         return _load_repo_patch_env(env_dir, test_patch_path, metadata)
     if not verifier_path.exists():
         raise ValueError(f'verifier.py not found in {env_dir}')
+    for path in (verifier_path, *(env_dir / name for name in REFERENCE_FILES)):
+        if path.is_file():
+            read_text(path)  # refused here if it is not text, and not in the middle of a run
 
     # Merge metadata from file if no registry metadata provided.
     if metadata is None and metadata_path.exists():
@@ -875,7 +879,7 @@ def _load_repo_patch_env(
     settings = {**file_metadata, **(metadata or {})}
     return RepoPatchEnvironment(
         name=env_dir.name,
-        task=(env_dir / 'task.md').read_text(encoding='utf-8'),
+        task=read_text(env_dir / 'task.md'),
         # Bytes, not text mode: a patch to a CRLF file must keep its \r characters.
         test_patch=test_patch_path.read_bytes().decode('utf-8'),
         **{key: settings[key] for key in _REPO_PATCH_KEYS if key in settings},

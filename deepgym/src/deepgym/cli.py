@@ -34,6 +34,7 @@ from deepgym.exceptions import SandboxUnreachableError
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
 from deepgym.models import DIFFICULTIES, Environment, RunResult
 from deepgym.open_files import allow_many_open_files
+from deepgym.text_reading import read_text
 
 if TYPE_CHECKING:
     from deepgym.dataset import DatasetSpec
@@ -566,7 +567,7 @@ def _read_file_or_string(value: str) -> str:
         File contents if the path exists, otherwise the original string.
     """
     if os.path.exists(value):  # Path.exists raises before Python 3.14 for code too long for a name
-        return Path(value).read_text(encoding='utf-8')
+        return read_text(Path(value))
     if _names_a_file(value):
         print(
             f'Error: there is no file {value}. If that is the text itself, put it in a file.',

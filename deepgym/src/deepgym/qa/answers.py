@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,7 +23,7 @@ from deepgym.models import (
     RunResult,
 )
 from deepgym.qa.answer_files import Answer, answer_suffix, meant_right, read_answers
-from deepgym.qa.answer_inputs import Shown, compare
+from deepgym.qa.answer_inputs import Shown, Watch, compare
 from deepgym.qa.answer_questions import Question, questions
 from deepgym.qa.checks import solved
 from deepgym.qa.control_files import Control
@@ -60,10 +61,12 @@ def answers_check(
     folders: Sequence[Path],
     dg: DeepGym,
     controls: Sequence[Control] = (),
+    watch: Watch = nullcontext,
 ) -> QACheck:
     """Grade each answer in *folders* once, and name those where author and verifier disagree. That
     is never a failure: the answer may be the one that is wrong. One that a person has settled is
-    among the *controls* of *env* and graded there."""
+    among the *controls* of *env* and graded there. *watch* is told of their inputs, which can take
+    many minutes."""
     try:
         suffix = answer_suffix(env)
         answers = [answer for folder in folders for answer in read_answers(folder, suffix)]
@@ -80,10 +83,11 @@ def answers_check(
         for answer, result in zip(answers, results, strict=True)
     }
     disputed = [a for a in answers if _disputed(a.name, graded[a.name])]
-    asked = [a for a in disputed if a.input]
-    texts = {a.text for a in asked}
+    asked = {a.name: (a.input, a.text) for a in disputed if a.input}
+    texts = {text for _, text in asked.values()}
     others = [c for c in controls if not (c.settled and c.answer in texts)]  # None of these again.
-    shown = _shown(asked, _known(answers, graded, others, env.task), env, dg)
+    known = _known(answers, graded, others, env.task)
+    shown = compare(env, dg, asked, known, watch)
     told: list[Question] = []
     settle, lost, idle, right, wrong = [], [], [], [], []
     for answer in answers:
@@ -145,16 +149,6 @@ def _known(
             by = f' (which {word.by} settled as {word.word})' if word else ''
             known[f'{CONTROLS_DIR}/{control.label}{by}'] = control.answer
     return known
-
-
-def _shown(
-    asked: Sequence[Answer], known: Mapping[str, str], env: Environment, dg: DeepGym
-) -> dict[str, Shown]:
-    """What the input of each answer in *asked* shows, by the name of the answer."""
-    if not asked:
-        return {}
-    shown = compare(env, dg, [(answer.input, answer.text) for answer in asked], known)
-    return {answer.name: seen for answer, seen in zip(asked, shown, strict=True)}
 
 
 def _question(

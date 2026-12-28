@@ -25,7 +25,7 @@ from deepgym.glossary import NO_VERDICT_REASONS
 from deepgym.models import MODEL_FAULT_ERRORS, Environment, RunResult
 from deepgym.qa import QACheck, QAOptions, QAReport, run_qa
 from deepgym.qa.answer_files import Said, answer_suffix, read_answers
-from deepgym.qa.answer_inputs import Shown, compare
+from deepgym.qa.answer_inputs import compare
 from deepgym.qa.answers import failure, to_settle
 from deepgym.qa.checks import solved
 from deepgym.qa.control_files import Control, read_controls
@@ -98,8 +98,9 @@ def look(gym: Path, folders: Sequence[Path], dg: DeepGym) -> Before:
         )
     answers = [answer for folder in folders for answer in read_answers(folder, suffix)]
     said = {answer.text: answer.said for answer in answers}
+    asked = {c.label: (c.input, c.answer) for c in found if c.input}
     with qa_backend():
-        shown = _shown(env, [c for c in found if c.input], client)
+        shown = compare(env, client, asked, {})
     known = known_answers(answers, controls)
     return Before(
         gym=gym,
@@ -119,14 +120,6 @@ def _is_hole(control: Control, run: RunResult, task: str) -> bool:
     word = word_on(control.answer, task, [control])
     settled = word is not None and not word.outdated
     return settled and run.has_verdict and solved(run) != (control.kind == 'must_pass')
-
-
-def _shown(env: Environment, asked: Sequence[Control], dg: DeepGym) -> dict[str, Shown]:
-    """What the input of each control in *asked* prints, by the control's label."""
-    if not asked:
-        return {}
-    shown = compare(env, dg, [(control.input, control.answer) for control in asked], {})
-    return {control.label: seen for control, seen in zip(asked, shown, strict=True)}
 
 
 class _Silent(QAClient):

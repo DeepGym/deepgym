@@ -493,7 +493,9 @@ right answer may have other names in it, so `dir(core)` shows nothing.
 If that answer gets full marks, QA runs the script with the fix, with the answer, with the code
 before the fix and with every other right answer that it knows: the right ones among the answers and
 the controls in `must_pass/`. It runs where answers run, five times each, on a fresh copy of the
-environment's files. The `answers` line then says what that shows:
+environment's files. Meanwhile QA shows which script runs and for how long. One that does not end is
+stopped after two minutes and gets a second try, with each version of the code. So a script that
+never ends takes twelve minutes or more. The `answers` line then says what the runs show:
 
 - `looks like a hole in the verifier`: only this answer differs from the fix.
 - `a hole in the verifier, if the task asks for what its input shows`: the same, but the fix changed

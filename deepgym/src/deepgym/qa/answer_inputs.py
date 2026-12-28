@@ -13,7 +13,8 @@ import contextlib
 import io
 import json
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -28,6 +29,10 @@ if TYPE_CHECKING:
 
 OLD, FIX, ANSWER = 'the old code', 'the fix', 'the answer'
 """The states of the code that each input runs in, beside the other right answers."""
+
+Watch = Callable[[str], AbstractContextManager[object]]
+"""Gives a context manager for the input that runs, such as ``mine/off_by_one.py``, which is entered
+while it does. So a display can say what a long check waits for."""
 
 _OPEN = f'{CONTROLS_DIR}/open/'
 _JUDGE = Path(__file__).parents[1] / '_input_judge.py'
@@ -127,32 +132,39 @@ class Shown(BaseModel):
 
 
 def compare(
-    env: Environment, dg: DeepGym, asked: Sequence[tuple[str, str]], known: Mapping[str, str]
-) -> list[Shown]:
-    """Run the input of each answer in *asked*, a script and a patch, with the old code, the fix,
-    that answer and each other answer that is *known*, by its name. A known one whose patch does not
-    apply to the files of *env* is left out, and so is one that makes the same code as another."""
+    env: Environment,
+    dg: DeepGym,
+    asked: Mapping[str, tuple[str, str]],
+    known: Mapping[str, str],
+    watch: Watch = nullcontext,
+) -> dict[str, Shown]:
+    """Run the input of each answer in *asked*, by its name a script and a patch, with the old code,
+    the fix, that answer and each other answer that is *known*, by its name. A known one whose patch
+    does not apply to the files of *env* is left out, and so is one that makes the same code as
+    another."""
+    if not asked:
+        return {}
     code = Code({name: text.encode() for name, text in env.patch_files.items()})
     try:
         states = {OLD: {}, FIX: code.changed(env.reference_solution or '')}
     except ValueError as exc:
-        return [Shown(problem=f'the fix does not apply: {exc}') for _ in asked]
+        return dict.fromkeys(asked, Shown(problem=f'the fix does not apply: {exc}'))
     for name, patch in known.items():
         with contextlib.suppress(ValueError):
             changed = code.changed(patch)
             if changed not in states.values():  # The fix once more, say, is no other answer.
                 states[name] = changed
-    shown: dict[int, Shown] = {}
+    shown: dict[str, Shown] = {}
     inputs = {}
-    for number, (script, patch) in enumerate(asked):
+    for name, (script, patch) in asked.items():
         try:
-            inputs[number] = (script, {**states, ANSWER: code.changed(patch)})
+            inputs[name] = (script, {**states, ANSWER: code.changed(patch)})
         except ValueError as exc:
             # It has full marks all the same: a verifier may read the diff and never apply it.
-            shown[number] = Shown(problem=f'the answer does not apply to the code ({exc})')
+            shown[name] = Shown(problem=f'the answer does not apply to the code ({exc})')
     if inputs:
-        shown |= zip(inputs, code.show(env, dg, list(inputs.values())), strict=True)
-    return [shown[number] for number in range(len(asked))]
+        shown |= code.show(env, dg, inputs, watch)
+    return shown
 
 
 class Code:
@@ -183,15 +195,17 @@ class Code:
         self,
         env: Environment,
         dg: DeepGym,
-        inputs: Sequence[tuple[str, Mapping[str, dict[str, str]]]],
-    ) -> list[Shown]:
-        """Run each of *inputs*, a script and by name the files that a state of the code changes,
-        in the judge that *env* has."""
+        inputs: Mapping[str, tuple[str, Mapping[str, dict[str, str]]]],
+        watch: Watch,
+    ) -> dict[str, Shown]:
+        """Run each of *inputs*, by the name of its answer a script and by name the files that a
+        state of the code changes, in the judge that *env* has."""
         asked = [
             json.dumps({'input': script, 'states': states, 'runs': _RUNS, 'seconds': _SECONDS})
-            for script, states in inputs
+            for script, states in inputs.values()
         ]
-        most = max((len(states) for _, states in inputs), default=0)
+        names = dict(zip(asked, inputs, strict=True))
+        most = max((len(states) for _, states in inputs.values()), default=0)
         judge = env.with_verifier(
             _JUDGE.read_text(encoding='utf-8'),
             verifier_mode='verify_function',
@@ -200,9 +214,12 @@ class Code:
             # Each run has a limit of its own, so this one is never reached.
             timeout=most * _RUNS * (_SECONDS + _COPYING_SECONDS),
         )
-        return [
-            Shown(printed=json.loads(run.output))
+        ran = dg.run_batch(
+            judge, asked, watch=lambda one: watch(str(Path(names[one]).with_suffix('.py')))
+        )
+        return {
+            name: Shown(printed=json.loads(run.output))
             if run.has_verdict and run.passed
             else Shown(problem=short_why(run))
-            for run in dg.run_batch(judge, asked).results
-        ]
+            for name, run in zip(inputs, ran.results, strict=True)
+        }

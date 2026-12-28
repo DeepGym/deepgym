@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -13,6 +14,7 @@ from deepgym.harbor.environment import HarborEnvironment
 from deepgym.integrations.zai import ZaiChatClient
 from deepgym.models import REFERENCE_ACTIONS, Environment, MultiTurnEnvironment, RunResult
 from deepgym.qa.agents import do_everything, no_room, random_agent
+from deepgym.qa.answer_inputs import Watch
 from deepgym.qa.answers import answers_check
 from deepgym.qa.artifact_checks import artifact_episode_check
 from deepgym.qa.artifact_mutants import json_mutants
@@ -68,6 +70,8 @@ class QAOptions(BaseModel):
     answers: tuple[Path, ...] = ()
     """Folders of answers that somebody wrote without seeing the verifier: add the check of them
     (see :mod:`deepgym.qa.answers`)."""
+    watch: Watch = nullcontext
+    """Told of what can take many minutes: the inputs of those answers."""
 
 
 def reference_mutation_check(env: Environment, dg: DeepGym) -> QACheck:
@@ -130,7 +134,8 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     client = dg if isinstance(dg, QAClient) else QAClient(dg)
     report = _judge(env, label, target, client, options)
     if options.answers:
-        answers = answers_check(env, options.answers, client, _controls(target))
+        controls = _controls(target)
+        answers = answers_check(env, options.answers, client, controls, options.watch)
         report = QAReport.from_run(label, [*report.checks, answers])
     return client.noted(report)
 

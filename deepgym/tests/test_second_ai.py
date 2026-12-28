@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -85,7 +86,9 @@ def test_its_answers_are_graded_and_say_who_wrote_them(
     _, again = qa(gym, capsys, '--second-ai', 'claude')
     waits = 'these answers still wait for you to settle them: claude/wrong_1.diff\n'
     assert f'No second AI was started: {waits}' in again
-    assert 'Its model provider then gets' in again.partition('No second AI was started')[0]
+    before = again.partition('No second AI was started')[0]
+    assert 'Its model provider then gets' in before
+    assert 'Running claude/wrong_1.py since ' in before
 
     _cli('settle', str(gym), 'wrong_1', '--as', 'open', '--by', 'Ada', '--why', 'x')
     (control,) = (gym / 'controls/open').glob('*.diff')
@@ -153,7 +156,7 @@ def test_neither_output_that_is_gone_nor_what_it_left_running_costs_its_answers(
         if any(line.startswith('Model: ') for line in heard):
             raise BrokenPipeError
 
-    cli_second_ai.ask(gym, DeepGym(mode='local'), gone)
+    cli_second_ai.ask(gym, DeepGym(mode='local'), gone, nullcontext)
 
     (kept,) = (tmp_path / 'reports').glob('*.answers/claude')
     assert {path.name for path in kept.iterdir()} >= ANSWERS.keys()

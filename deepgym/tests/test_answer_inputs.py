@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import importlib
+import json
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
 from deepgym import solution_runtime
-from deepgym.core import DeepGym
-from deepgym.models import Environment
+from deepgym.core import DeepGym, build_batch_result
+from deepgym.models import BatchResult, Environment
 from deepgym.qa import answer_inputs
-from deepgym.qa.answer_inputs import ANSWER, FIX, OLD, Printed, Shown, compare
+from deepgym.qa.answer_inputs import ANSWER, FIX, OLD, Printed, Shown, Watch, compare
 from deepgym.qa.answer_questions import Question, questions
 from deepgym.registry import load_environment_dir
+from deepgym.sandbox import error_result
 
 _OLD = 'import os\n\n\ndef half(n):\n    return n / 2\n'
 _VERIFIER = """import pathlib
@@ -66,7 +70,7 @@ _HEAD += 'from tool.core import half\nfrom tool import core\n'
 
 
 def _show(env: Environment, dg: DeepGym, script: str, answer: str) -> Shown:
-    (shown,) = compare(env, dg, [(_HEAD + script, answer)], _RIGHT)
+    shown = compare(env, dg, {'wrong': (_HEAD + script, answer)}, _RIGHT)['wrong']
     assert not shown.problem
     return shown
 
@@ -214,11 +218,11 @@ def test_the_same_code_once_more_is_no_other_right_answer(
     env: Environment, local_dg: DeepGym
 ) -> None:
     """The fix often lies among the controls as well. It agrees with itself, which says nothing."""
-    asked = [(_HEAD + 'print(half(10))\n', patch('2'))]
+    asked = {'wrong': (_HEAD + 'print(half(10))\n', patch('2'))}
     fix, other = env.reference_solution or '', patch('n / 2 // 1')  # It prints 5.0, and the fix 5.
 
-    (alone,) = compare(env, local_dg, asked, {'controls/must_pass/fix.diff': fix})
-    (twice,) = compare(env, local_dg, asked, {'right_1': other, 'right_2': f'{other}\n'})
+    alone = compare(env, local_dg, asked, {'controls/must_pass/fix.diff': fix})['wrong']
+    twice = compare(env, local_dg, asked, {'right_1': other, 'right_2': f'{other}\n'})['wrong']
 
     assert (alone.meaning, list(alone.printed)) == ('alone', [OLD, FIX, ANSWER])
     assert (twice.meaning, 'right_2' in twice.printed) == ('question', False)
@@ -227,31 +231,53 @@ def test_the_same_code_once_more_is_no_other_right_answer(
 def test_an_answer_that_does_not_apply_stops_no_other(env: Environment, local_dg: DeepGym) -> None:
     """A verifier can pay it all the same: one that reads the diff, say, and never applies it."""
     script = _HEAD + 'print(int(half(10)))\n'
-    asked = [(script, 'no patch at all'), (script, patch('2')), (script, patch('2')[:-20])]
+    none = {'none': (script, 'no patch at all')}
+    asked = {**none, 'whole': (script, patch('2')), 'cut': (script, patch('2')[:-20])}
 
-    first, second, third = compare(env, local_dg, asked, _RIGHT)
+    shown = compare(env, local_dg, asked, _RIGHT)
 
-    assert first.in_short.startswith(
+    assert shown['none'].in_short.startswith(
         'its input did not run: the answer does not apply to the code ('
     )
-    assert second.meaning == 'hole'
-    assert third.problem
-    assert compare(env, local_dg, asked[:1], _RIGHT) == [first]
+    assert shown['whole'].meaning == 'hole'
+    assert shown['cut'].problem
+    assert compare(env, local_dg, none, _RIGHT) == {'none': shown['none']}
+
+
+class _Lost:
+    """A client whose runs are all lost. It writes down the input of each."""
+
+    def __init__(self) -> None:
+        self.log: list[str] = []
+
+    def run_batch(self, env: Environment, outputs: list[str], *, watch: Watch) -> BatchResult:
+        for output in outputs:
+            with watch(output):
+                self.log.append(json.loads(output)['input'])
+        return build_batch_result([error_result(RuntimeError('gone')) for _ in outputs], 0.0)
 
 
 def test_an_input_that_got_no_verdict_shows_nothing(env: Environment) -> None:
-    class Lost:
-        def run_batch(self, env: Environment, outputs: list[str]) -> object:
-            from deepgym.core import build_batch_result
-            from deepgym.sandbox import error_result
-
-            return build_batch_result([error_result(RuntimeError('gone')) for _ in outputs], 0.0)
-
-    (shown,) = compare(env, Lost(), [('print(1)', patch('2'))], _RIGHT)  # type: ignore[arg-type]
+    asked = {'wrong': ('print(1)', patch('2'))}
+    shown = compare(env, _Lost(), asked, _RIGHT)['wrong']  # type: ignore[arg-type]
 
     assert (
         shown.meaning == 'unclear' and shown.in_short == f'its input did not run: {shown.problem}'
     )
+
+
+def test_who_watches_is_told_whose_input_runs(env: Environment) -> None:
+    dg = _Lost()
+
+    @contextmanager
+    def watch(what: str) -> Iterator[None]:
+        dg.log.append(what)
+        yield
+
+    asked = {'mine/a.diff': ('print(1)', patch('1')), 'mine/b.diff': ('print(2)', patch('2'))}
+    compare(env, dg, asked, _RIGHT, watch)  # type: ignore[arg-type]
+
+    assert dg.log == ['mine/a.py', 'print(1)', 'mine/b.py', 'print(2)']
 
 
 @pytest.mark.parametrize(

@@ -7,6 +7,7 @@ import os
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Literal, overload
 
@@ -464,6 +465,7 @@ class DeepGym:
         outputs: Sequence[str],
         *,
         max_parallel: int = 10,
+        watch: Callable[[str], AbstractContextManager[object]] = nullcontext,
         **kwargs: object,
     ) -> BatchResult:
         """Run multiple solutions against one environment in parallel.
@@ -472,6 +474,8 @@ class DeepGym:
             env: The environment specification.
             outputs: List of model-generated solutions.
             max_parallel: Maximum number of concurrent sandbox executions.
+            watch: Gives a context manager for each solution, which is entered while that runs, in
+                the thread that runs it. With it a display can show what is under way.
 
         Returns:
             Aggregated BatchResult (see :func:`build_batch_result`).
@@ -484,11 +488,13 @@ class DeepGym:
 
         run_requests = build_run_requests(env, outputs, dict(kwargs))
 
+        def run(i: int) -> RunResult:
+            request = run_requests[i]
+            with watch(outputs[i]):
+                return self.run(request.env, request.output, **request.kwargs)
+
         with ThreadPoolExecutor(max_workers=max_parallel) as pool:
-            futures = {
-                pool.submit(self.run, request.env, request.output, **request.kwargs): i
-                for i, request in enumerate(run_requests)
-            }
+            futures = {pool.submit(run, i): i for i in range(len(run_requests))}
             for future in as_completed(futures):
                 idx = futures[future]
                 try:

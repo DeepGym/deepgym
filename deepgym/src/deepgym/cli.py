@@ -849,6 +849,7 @@ def _cmd_audit(args: argparse.Namespace) -> None:
 
 def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym import cli_answers, cli_marks, cli_sets
+    from deepgym.cli_running import Running
     from deepgym.core import DeepGym
     from deepgym.factory.approval import approve, content_hashes, missing_evidence, snapshot
     from deepgym.factory.check import lint_env
@@ -941,10 +942,17 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     cli_mode.warn_of_agents_graders(dg, targets)
     after: list[str] = []
     last: list[str] = []
+    running = Running(notices)
     if args.second_ai:
-        last = cli_second_ai.ask(targets[0], dg, lambda s: print(s, file=notices, flush=True))
+        last = cli_second_ai.ask(
+            targets[0], dg, lambda s: print(s, file=notices, flush=True), running
+        )
     options = QAOptions(
-        reruns=args.reruns, client=client, samples=args.samples, mutants=args.mutants
+        reruns=args.reruns,
+        client=client,
+        samples=args.samples,
+        mutants=args.mutants,
+        watch=running,
     )
     with contextlib.ExitStack() as stack:
         folder = targets[0]

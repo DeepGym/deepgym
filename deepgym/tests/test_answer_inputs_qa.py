@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -65,6 +67,30 @@ def test_the_line_says_what_each_input_shows(
     other = 'on its input another right answer differs from the fix too'
     again = _qa(gym, capsys)
     assert f'mine/up.diff is meant as wrong and scored 1 ({other})' in out and other in again
+
+
+def test_each_input_is_named_when_it_starts(
+    gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One that never ends takes twelve minutes or more, and QA would look as if it hung."""
+    mine = _folder(
+        tmp_path / 'mine',
+        two=patch('2'),
+        two_py=_HEAD + 'print(int(half(10)))\n',
+        up=patch('int(n / 2)'),
+        up_py=_HEAD + 'print(half(-3))\n',
+        plain=patch('int(n * 0.5)'),
+    )
+    capsys.readouterr()
+
+    _cli('qa', str(gym), '--reruns', '0', '--json', '--answers', str(mine))
+
+    out, err = capsys.readouterr()
+    assert json.loads(out)
+    named = re.findall(
+        r'^Running (.*) since \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC$', err, re.MULTILINE
+    )
+    assert sorted(named) == ['mine/two.py', 'mine/up.py']
 
 
 def test_a_settled_answer_is_asked_again_for_another_input(

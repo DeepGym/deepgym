@@ -12,6 +12,7 @@ from deepgym.core import DeepGym
 from deepgym.exceptions import ProviderUnavailableError
 from deepgym.models import Environment
 from deepgym.qa import QAOptions, run_qa
+from deepgym.qa.answer_inputs import Watch
 from deepgym.qa.answers import to_settle
 from deepgym.qa.outage import QAClient
 from deepgym.qa.report import ANSWERS_CHECK, QAReport
@@ -25,10 +26,10 @@ _FIRST = (
 )
 
 
-def ask(target: str | Path, dg: DeepGym, say: Callable[[str], None]) -> list[str]:
+def ask(target: str | Path, dg: DeepGym, say: Callable[[str], None], watch: Watch) -> list[str]:
     """Let a second AI write answers to *target* and keep them, so that QA grades them now and each
-    time from now on. Nothing is started if QA would not get to them: *say* tells why. Return what
-    to say once they are graded.
+    time from now on. Nothing is started if QA would not get to them: *say* tells why. *watch* is
+    told what that first QA waits for. Return what to say once they are graded.
 
     Raises:
         ValueError: If *target* is no gym that takes patches.
@@ -51,7 +52,8 @@ def ask(target: str | Path, dg: DeepGym, say: Callable[[str], None]) -> list[str
     for line in earlier.said:
         tell(line)
     tell(_FIRST.format(gym=env.name))
-    if why := _why_not(run_qa(target, QAClient(dg), QAOptions(reruns=0, answers=earlier.folders))):
+    first = QAOptions(reruns=0, answers=earlier.folders, watch=watch)
+    if why := _why_not(run_qa(target, QAClient(dg), first)):
         tell(f'No second AI was started: {why}')
         return []
     now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H-%M-%SZ')

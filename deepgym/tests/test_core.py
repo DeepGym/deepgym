@@ -1,6 +1,8 @@
 """Tests for deepgym.core — DeepGym client orchestration."""
 
 import asyncio
+import contextlib
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -85,6 +87,32 @@ class TestDeepGymRunBatch:
         scores = [r.score for r in batch.results]
         assert max(scores) == 1.0
         assert min(scores) < 1.0
+
+    def test_who_watches_is_told_of_each_run_while_it_goes(
+        self, sorting_env: Environment, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        going: list[str] = []
+        ended: list[str] = []
+        there: list[bool] = []
+
+        @contextlib.contextmanager
+        def watch(output: str) -> Iterator[None]:
+            going.append(output)
+            try:
+                yield
+            finally:
+                going.remove(output)
+                ended.append(output)
+
+        def run(_: DeepGym, env: Environment, output: str) -> RunResult:
+            there.append(output in going)
+            raise SandboxError('gone')
+
+        monkeypatch.setattr(DeepGym, 'run', run)
+        DeepGym(mode='local').run_batch(sorting_env, ['one', 'two'], watch=watch)
+
+        assert there == [True, True]
+        assert (going, sorted(ended)) == ([], ['one', 'two'])
 
 
 def _eval(client: str, outputs: dict[str, str]) -> EvalResult:

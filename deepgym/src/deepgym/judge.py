@@ -18,8 +18,10 @@ from __future__ import annotations
 import atexit
 import contextlib
 import functools
+import importlib.util
 import json
 import logging
+import marshal
 import math
 import os
 import re
@@ -440,6 +442,29 @@ at each of them Python may go on with another thread: 16 runs that started at on
 each."""
 
 
+@functools.lru_cache(maxsize=1)
+def _compiled(source: str) -> bytes:
+    """What Python keeps in ``__pycache__`` of a module with this *source* (PEP 552). It takes that
+    only if it is of its own version, and if the hash in it is that of the source beside it."""
+    data = source.encode('utf-8')
+    with_hash = (0b11).to_bytes(4, 'little')
+    head = importlib.util.MAGIC_NUMBER + with_hash + importlib.util.source_hash(data)
+    return head + marshal.dumps(compile(data, RUNTIME_FILE, 'exec', dont_inherit=True, optimize=0))
+
+
+def _write_compiled(*folders: str) -> dict[str, str]:
+    """Put the compiled runtime beside its source in each of these *folders* of a run, and return
+    the variable that tells the judge so. Two or three processes of each run load the runtime, and
+    each would need 20 ms of CPU time to compile it."""
+    with _in_turn:  # of many runs that begin at once, the first compiles it for all
+        compiled = _compiled(RUNTIME_SOURCE)
+    name = f'{Path(RUNTIME_FILE).stem}.{sys.implementation.cache_tag}.pyc'
+    for folder in folders:
+        (cache := Path(folder, '__pycache__')).mkdir(exist_ok=True)
+        (cache / name).write_bytes(compiled)
+    return {'DEEPGYM_COMPILED': '1'}
+
+
 def local_isolation(expose: list[str], own: Sequence[str] = ()) -> dict:
     """Isolation spec for a local run: what its solution may read.
 
@@ -559,12 +584,16 @@ def local_judge(
             raise SandboxError('confining the judge needs sandbox-exec or bwrap')
         shown = [run_dir] if confined else [runtime_dir, solution_dir]
         isolation = local_isolation(shown, job.own_folders)
+        # Not without a sandbox: the solution could write there.
+        sandboxed = isolation['kind'] != 'none'
+        compiled = _write_compiled(judge_dir, runtime_dir) if sandboxed else {}
         # Only now: waiting until other runs have looked up theirs is not this run's time. Nor is
         # what the judge takes to start, so it sets the deadline again by its limit.
         deadline = {
             'DEEPGYM_DEADLINE': str(time.time() + job.timeout),
             'DEEPGYM_LIMIT': str(job.timeout),
             'TMPDIR': tmp_dir,
+            **compiled,
         }
         # The judge's own notes, where it may write and its solution may not.
         deadline['DEEPGYM_NOTES'] = tmp_dir if confined else judge_dir

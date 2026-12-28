@@ -14,15 +14,19 @@ from tests.test_isolation import needs_sandbox
 _LEAVES = """
 import os, sys, time
 
+def work():
+    while True:
+        with open('new', 'w') as file:
+            file.write(str(time.time()))
+        os.replace('new', 'beat')
+
 def leave():
     try:
         if os.fork() == 0:
             os.setsid()
+            os.closerange(0, 64)
             if os.fork() == 0:
-                while True:
-                    with open('new', 'w') as file:
-                        file.write(str(time.time()))
-                    os.replace('new', 'beat')
+                work()
             os._exit(0)
     except PermissionError:  # as on macOS
         return
@@ -34,36 +38,61 @@ def leave_and_end():
     os._exit(1)
 
 if __name__ == '__main__':
-    leave()
+    globals()[sys.argv[1]]()
 """
-"""An answer that starts a process far away from its own, and ends once that one is at work."""
+"""An answer that starts a process far away from its own, and ends once that one is at work. Or it
+works by itself until the judge ends it."""
 
 _LOOKS = """
-import json, sys, tempfile, time
+import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
-from deepgym_solution import SolutionError, load_solution, run_solution
+from deepgym_solution import (
+    SolutionError, _clock, _isolation, case_timeout, load_solution, run_solution,
+)
 
-module = None
+module, started = None, _clock.started
 
-def script(path):
-    assert run_solution(path, cwd=tempfile.mkdtemp()).returncode == 0
+def script(path, does):
+    run_solution(path, [does], cwd=tempfile.mkdtemp())
 
-def call(path):
+def call(path, does):
     global module
     module = module or load_solution(path)
-    try:
-        module.leave_and_end()
-    except SolutionError:
-        pass
+    getattr(module, does)()
+
+def slows_its_end(meter):
+    # Linux ends all in this sandbox by its first process, which gets its CPU after a busy program.
+    first = int(Path(f'/proc/{meter.root}/task/{meter.root}/children').read_text())
+    os.sched_setaffinity(first, cpu)
+    os.sched_setscheduler(first, os.SCHED_IDLE, os.sched_param(0))
+    started(meter)
 
 def verify(path, test_cases_path=None):
+    if _isolation()['kind'] != 'bwrap':
+        return look(path)
+    global cpu
+    cpu, _clock.started = {min(os.sched_getaffinity(0))}, slows_its_end
+    busy = f'import os\\nos.sched_setaffinity(0, {cpu})\\nwhile True: pass'
+    program = subprocess.Popen([sys.executable, '-c', busy])
+    if 'DOES' == 'leave_and_end':  # then this shares it too, with all that it starts
+        os.sched_setaffinity(0, cpu)
+    try:
+        return look(path)
+    finally:
+        program.kill()
+
+def look(path):
     left, goes_on = 0, 0
     for _ in range(3):
-        WAY(path)
+        try:
+            with case_timeout(0.5):
+                WAY(path, 'DOES')
+        except SolutionError:
+            pass
+        ended = time.time()
+        time.sleep(0.1)
         for beat in Path(tempfile.gettempdir()).glob('*/beat'):  # each works in a folder there
-            last = beat.read_text()
-            time.sleep(0.1)
-            left, goes_on = left + 1, goes_on + (beat.read_text() != last)
+            left, goes_on = left + 1, goes_on + (float(beat.read_text()) > ended)
             beat.unlink()
     details = {'on': sys.platform, 'left behind': left, 'goes on': goes_on}
     return {'score': float(goes_on == 0), 'details': json.dumps(details)}
@@ -76,10 +105,15 @@ def dg() -> DeepGym:
 
 
 @needs_sandbox
-@pytest.mark.parametrize('way', ['script', 'call'])
-def test_nothing_of_an_answer_goes_on_when_it_has_ended(dg: DeepGym, way: str) -> None:
-    result = dg.run(Environment(task='t', verifier_code=_LOOKS.replace('WAY', way)), _LEAVES)
+@pytest.mark.parametrize(
+    ('way', 'does'),
+    [('script', 'leave'), ('call', 'leave_and_end'), ('script', 'work'), ('call', 'work')],
+)
+def test_nothing_of_an_answer_goes_on_when_it_has_ended(dg: DeepGym, way: str, does: str) -> None:
+    verifier = _LOOKS.replace('WAY', way).replace('DOES', does)
+    result = dg.run(Environment(task='t', verifier_code=verifier), _LEAVES)
     assert result.score == 1.0, result.output + result.stderr
     said = json.loads(result.output)
     # In the sandbox of macOS it can start no process to begin with.
-    assert (said['left behind'], said['goes on']) == (0 if said['on'] == 'darwin' else 3, 0)
+    none = said['on'] == 'darwin' and does != 'work'
+    assert (said['left behind'], said['goes on']) == (0 if none else 3, 0)

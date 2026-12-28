@@ -248,6 +248,40 @@ def _runtime() -> str:
     return os.environ.get('DEEPGYM_RUNTIME', os.path.abspath(__file__))
 
 
+_LOADS_COMPILED = """\
+import sys
+from importlib.machinery import SourceFileLoader
+del sys.argv[0]
+__file__, __name__ = sys.argv[0], 'deepgym_solution'
+__loader__ = SourceFileLoader(__name__, __file__)
+exec(__loader__.get_code(__name__))
+__name__ = '__main__'
+"""
+"""Python compiles a script each time that it runs. This loads the script that is named after it as
+an import does: from ``__pycache__`` if this Python compiled that from this source, else from the
+source."""
+
+
+_CALLED_FOR = {
+    '--serve': '_serve(*sys.argv[2:])',
+    '--forward': 'sys.exit(_forward(int(sys.argv[2]), sys.argv[3], sys.argv[4:]))',
+    '--watch': '_watch()',
+}
+"""What this file does if it is started with each of these. The lines at its end do the same."""
+
+
+def _runtime_argv(what: str, *args: str) -> list[str]:
+    """What a Python needs to run this file for *what*, one of :data:`_CALLED_FOR`, with *args*.
+
+    The compiled one is loaded only if the host says that it has put it there, where no solution can
+    write. Either way one frame lies below the call, so a solution can recurse as deep.
+    """
+    if 'DEEPGYM_COMPILED' in os.environ:
+        code = _LOADS_COMPILED + _CALLED_FOR[what]
+        return ['-I', '-B', '-c', code, _runtime(), what, *args]
+    return ['-I', '-B', _runtime(), what, *args]
+
+
 def _macos_profile(
     spec: dict, writable: Sequence[str], allow_fork: bool, loopback_port: int | None
 ) -> str:
@@ -682,7 +716,7 @@ def _loopback(port: int | None) -> Iterator[list[str]]:
             )
             listener.listen()
             _relay(listener, lambda: socket.create_connection(('127.0.0.1', port)))
-            yield [_python(), '-I', '-B', _runtime(), '--forward', str(port), path]
+            yield [_python(), *_runtime_argv('--forward', str(port), path)]
     finally:
         with contextlib.suppress(OSError):
             os.unlink(path)
@@ -947,6 +981,23 @@ def _kill(proc: subprocess.Popen) -> None:
         proc.wait(timeout=5)
 
 
+def _wait_for_the_rest(process_1: int | None) -> None:
+    """Wait until nothing runs any more in the sandbox whose first process is *process_1*, for 5
+    seconds at most. The system kills all in there only once bwrap has ended, and that may take a
+    while."""
+    end = time.monotonic() + 5
+    while process_1 and _ask(lambda: _children(process_1)) and time.monotonic() < end:
+        time.sleep(0.001)
+
+
+def _process_1(launcher: int) -> int | None:
+    """The first process of the sandbox that *launcher* has made, while both run. None if that is
+    not bwrap, or if the system does not tell."""
+    if _isolation()['kind'] != 'bwrap':
+        return None
+    return _ask(lambda: _children(launcher)[0])
+
+
 _watcher: subprocess.Popen | None = None
 
 
@@ -955,7 +1006,7 @@ def _start_watcher() -> None:
     global _watcher
     if _watcher is None:
         _watcher = subprocess.Popen(
-            [sys.executable, '-I', '-B', _runtime(), '--watch'],
+            [sys.executable, *_runtime_argv('--watch')],
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -1116,6 +1167,7 @@ class _Clock:
     def started(self, meter: _Meter) -> None:
         """Take note that the solution of *meter* has reported in, so its code may run now."""
         _note_report()
+        meter.process_1 = _process_1(meter.root)
         with self._lock:
             meter.works = True
             if self._since is None:
@@ -1267,9 +1319,12 @@ class _Meter:
     """The time limits of the solution whose process is *root*, which was just started."""
 
     def __init__(self, root: int) -> None:
-        self._root = root
+        self.root = root
         self.works = False
         """Whether it has reported in, so its code may run."""
+        self.process_1: int | None = None
+        """What :func:`_process_1` told when it reported in. All that the solution leaves behind
+        ends with that process."""
         self.wait = _Wait()
         self.at = time.monotonic()
         """When the system told of it the last time."""
@@ -1333,7 +1388,7 @@ class _Meter:
 
     def close(self) -> None:
         """End it with its process."""
-        _clock.ended(self._root)
+        _clock.ended(self.root)
 
 
 def _tell(who: str, had: float, waited: float, used: float, *, by_run: bool) -> None:
@@ -1578,7 +1633,7 @@ def _started(judge: int, roots: Collection[int]) -> Iterator[tuple[int, int | No
             raise _TooManyError
         for thread in threads:
             with contextlib.suppress(*_GONE):
-                for child in map(int, _read(f'/proc/{pid}/task/{thread}/children').split()):
+                for child in _children(pid, thread):
                     found.append((child, child if child in roots else root))
         yield pid, root, threads
 
@@ -1618,6 +1673,12 @@ def _used_by_ended_children(processes: Collection[int], user: int | None) -> dic
 def _read(path: str) -> str:
     with open(path, encoding='utf-8', errors='replace') as handle:
         return handle.read()
+
+
+def _children(process: int, thread: str = '') -> list[int]:
+    """The processes that *thread* of *process* has started. Without a *thread*, those that its
+    first thread has started."""
+    return [*map(int, _read(f'/proc/{process}/task/{thread or process}/children').split())]
 
 
 def _stat(process: str) -> list[str]:
@@ -1971,18 +2032,15 @@ def _run_solution(
                 _announce()
                 release()
         _consulted = True
-
-        def ended(wait: float) -> bool:
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                proc.wait(timeout=wait)
-            return proc.returncode is not None
-
         try:
-            had = meter.allow(limit, ended)
+            with _end_of(proc) as ended:
+                had = meter.allow(limit, ended)
         finally:
             try:
                 with _launching():
                     _kill(proc)
+                # Not in _launching, which would take a verifier's own alarm for a failed start.
+                _wait_for_the_rest(meter.process_1)
             finally:
                 meter.close()  # only now can nothing of it be at work
         if witness:  # the file ran as a script, however it ended
@@ -1998,6 +2056,31 @@ def _run_solution(
             os.write(2, f'\n{nonce} {identity} exit {proc.returncode}\n'.encode())
         stderr = re.sub(pattern, '', stderr)
     return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+
+
+@contextlib.contextmanager
+def _end_of(proc: subprocess.Popen) -> Iterator[Callable[[float], bool]]:
+    """Yield a function that waits some seconds for the end of *proc* and says whether it has ended.
+
+    Linux wakes the judge at that moment. ``Popen.wait`` looks for it, after pauses that get longer
+    each time, so it learns of it late, and a busy machine has no CPU to spare for the looks.
+    """
+    with contextlib.ExitStack() as stack:
+        wait_for_it: Callable[[float], object] = proc.wait
+        # Not on macOS, on a Linux before 5.3, or with too many files open.
+        with contextlib.suppress(AttributeError, OSError):
+            fd = os.pidfd_open(proc.pid)
+            stack.callback(os.close, fd)
+            end = stack.enter_context(selectors.PollSelector())
+            end.register(fd, selectors.EVENT_READ)
+            wait_for_it = end.select
+
+        def ended(wait: float) -> bool:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                wait_for_it(wait)
+            return proc.poll() is not None
+
+        yield ended
 
 
 @contextlib.contextmanager
@@ -2669,7 +2752,7 @@ class _Runner:
                     with open(target, 'w', encoding='utf-8') as handle:
                         handle.write(text)
                 path = os.path.join(workdir, self._path)
-            command = [_python(), '-I', '-B', _runtime(), '--serve', path]
+            command = [_python(), *_runtime_argv('--serve', path)]
             if self._files is not None:
                 command.append(workdir)
             if _guard:
@@ -2821,6 +2904,7 @@ class _Runner:
         if self._proc is not None:
             try:
                 _kill(self._proc)
+                _wait_for_the_rest(self._meter.process_1)
             finally:
                 self._meter.close()  # only now can nothing of it be at work
         self._proc = None

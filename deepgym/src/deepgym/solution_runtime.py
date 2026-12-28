@@ -1108,6 +1108,11 @@ class _Clock:
             if self._since is None and not (self.reported and self._may_work()):
                 self._since = time.time()
 
+    def enter(self, root: int, meter: _Meter) -> None:
+        """Take note of the solution of *meter*, whose process is *root*."""
+        with self._lock:
+            self.meters[root] = meter
+
     def started(self, meter: _Meter) -> None:
         """Take note that the solution of *meter* has reported in, so its code may run now."""
         _note_report()
@@ -1171,7 +1176,8 @@ class _Clock:
 
     def put_off(self) -> float:
         """Seconds so far that the run does not count."""
-        return self._without_work() + max(0.0, min(self.wait.seconds, self.others))
+        with self._lock:  # a solution of another thread may report in meanwhile
+            return self._without_work() + max(0.0, min(self.wait.seconds, self.others))
 
     def pause(self) -> float:
         """Seconds until the next look or glance is due."""
@@ -1276,7 +1282,7 @@ class _Meter:
         """When it wanted one the last time, if it still does as far as anybody can tell."""
         self._steady = self.at
         """Since when it has wanted one at every look, or at none."""
-        _clock.meters[root] = self
+        _clock.enter(root, self)
 
     def steadily(self) -> float:
         """For how many seconds it has wanted a CPU at every look, or at none."""

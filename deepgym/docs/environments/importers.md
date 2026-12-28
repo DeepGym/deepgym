@@ -779,9 +779,10 @@ A task without `solution/solve.sh`, E2B failing during the build, or a run with 
 (E2B could not be reached, say) makes the result inconclusive, exit 2. So does a reference
 that was stopped at the agent's time limit and scored below 1.0, since a slow machine can
 cause that. As `deepgym harbor grade` below does, it deletes every sandbox, template and
-snapshot it started when it ends, also on an error or Ctrl-C, and exits 1 when something
-could not be deleted. It checks one task folder per call, or each task of a set that you
-registered, one after the other, with the logs of each in `DIR/NAME/<task>` for `--logs DIR`.
+snapshot it started when it ends, also on an error or Ctrl-C. If something could not be
+deleted, a check that passed exits 2. It checks one task folder per call, or each task of a
+set that you registered, one after the other, with the logs of each in `DIR/NAME/<task>` for
+`--logs DIR`.
 With another `--mode` it only loads the task. For the shortcut checks, run `deepgym qa`.
 
 ### Have a Harbor task pass QA
@@ -875,8 +876,8 @@ deepgym harbor grade ./my-task --reference fix.diff --concurrency 8 --json
 ```
 
 Give the right answer as `--reference`. It is graded first and alone, and has to score 1.
-If it does not, the command ends there, says why and exits 1, since the rewards of the
-other answers would say nothing.
+If it does not, the command ends there and says why, since the rewards of the other answers
+would say nothing. It exits 1 then, or 2 if the reference got no verdict.
 
 A line on stderr says when each answer starts, and how long a script may take: as long as the
 task lets an agent work, or 30 minutes if it sets no `[agent] timeout_sec`.
@@ -909,9 +910,9 @@ The command runs on E2B. It builds the task's image under a template name of its
 which no other run uses; when the image already has a ready template, which other runs may
 be using, it reuses that one and keeps it. When it ends, also on an error or Ctrl-C, it
 deletes every sandbox it started, the templates it built and the snapshots its runs took,
-and prints their ids and those of the templates it kept. It exits 1 when a patch did not
-apply, an answer got no verdict, the reference did not score 1, or something could not be
-deleted, and 2 when E2B can't be used at all, such as with a refused key.
+and prints their ids and those of the templates it kept. It exits 1 when the reference did not
+score 1 or a patch did not apply. Otherwise it exits 2 when an answer got no verdict, something
+could not be deleted, or E2B can't be used at all, such as with a refused key.
 
 ## CyberGym
 

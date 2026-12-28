@@ -166,15 +166,15 @@ QA cannot grade a wrong version of every output. It makes none when the referenc
 a command, a click or a tool call, and none of a file with no value it can change. A
 replay that got no verdict is not graded either. In each case, even when all
 authored controls pass, the builder reports `INCONCLUSIVE`. For a multi-turn delivery it
-lists the uncovered output and exits **3**. Review `verifier.py` and add discriminating
+lists the uncovered output. Review `verifier.py` and add discriminating
 `must_zero` controls before approving. For a single-turn answer it reports
-`Missing: mutants_killed` and exits 2.
-The last two lines of a build give the verdict with its reason, and the command that comes
-next.
-The command exits 1 for a failed gate or agent error, 2 for other skipped or inconclusive
-evidence, for a gate that could not run, or when something is missing before the CLI starts, such
-as a sandbox, the CLI or its login, and 64 for invalid command-line usage, which includes an agent
-or build mode the builder refuses and a `--request` without words. The workspace remains available
+`Missing: mutants_killed`.
+A build ends with the verdict and its reason, and with what to do next, command by command.
+It exits 0 if the gate passed, 1 if it failed, and 2 if nothing was decided
+([exit codes](../cli.md#exit-codes)): evidence was skipped or inconclusive, the gate could not run,
+the agent failed or left no gym, something was missing before the CLI started, such as a sandbox,
+the CLI or its login, or the builder refused how it was called. Once a build has started, the
+`status` in [its record](#the-build-record) says which it was. The workspace remains available
 after failure.
 
 Stopping a `--headless` build stops its agent. Ctrl-C, SIGTERM, SIGHUP (a closed terminal) and
@@ -196,11 +196,15 @@ read `verifier.py`, the list that ends `SOURCE.md`, and the reasons in any
 Before you open `verifier.py` or `controls/`, write a few wrong answers of your own from the gym's
 `task.md`, and from the code in `repo/` if it has any. Once you know the grader, you no longer see
 what it misses. For a gym that takes patches, [a second AI](second-ai.md) can write some too. Then
-read `verifier.py`. Then score the answers, of which none may earn full marks:
+score them. None may earn full marks:
 
 ```sh
 deepgym run ./my_gym --solution wrong.py --mode docker
 ```
+
+**When to read the grader:** scoring an answer runs it. In Docker or a cloud sandbox it can't reach
+your files, so read it last, before you approve. With `--mode local` it runs on your own machine as
+you, so read it once your answers are written, and before you score them.
 
 `deepgym qa ./my_gym --mode docker --answers FOLDER` grades a whole folder of them, right ones too, and
 keeps them for each later QA. The [page of the QA gate](qa-gate.md#answers-of-somebody-who-has-not-seen-the-verifier)
@@ -720,10 +724,10 @@ CLI runs, the copy of the source's Git history.
 | `running` | The agent is writing, or the gate is checking | |
 | `gate_passed` | The gate passed | 0 |
 | `gate_failed` | The gate failed, or the gym the agent left could not be read, copied or checked: a link or a pipe in it, a file it may not read, Git metadata, an approval file, a stale builder control, a support file outside it, or files its own verifier changed during QA | 1 |
-| `gate_inconclusive` | The gate could not decide, or was skipped | 2 or 3 |
+| `gate_inconclusive` | The gate could not decide, or was skipped | 2 |
 | `gate_not_run` | The QA backend failed before the gate reported: its client, SDK, sandbox, provider or network (no Modal SDK, Docker down, no Daytona key, a dropped connection); `error` says which. There is no verdict | 2 |
-| `agent_crashed` | The agent's CLI failed, or the build did before it started one, so the gate did not run | 1 |
-| `agent_stopped` | The session ended without an error and left no gym to check, or several, so the gate did not run. `error` holds the agent's reason, such as a package that is missing | 1 |
+| `agent_crashed` | The agent's CLI failed, or the build did before it started one, so the gate did not run | 2 |
+| `agent_stopped` | The session ended without an error and left no gym to check, or several, so the gate did not run. `error` holds the agent's reason, such as a package that is missing | 2 |
 | `interrupted` | The build was stopped before the gate reported | 130 |
 
 Once the gate has reported, the build keeps the gate's status whatever happens after: an

@@ -498,12 +498,14 @@ environment's files. The `answers` line then says what that shows:
 - `looks like a hole in the verifier`: only this answer differs from the fix.
 - `a hole in the verifier, if the task asks for what its input shows`: the same, but the fix changed
   this.
-- `on its input another right answer differs from the fix too`: the task may leave it open.
+- `on its input another right answer differs from the fix too`: the task may leave it open, or that
+  answer is not right either.
 - `on its input the other right answers agree against the fix`: look at the fix.
 - `on its input it differs from the fix`: no other right answer is known that could tell more.
 - `on its input it does what the fix does`: the input does not show the mistake.
 - `on its input another right answer differs from the fix: look at the fix`: this one does what the fix
-  does there. The fix may break the task, or the task leaves it open.
+  does there. The fix may break the task, the other answer may not be right after all, or the task
+  leaves it open.
 - `its input fails with the fix itself`: it ends in an error there, or does not end. On a Mac,
   `--mode local` lets no input start a process. If yours does, use `--mode docker`.
 - `its input prints something else from run to run`: a time, say, or the address of an object.
@@ -729,9 +731,9 @@ What data mutants leave out:
 
 When a file is left out, `mutants_killed` is inconclusive and names it, or is skipped if
 no file has a mutant. For an episode, `deepgym build` then reports the output as
-uncovered and exits 3, as it does when a replay got no verdict. For a single-turn
-answer it reports `Missing: mutants_killed` and exits 2, as it does for every answer
-that is not Python code.
+uncovered, as it does when a replay got no verdict. For a single-turn answer it reports
+`Missing: mutants_killed`, as it does for every answer that is not Python code. Either way
+the gate could not decide, exit 2.
 
 QA takes these files for data, so the episode check replays each mutant on the backend
 that ran the reference, with no sandbox of its own. It cannot know what a verifier does
@@ -864,7 +866,7 @@ changes no QA rule.
 
 The command exits 0 when the checked environments pass (skipped ones alongside are fine, but
 not in a set that you name), 1 if any fails, and 2 if none fails but some are inconclusive or
-none could be checked.
+none could be checked ([exit codes of all commands](../cli.md#exit-codes)).
 `--json` prints the reports as JSON. Otherwise it prints a table with one row per
 environment, followed by a legend for its columns and cells, the number of environments
 with each result, and where each report was saved. If an environment passed without the

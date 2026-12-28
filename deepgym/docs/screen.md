@@ -266,8 +266,9 @@ an id are one line, which then says "for example".
 No verdict in 8 of 8 attempts: Anthropic AuthenticationError 401: invalid x-api-key
 ```
 
-It exits 0 if at least one attempt got a verdict and 2 if none did, such as with a refused key, a
-wrong model name or no credit, or when the start state stopped every task.
+It exits 0 if at least one attempt got a verdict, whatever the pass rate, and 2 if none did, such as
+with a refused key, a wrong model name or no credit, or when the start state stopped every task
+([exit codes](cli.md#exit-codes)).
 
 Each attempt has a `cost_usd`, null when its cost is unknown, and an
 `unknown_cost_reason` when the screen knows why: with `--host-relay`, the reason the

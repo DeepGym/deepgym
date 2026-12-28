@@ -10,7 +10,8 @@ deepgym qa ./my_gym --second-ai claude
 Whoever wrote a verifier, a person or an agent, tends to test what they thought of. So Claude Code on
 your machine writes answers to the gym without seeing the verifier: right ones, written in another
 way than the fix, and wrong ones that a good programmer could hand in. QA then grades them. A wrong
-answer with full marks shows what the verifier misses. A right one with less shows where it is unfair.
+answer with full marks shows what the verifier misses. A right one with less shows where it is unfair,
+or that the answer is not right after all.
 
 | | `deepgym qa` | with `--answers FOLDER` | with `--second-ai claude` |
 | --- | --- | --- | --- |
@@ -121,7 +122,11 @@ it lay at the top of `repo/`, your verifier finds it at the same place as before
 - [Claude Code](build-with-an-agent.md), installed and signed in, or with an API key. It uses the
   default model of your login or key, at the highest effort. With a key, the provider bills the
   session like any other use.
-- A gym that takes patches, with a reference solution that passes QA.
+- A gym that takes patches, and that does not fail QA.
+- No answer that still waits for you, such as a wrong one of yours that got full marks. Otherwise
+  nothing starts, and the command names the answer. If it shows a hole in the verifier, repair that,
+  or settle the answer and [let an agent repair it](#let-an-agent-repair-the-verifier). If it shows
+  none, [settle](qa-gate.md#settle-an-answer) the answer as what it is. Then start again.
 - Ten minutes to an hour. Small projects took us 7 to 27 minutes, large ones 10 to 57. You can leave
   it alone.
 

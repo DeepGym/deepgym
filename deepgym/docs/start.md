@@ -34,7 +34,8 @@ On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there.
 2. **Write wrong answers into `./mine`, before you open `verifier.py` or `controls/`.**\
    Needs only the gym's `task.md` and `repo/`. The next paragraph says how. Or let Claude Code write
    them in ten minutes to an hour, and QA does step 3 with them:
-   `deepgym qa ./my_gym --mode docker --second-ai claude` ([what it sees][second]).
+   `deepgym qa ./my_gym --mode docker --second-ai claude` ([what it sees][second]). If you want both,
+   start it before step 3: it does not start while an answer of yours still waits for you.
 3. **See whether one gets through:** `deepgym qa ./my_gym --mode docker --answers ./mine`\
    Needs Docker.
 4. **See how hard it is:** `deepgym screen ./my_gym --mode docker --agent anthropic-completion --model MODEL`\
@@ -47,6 +48,10 @@ and make a folder `mine` there too. In the copy, run `git init` and `git add .`,
 `git diff --output=../mine/wrong_1.diff`. Do this before you read the grader: once you know it, you no
 longer see what it misses, and the checks of a build do not find every hole. If a wrong answer gets full
 marks, repair `verifier.py` and repeat step 3 ([more on such answers][answers]).
+
+**Without Docker,** step 1 takes `--mode local --unsafe-local-qa`, step 4 `--mode local --allow-local-exec`,
+and each `qa` goes without `--mode docker`. The grader then runs on your own machine as you, so read
+`verifier.py` once your answers are written, and before your first `qa`.
 
 **You build with the Claude Code or Codex that you already have** (`--agent codex`). If an API key is set
 in your terminal, the build takes it, and the provider bills it.

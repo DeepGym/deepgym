@@ -132,8 +132,9 @@ failed case. It also checks that the verifier ran the reference, that no copy of
 lies where an answer runs, and for a `reference_solution.diff` that a diff that changes nothing
 earns nothing (see [the QA gate](qa-gate.md)). It exits 0, 1 if a check failed, or 2 if one is
 inconclusive
-(say, the verifier crashed on the empty solution, or the sandbox could not start). A
-verifier that raises on every run fails. `--mode` picks where it runs, as for `qa`.
+(say, the verifier crashed on the empty solution, or the sandbox could not start), by the
+[rule for all commands](../cli.md#exit-codes). A verifier that raises on every run fails.
+`--mode` picks where it runs, as for `qa`.
 
 ```
 ok    files                task, verifier, reference and metadata

@@ -229,5 +229,6 @@ deepgym traces scan --config scanners.json --out report.json --write-labels
   and each error on stderr; `--out` writes the whole report as JSON, and
   `--write-labels` stores the labels of the findings and errors in that database:
   `--db`, which must exist since traces are read from it too, else
-  `~/.deepgym/console.db`, created if missing. It exits 3 when a scanner failed on a
-  trace (2 is a usage error). Model scanners run from Python only.
+  `~/.deepgym/console.db`, created if missing. It exits 0 whatever it found, and 2 when a
+  scanner failed on a trace, as that trace is not cleared
+  ([exit codes](cli.md#exit-codes)). Model scanners run from Python only.

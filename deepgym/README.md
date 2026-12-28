@@ -135,13 +135,14 @@ resolutions, an app's recorded workflows or a URL ([build with an agent][build-w
 
 Before you train on a gym, see that no wrong answer of your own earns full marks. `deepgym build`
 prints the gym's folder on its `Gym:` line. Write a few wrong answers from its `task.md`, and from
-the code in `repo/` if it has any, before you open `verifier.py` or `controls/`. Then read
-`verifier.py` yourself, since scoring an answer runs it:
+the code in `repo/` if it has any, before you open `verifier.py` or `controls/`. Then score them:
 
 ```bash
 deepgym run ./my_gym --solution wrong.py --mode docker
 ```
 
+- Read `verifier.py` before you train on the gym. With `--mode local`, read it before you score,
+  since it then runs on your own machine as you.
 - Take the `--mode` of the build, which is Docker unless you gave another. If you built with an
   image of your own, the gym names it. Without `--mode` the grader runs in Daytona if
   `DAYTONA_API_KEY` is set, otherwise on your own machine as your user.

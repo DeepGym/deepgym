@@ -69,18 +69,34 @@ def _module(folder: Path, source: str) -> str:
     return str(path)
 
 
+@pytest.mark.parametrize('waits', [0.9, 0.0], ids=['busy', 'free'])
 def test_a_call_waits_for_a_cpu_at_no_cost(
-    tmp_path: Path, waits: float, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    waits: float,
 ) -> None:
+    looks = []
+
+    def tell(passed: float) -> _Usage:
+        looks.append(passed)
+        return _told(waits * passed, others=passed)
+
+    _pretend(monkeypatch, tell)
     solution = load_solution(_module(tmp_path, _SLEEPS))
     with case_timeout(0.5):
         if waits:
             assert solution.f(1.5) == 1.5
             assert not capsys.readouterr().err
+        looks.clear()
+        solution_runtime._clock._due = 0.0  # so the first look comes as the call begins
         with pytest.raises(SolutionTimeoutError, match=r'^solution call exceeded 0\.5s$'):
             solution.f(60)
     assert not solution_runtime._clock.meters  # it is ended, so no look need ask for it
-    had = r'0\.[5-9]s'  # On a busy machine the look that ends it comes late.
+    # At most three looks come after its time is up, and a machine that stands still makes them
+    # late. So a call that waited for nothing may have had much more than its limit.
+    assert all((1 - waits) * (at - looks[0]) < 0.5 for at in looks[:-3])
+    had = r'0\.[5-9]s' if waits else r'(?!0\.[0-4])\d\.\ds'
     said = rf'Time limit: a call reached its limit\. The call had {had} and used 0\.\ds of CPU time'
     more = r'; it waited [3-6]\.\ds more for a CPU, which does not count' if waits else ''
     assert re.fullmatch(f'{said}{more}\\.\n', capsys.readouterr().err)

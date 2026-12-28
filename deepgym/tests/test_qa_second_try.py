@@ -42,9 +42,9 @@ _LOST: dict[str, Callable[[pytest.MonkeyPatch], Exception]] = {
 
 
 @pytest.mark.parametrize('error', _LOST.values(), ids=_LOST)
-@pytest.mark.parametrize('at', [1, 5], ids=['in a batch', 'an attack'])
+@pytest.mark.parametrize('at', [{1}, {1, 2}, {5}], ids=['in a batch', 'two of it', 'an attack'])
 def test_a_run_that_was_lost_is_made_again(
-    at: int,
+    at: set[int],
     error: Callable[[pytest.MonkeyPatch], Exception],
     provider: Provider,
     tmp_path: Path,
@@ -53,9 +53,9 @@ def test_a_run_that_was_lost_is_made_again(
     gym = scaffold('gym', 'function', tmp_path)
     assert qa(gym) == 0
     runs, provider.requests = provider.requests, 0
-    provider.loses, provider.loses_with = {at}, error(monkeypatch)
+    provider.loses, provider.loses_with = at, error(monkeypatch)
 
-    assert (qa(gym), provider.asked, provider.requests) == (0, 1, runs + 1)
+    assert (qa(gym), provider.asked, provider.requests) == (0, 1, runs + len(at))
 
 
 @pytest.mark.parametrize(('at', 'fewer'), [(1, 1), (5, 0)], ids=['the reference', 'an attack'])

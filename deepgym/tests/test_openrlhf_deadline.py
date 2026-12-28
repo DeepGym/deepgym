@@ -190,6 +190,8 @@ class Clock:
             await asyncio.sleep(0.001)
             turns += 1  # and no seconds, which a machine that stands still would use up
             assert turns < 100_000, 'fewer runs go on than have a slot'
+        if self._now >= end:
+            self._now += 0.001  # a wait that runs out comes back a little late
 
 
 class Timed(DeepGym):

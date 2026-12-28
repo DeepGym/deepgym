@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -73,6 +74,22 @@ class TestDeepGymRunBatch:
         # Both should pass with same high score.
         for r in batch.results:
             assert r.passed is True
+
+    def test_results_follow_the_outputs_whichever_ends_first(
+        self, sorting_env: Environment, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ended = {output: threading.Event() for output in ('one', 'two', 'three')}
+        before = {'one': 'two', 'two': 'three'}
+
+        def run(_: DeepGym, env: Environment, output: str) -> RunResult:
+            if output in before:
+                assert ended[before[output]].wait(60)
+            ended[output].set()
+            raise SandboxError(output)
+
+        monkeypatch.setattr(DeepGym, 'run', run)
+        batch = DeepGym(mode='local').run_batch(sorting_env, list(ended))
+        assert [result.output for result in batch.results] == list(ended)
 
     def test_mix_of_passing_and_failing(
         self, local_dg: DeepGym, sorting_env: Environment, sorting_solution: str

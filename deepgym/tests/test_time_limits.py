@@ -24,7 +24,7 @@ from deepgym.harbor.export_parts import verifier_folder
 from deepgym.integrations.openrlhf import create_openrlhf_router
 from deepgym.integrations.trl import make_trl_async_reward_fn, make_trl_reward_fn
 from deepgym.integrations.verl import make_verl_compute_score, make_verl_reward_fn
-from deepgym.judge import RUNTIME_SOURCE, JudgeJob, sandbox_isolation
+from deepgym.judge import RUNTIME_SOURCE, JudgeJob, longest_run, sandbox_isolation
 from deepgym.models import MultiTurnEnvironment
 from deepgym.sandbox import LocalExecutor, run_judge_in_sandbox
 from deepgym.sandboxes import ExecResult
@@ -38,6 +38,10 @@ def _usage(roots, beside):
     now = time.monotonic()
     solutions = {root: _Solution({root: 0.9 * now}, False) for root in roots}
     return _Usage(now, 0.0, now, solutions)
+
+
+def _solutions(roots):
+    return _usage(roots, ()).solutions
 
 
 _CONFINE_GRACE_S = 1
@@ -69,7 +73,7 @@ def _openrlhf(env: Environment, answer: str) -> float:
 async def _over_http(env: Environment, answer: str) -> float:
     class Client(httpx.AsyncClient):
         async def post(self, url: str, *, timeout: float, **asked: object) -> httpx.Response:
-            assert timeout == 3 * env.timeout + 30
+            assert timeout == longest_run(env.timeout) + 30
             return await super().post(url, timeout=timeout, **asked)
 
     with pytest.MonkeyPatch.context() as patch:
@@ -169,7 +173,17 @@ def test_every_provider_gives_the_judge_the_whole_time_of_a_run() -> None:
 
 @pytest.mark.parametrize(
     ('timeout', 'left', 'stretch'),
-    [(30, None, 60), (30, 1000, 60), (30, 100, 45), (30, 55, 0), (30, 10, 0), (200, 150, 0)],
+    [
+        (30, None, 60),
+        (30, 1000, 60),
+        (30, 100, 45),
+        (30, 55, 0),
+        (30, 10, 0),
+        (200, 150, 0),
+        (5, None, 10),
+        (1, None, 10),  # a busy machine takes as long to start an answer with a short limit
+        (1, 31, 5),
+    ],
 )
 def test_a_run_ends_before_its_caller_wants_the_grade(
     timeout: int, left: float | None, stretch: int

@@ -16,13 +16,14 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
+_PER_RUN = {'DEEPGYM_CONSULTED', 'DEEPGYM_BEGAN', 'DEEPGYM_DEADLINE'}
 _root = Path(__file__).parent.parent
 def relative(value):
     return value.replace(str(_root), '<run>')
 
 launch = {
     'env': {
-        key: '<per run>' if key in {'DEEPGYM_CONSULTED', 'DEEPGYM_DEADLINE'} else relative(value)
+        key: '<per run>' if key in _PER_RUN else relative(value)
         for key, value in os.environ.items()
     },
     'argv': [relative(arg) for arg in sys.argv],

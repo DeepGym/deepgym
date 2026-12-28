@@ -43,6 +43,7 @@ def _pretend(patch: pytest.MonkeyPatch, tell: Callable[[float], _Usage | None]) 
         return told._replace(solutions=dict.fromkeys(roots, told.solutions[1]))
 
     patch.setattr(solution_runtime, '_usage', usage)
+    patch.setattr(solution_runtime, '_solutions', lambda roots: None)
     patch.setattr(solution_runtime, '_clock', solution_runtime._Clock())
     patch.setenv('DEEPGYM_STRETCH', '60')
 
@@ -115,22 +116,33 @@ def test_waiting_counts_only_if_others_had_the_cpus(
 
 
 def test_a_solution_wants_a_cpu_from_its_call_to_the_last_look_that_says_so() -> None:
-    wait, now = solution_runtime._Wait(), time.monotonic()
+    meter = solution_runtime._Meter(1)
+    meter.close()
+    meter.at = meter.since = 0.0  # its call
     waited = []
-    for ask, start, end, wants in [
-        (True, -10, 1, True),
-        (False, 1, 2, True),
-        (False, 2, 3, False),
-        (False, 3, 4, True),
-        (False, 4, 5, True),
+    for at, told, wants in [
+        (1, 0.0, True),
+        (2, 0.0, True),
+        (3, 2.25, False),  # that wait is over, so it is told now. It counts from the last look on
+        (4, 2.5, True),
+        (5, 2.5, True),
+        (6, 2.75, False),
     ]:
-        if ask:
-            wait.since = now
-        before = wait.seconds
-        wait.add(now + start, now + end, wants=wants, told=0.25, free=20)
-        waited.append(wait.seconds - before)
+        waited.append(meter.see(at, _Solution({1: told}, wants)))
     # Between one look that says so and one that does not, the system's own word counts.
-    assert waited == [pytest.approx(expected, abs=0.1) for expected in (1, 1, 0.25, 0.25, 1)]
+    assert waited == [1, 1, 1, 0.25, 1, 0.25]
+    meter.wait.settle(free=4)  # the judge and all that it has started were at work for the rest
+    assert meter.wait.seconds == 4
+
+
+def test_what_a_new_thread_has_waited_counts_from_its_birth() -> None:
+    """An answer that works in one short thread after another is met by each look with a new one."""
+    meter = solution_runtime._Meter(1)
+    meter.close()
+    meter.at, meter.since = 0.0, None
+    assert meter.see(1, _Solution({7: 0.2}, False)) == 0.2
+    assert meter.see(2, _Solution({7: 0.2, 8: 0.5}, False)) == 0.5
+    assert meter.see(3, _Solution({9: 60.0}, False)) == 1  # it is as old as that, but was not met
 
 
 def test_a_call_ends_only_by_a_last_look(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -193,8 +205,8 @@ def test_a_verifiers_own_alarm_arrives(
 
 
 def test_a_call_has_nothing_of_the_time_before_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Only the look in the second call finds that the solution wants a CPU. For the run it has
-    # wanted one since the first call.
+    # Only the look in the second call finds that the solution wants a CPU. Nobody knows whether it
+    # did between the two calls, so the run has nothing of that time either.
     looks = []
 
     def tell(passed: float) -> _Usage:
@@ -203,43 +215,45 @@ def test_a_call_has_nothing_of_the_time_before_it(monkeypatch: pytest.MonkeyPatc
 
     _pretend(monkeypatch, tell)
     monkeypatch.setattr(solution_runtime, '_LOOK_S', 2)
+    monkeypatch.setattr(solution_runtime._clock, 'reported', True)
     meter = solution_runtime._Meter(1)
     assert meter.allow(1, lambda wait: True) is None
     time.sleep(0.9)
     start = time.monotonic()
     assert meter.allow(0.3, lambda wait: bool(time.sleep(wait))) >= 0.3
     assert time.monotonic() - start < 1.9
-    assert solution_runtime._clock.wait.seconds > 0.9
+    assert 0 < solution_runtime._clock.wait.seconds < 0.8
 
 
 @pytest.mark.parametrize('failed', [0, 1, 2], ids=['at once', 'after a pause', 'after two'])
 def test_each_moment_from_one_script_to_the_next_counts_once(
     monkeypatch: pytest.MonkeyPatch, failed: int
 ) -> None:
-    """What a script waits for a CPU behind its last look is counted by the next one's first look.
-    A pause in between, for want of a namespace, puts off the deadline by itself."""
+    """What a script waits for a CPU, a pause for want of a namespace, and the start of the next
+    script put off the deadline, each by its own time."""
     _pretend(monkeypatch, lambda passed: _told(0.0, wants=True, others=9 * passed))
-    monkeypatch.setattr(solution_runtime, '_LOOK_S', 60)  # No looks but the two of this test.
-    monkeypatch.setattr(solution_runtime, '_held_up', 0.0)
-    failures = iter([NoNamespaceError] * failed)
+    monkeypatch.setenv('DEEPGYM_ISOLATION', '{"kind": "none", "no_fork": true}')
+    clock, failures = solution_runtime._clock, iter([NoNamespaceError] * failed)
+    monkeypatch.setattr(clock, 'reported', True)
 
     def start() -> None:
+        clock.starts()
         time.sleep(0.2)
         if failure := next(failures, None):
             raise failure
+        clock.started(solution_runtime._Meter(2))
 
-    meter = solution_runtime._Meter(1)
-    assert meter.allow(1, lambda wait: True) is None
-    began = solution_runtime._clock.told.at
+    first = solution_runtime._Meter(1)
+    clock.look(at_once=True)
+    began = clock.told.at
     time.sleep(0.3)
-    meter.close()
+    clock.look(at_once=True)
+    first.close()
     solution_runtime._until_it_starts(start)
-    solution_runtime._Meter(2)
     time.sleep(0.3)
-    solution_runtime._clock.look(at_once=True)
+    clock.look(at_once=True)
 
-    passed = solution_runtime._clock.told.at - began
-    assert solution_runtime._put_off() == pytest.approx(passed, abs=0.1)
+    assert solution_runtime._put_off() == pytest.approx(clock.told.at - began, abs=0.1)
 
 
 def test_without_a_stretch_every_limit_goes_by_the_clock(
@@ -271,7 +285,7 @@ def test_a_run_waits_for_a_cpu_up_to_its_stretch(
     busy: bool,
     kind: str,
 ) -> None:
-    _pretend(monkeypatch, lambda passed: _told(0.0, wants=busy, others=passed))
+    _pretend(monkeypatch, lambda passed: _told(passed * busy, wants=busy, others=passed))
     if kind == 'calls':
         solution = load_solution(_module(tmp_path, _SLEEPS))
         step = functools.partial(solution.f, 0.05)
@@ -280,6 +294,7 @@ def test_a_run_waits_for_a_cpu_up_to_its_stretch(
         step()  # so that this machine has shown that it can start one
     start = time.monotonic()
     monkeypatch.setattr(solution_runtime._clock.wait, 'seconds', 0.0)
+    monkeypatch.setenv('DEEPGYM_BEGAN', str(time.time()))
     monkeypatch.setenv('DEEPGYM_DEADLINE', str(time.time() + 2))
     monkeypatch.setenv('DEEPGYM_STRETCH', '2')
 

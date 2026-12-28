@@ -191,8 +191,9 @@ import traceback as _dg_traceback
 # The run's limit starts here. What a busy machine took to start this process is not its time. It
 # is taken out, as a child that multiprocessing spawns runs these lines again: it has what is left.
 if "DEEPGYM_LIMIT" in _dg_os.environ:
-    _dg_limit = float(_dg_os.environ.pop("DEEPGYM_LIMIT"))
-    _dg_os.environ["DEEPGYM_DEADLINE"] = str(_dg_time.time() + _dg_limit)
+    _dg_limit, _dg_began = float(_dg_os.environ.pop("DEEPGYM_LIMIT")), _dg_time.time()
+    _dg_os.environ["DEEPGYM_BEGAN"] = str(_dg_began)
+    _dg_os.environ["DEEPGYM_DEADLINE"] = str(_dg_began + _dg_limit)
 
 # Where the policy's output lives (the solution, a session's work directory, the file with
 # an agent's final reply): opening a file there, listing a folder there or starting a

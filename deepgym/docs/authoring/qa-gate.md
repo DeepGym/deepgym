@@ -872,7 +872,7 @@ Docker or Apple's `container` only has to answer, as no other image need be on t
 In local mode the provider is this machine. Where neither `sandbox-exec` nor `bwrap` works, QA
 makes no run and says what to do (see [local runs on Linux](../sandboxes.md#local-runs-on-linux)).
 It has at most two runs for each CPU going at once, and ten in all, since a run that waits for a
-CPU may last only [three times its `timeout`](verifiers.md#time-limits).
+CPU may last only [three times its `timeout`, or 10 seconds more](verifiers.md#time-limits).
 
 Docker Hub, GHCR or public ECR not answering when the image is pulled ends the environment
 too, but not the others: their images may be at hand. Another registry is the environment's

@@ -68,7 +68,9 @@ Launcher = Callable[..., Callable[[], int]]
 def launcher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Launcher:
     """Have the launcher say *said* and exit whenever *fails* holds of the list of its *starts*, by
     their times. What it returns counts them. Without *filters* the machine is one where nothing
-    keeps an answer from making namespaces."""
+    keeps an answer from making namespaces. So that no test takes long, a run with a short limit
+    lasts no longer here than three times that."""
+    monkeypatch.setattr('deepgym.judge.longest_run', lambda timeout: 3 * timeout)
 
     def fail(fails: str, said: str = _SAID, filters: bool = True) -> Callable[[], int]:
         log = tmp_path / 'starts'
@@ -122,15 +124,15 @@ def test_where_an_answer_can_make_some_it_may_be_why(
 @pytest.mark.parametrize('way', _WAYS.values(), ids=_WAYS)
 def test_the_time_without_a_namespace_puts_off_the_run(launcher: Launcher, way: str) -> None:
     """Else a right answer runs out of time where the machine had no start for it."""
-    launcher('starts[-1] - starts[0] < 4')
-    result = _run(way, _ANSWER.replace('import os\n', 'import os, time\n\ntime.sleep(0.4)\n'), 3)
+    launcher('starts[-1] - starts[0] < 4.5')
+    result = _run(way, _ANSWER.replace('import os\n', 'import os, time\n\ntime.sleep(0.4)\n'), 4)
     assert result.score == 1.0, result
 
 
 def test_starts_that_wait_at_once_count_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """Else an answer that a verifier starts four times at once would get four times the time."""
     monkeypatch.setenv('DEEPGYM_STRETCH', '60')
-    monkeypatch.setattr(solution_runtime, '_held_up', 0.0)
+    monkeypatch.setattr(solution_runtime, '_clock', solution_runtime._Clock())
     began = time.monotonic()
 
     def start(_: int) -> None:
@@ -140,7 +142,7 @@ def test_starts_that_wait_at_once_count_once(monkeypatch: pytest.MonkeyPatch) ->
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(lambda n: solution_runtime._until_it_starts(lambda: start(n)), range(4)))
 
-    assert 0.5 < solution_runtime._held_up <= time.monotonic() - began
+    assert 0.5 < solution_runtime._clock.put_off() <= time.monotonic() - began
 
 
 @pytest.mark.parametrize('way', _WAYS.values(), ids=_WAYS)

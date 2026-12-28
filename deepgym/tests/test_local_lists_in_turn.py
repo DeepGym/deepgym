@@ -64,12 +64,13 @@ def test_a_run_s_limit_starts_with_its_judge() -> None:
     says = """
 import os, time
 print(float(os.environ['DEEPGYM_DEADLINE']) - time.time(), 'DEEPGYM_LIMIT' in os.environ)
+print(float(os.environ['DEEPGYM_DEADLINE']) - float(os.environ['DEEPGYM_BEGAN']))
 """
     env = {**os.environ, 'DEEPGYM_DEADLINE': '0', 'DEEPGYM_LIMIT': '500'}
     command = [sys.executable, '-c', prepare_verifier(says, 'script')]
 
     done = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
-    left, limit_is_there = done.stdout.split()
+    left, limit_is_there, limit = done.stdout.split()
 
-    assert 400 < float(left) <= 500
+    assert 400 < float(left) <= 500 == round(float(limit), 3)
     assert limit_is_there == 'False'

@@ -49,6 +49,7 @@ def fresh_solution_runtime(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     test."""
     monkeypatch.setattr(solution_runtime, '_consulted', False)
     monkeypatch.setattr(solution_runtime, '_preflight_passed', False)
+    monkeypatch.setattr(solution_runtime, '_clock', solution_runtime._Clock())
     monkeypatch.setattr(solution_runtime, '_watcher', None)
     monkeypatch.setattr(solution_runtime, '_announced', False)
     yield

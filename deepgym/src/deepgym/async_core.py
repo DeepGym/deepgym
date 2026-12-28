@@ -28,7 +28,7 @@ from deepgym.exceptions import (
     TimeoutError,
     VerifierError,
 )
-from deepgym.judge import LONGEST_RUN, SANDBOX_SETUP, JudgeJob, sandbox_judge, sandbox_uploads
+from deepgym.judge import SANDBOX_SETUP, JudgeJob, longest_run, sandbox_judge, sandbox_uploads
 from deepgym.key_check import check_key
 from deepgym.models import (
     BatchResult,
@@ -559,7 +559,7 @@ class AsyncDeepGym:
                     'model_output': model_output,
                 },
                 headers=({'X-API-Key': self._api_key} if self._api_key else {}),
-                timeout=LONGEST_RUN * env.timeout + 30,
+                timeout=longest_run(env.timeout) + 30,
             )
             if resp.status_code in _SERVER_ERRORS and (why := _reason(resp)):
                 raise _SERVER_ERRORS[resp.status_code](why)

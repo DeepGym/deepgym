@@ -94,20 +94,30 @@ makes the whole run a judged 0.
 **A limit counts the seconds in which the answer could work.** It stands still while the
 answer wants to go on and other programs have every CPU. So a limit that is right on a free
 machine is right on a busy one, also for an answer that works in many threads or processes one
-after another.
+after another. Nor does a run's limit count the time in which no line of the answer can run:
+while its process starts, and what your verifier waited for a CPU before the first start.
 
-- By the clock a run lasts up to three times its `timeout` and 5 seconds more, and then it
-  ends, whatever it waited for. If you wait for runs yourself, wait 10 seconds longer than
-  three times the `timeout`: 100 s for a run with the default. The start of a sandbox comes on
-  top of that. DeepGym's reward functions, its API client and its sandboxes wait long enough.
-- An answer gets no more time by sleeping, by starting processes or by lowering its priority.
+- By the clock a run may last three times its `timeout`, or 10 seconds more than it if that is
+  longer: 90 s with the default of 30 s, and 12 s with one of 2 s. It ends within 5 seconds after
+  that, whatever it waited for. If you wait for runs yourself, wait 10 seconds longer than a run
+  may last. The start of a sandbox comes on top of that. DeepGym's reward functions, its API
+  client and its sandboxes wait long enough.
+- The first start may take as long as a run may last beyond its `timeout`, but 30 seconds at most.
+  If it takes longer, the run has no verdict: the machine is too busy. Run fewer at once, or raise
+  a short `timeout`.
+- A start does count while a module of the answer is loaded, or once another process of your
+  verifier has started the answer too, as it could go on working there. Without a sandbox only the
+  first start is left out.
+- An answer gets no more time to work by sleeping, by starting processes, by lowering its priority
+  or by ending its process at each call.
 - What all its threads and processes use counts together. An answer that keeps several CPUs at
   work can still run out of time because the machine is busy.
 - `RunResult.stderr` says what ended a call, its own limit or one of the run: `Time limit: a call
   reached its limit. The call had 10.0s and used 9.9s of CPU time; it waited 14.2s more for a
-  CPU, which does not count.`
-- Where the system does not tell enough, every second counts: on Modal, on a Linux without
-  control groups of version 2, and when a host takes a CPU from a whole virtual machine.
+  CPU, which does not count.` For a run that is over between two calls it says the same of the run.
+- Where the system does not tell enough, what an answer waits for a CPU counts: on Modal, on a
+  Linux without control groups of version 2, and when a host takes a CPU from a whole virtual
+  machine.
 - Every second counts too in a [session](../environments/sessions.md), in an environment that
   was [exported to Harbor](../environments/run-in-harbor.md) and in a benchmark's own runner.
 

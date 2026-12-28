@@ -26,7 +26,8 @@ that claims to equal everything can't fake a pass.
 Each call is bounded by DEEPGYM_CASE_TIMEOUT (or the limit a ``with case_timeout(s):``
 block sets) and by the run's overall DEEPGYM_DEADLINE, so a slow case fails on its own
 instead of sinking the run. Neither counts what the solution waited for a CPU that other
-programs used (see :class:`_Clock`), for up to DEEPGYM_STRETCH seconds past the deadline.
+programs used, and the run leaves out its starts too (see :class:`_Clock`), for up to
+DEEPGYM_STRETCH seconds past the deadline.
 
 Every outcome of a solution call gets exactly one classification:
 
@@ -513,12 +514,12 @@ if fenced:
     os.kill(-1, signal.SIGKILL)
 """
 
-# Run as a prefix: wait for the judge's go on fd argv[1] (none if the judge died first: run
-# nothing), say on fd argv[2] that the solution's Python is up, close both so the script
-# never holds them, then exec the rest.
+# Run as a prefix: say on fd argv[2] that the solution's Python is up, wait for the judge's go
+# on fd argv[1] (none if the judge died first: run nothing), close both so the script never
+# holds them, then exec the rest.
 _STARTED = (
     'import os, sys; go, fd = int(sys.argv[1]), int(sys.argv[2]); '
-    'os.read(go, 1) or os._exit(1); os.close(go); os.write(fd, b"1"); os.close(fd); '
+    'os.write(fd, b"1"); os.close(fd); os.read(go, 1) or os._exit(1); os.close(go); '
     'os.execvp(sys.argv[3], sys.argv[3:])'
 )
 
@@ -584,11 +585,11 @@ def _scratch_dir() -> str:
 
 @contextlib.contextmanager
 def _start_signal() -> Iterator[
-    tuple[list[str], tuple[int, ...], Callable[[], bool], Callable[[], None]]
+    tuple[list[str], tuple[int, ...], Callable[..., bool], Callable[[], None]]
 ]:
-    """Yield a command prefix that holds the solution until released and then writes to a
-    pipe once its Python is up, the descriptors to pass on, a check of whether it started,
-    and the release.
+    """Yield a command prefix that writes to a pipe once the solution's Python is up and holds
+    the solution until released, the descriptors to pass on, a check of whether it is up, which
+    may wait for that, and the release.
 
     The hold means a judge that dies before handing the solution to its watcher (see
     :func:`_watch_group`) starts nothing: the prefix sees the go pipe close and exits.
@@ -598,24 +599,26 @@ def _start_signal() -> Iterator[
     """
     spec = _isolation()
     if any(os.path.basename(arg) == 'sudo' for arg in spec.get('prefix', [])):
-        yield [], (), lambda: True, lambda: None
+        yield [], (), lambda wait=0.0: True, lambda: None
         return
     read_end, write_end = os.pipe()
     go_read, go_write = os.pipe()
-    os.set_blocking(read_end, False)
+    is_up = False
 
-    def started() -> bool:
-        try:
-            return os.read(read_end, 1) == b'1'
-        except BlockingIOError:
-            return False
+    def up(wait: float = 0.0) -> bool:
+        nonlocal is_up
+        if not is_up:
+            with selectors.DefaultSelector() as selector:
+                selector.register(read_end, selectors.EVENT_READ)
+                is_up = bool(selector.select(wait)) and os.read(read_end, 1) == b'1'
+        return is_up
 
     def release() -> None:
         os.write(go_write, b'1')
 
     prefix = [_python(), '-I', '-S', '-c', _STARTED, str(go_read), str(write_end)]
     try:
-        yield prefix, (go_read, write_end), started, release
+        yield prefix, (go_read, write_end), up, release
     finally:
         for fd in (read_end, write_end, go_read, go_write):
             os.close(fd)
@@ -683,10 +686,6 @@ def _launch_failure(reason: str, said: bytes = b'') -> BaseException:
 
 
 _Started = TypeVar('_Started')
-_held_up = 0.0
-"""Seconds of the run in which a solution could not start for want of a namespace."""
-_held_until = 0.0
-_holding = threading.Lock()
 
 
 def _until_it_starts(start: Callable[[], _Started]) -> _Started:
@@ -699,26 +698,21 @@ def _until_it_starts(start: Callable[[], _Started]) -> _Started:
         SolutionError: If it cannot, and the solution may have used them up: solution code has run,
             and on this machine nothing keeps it from making some (see :func:`_filter`).
     """
-    global _held_up, _held_until
     pause = 0.05
     while True:
-        began = time.monotonic()
+        began = time.time()
         try:
             return start()
         except NoNamespaceError as exc:
+            _clock.leave_out(began)
             # Each one waits longer than the last, and no two alike: many runs may wait here.
             pause = min(1.0, 2 * pause) * (0.5 + os.urandom(1)[0] / 255)
-            if _put_off() + time.monotonic() - began + pause > _stretch():
+            if _put_off() + pause > _stretch():
                 if _consulted and not _filter():
                     raise SolutionError(str(exc)) from exc
                 raise
         time.sleep(pause)
-        with _holding:  # A verifier may start several at once, whose time counts once.
-            now = time.monotonic()
-            held = now - max(began, _held_until)
-            _held_up += held
-            _held_until = now
-        _clock.leave_out(held)
+        _clock.leave_out(began)
 
 
 @contextlib.contextmanager
@@ -770,7 +764,7 @@ def _preflight() -> None:
         start_new_session=True,
     )
     try:
-        _, said = probe.communicate(timeout=min(_LOAD_TIMEOUT_S, _remaining()))
+        _, said = probe.communicate(timeout=_left_to_start())
     except BaseException:
         _kill(probe)  # with all that it has started, which would wait for it for ever
         raise
@@ -867,7 +861,13 @@ def _watch_group(group: int) -> None:
 # ---------------------------------------------------------------------------
 
 _LOOK_S = 0.1
-"""Seconds between two looks at what the solutions do, or more if that costs over 1% of a CPU."""
+"""Seconds between two looks at the whole machine, or more if that costs over 1% of a CPU."""
+_GLANCE_S = 0.025
+"""The same for a glance at the solutions alone. In a crowd a small script lives for 0.2 s, and what
+it waits after the last glance that meets it is told of nobody."""
+_STEADY_GLANCE_S = 0.3
+"""The same at most for a solution that has wanted a CPU at every look, or at none: a twentieth of
+that time. With 100 of them at once a glance each 25 ms would take 7% of the machine."""
 _MOST_THREADS = 300
 """How many threads of the judge and its solutions a look takes in, which costs about 10 ms of a
 CPU. A solution that starts them by the hundred leaves the judge little of one, so it would take
@@ -887,6 +887,10 @@ class _Solution(NamedTuple):
     """Whether one of them wants a CPU now."""
     share: float = 1.0
     """How much of what they wait counts."""
+    ran: dict[int, float] = {}
+    """The CPU seconds that each of them has used."""
+    thread: str = ''
+    """One that wants a CPU, as /proc names it."""
 
 
 class _Usage(NamedTuple):
@@ -915,23 +919,26 @@ class _Wait:
 
     def __init__(self) -> None:
         self.seconds = 0.0
-        self.since: float | None = None
-        """Since when it has wanted a CPU, as far as anybody can tell."""
+        self._seen = 0.0
+        """What it has waited since the last look at the whole machine."""
 
-    def add(self, was: float, now: float, wants: bool, told: float, free: float) -> None:
-        """Add what it waited between the looks at *was* and *now*: *told* seconds by the system's
-        word, but no more than *free*."""
-        # The system adds a wait only once it is over. But if some thread wanted a CPU then and one
-        # does now, one did all the while, perhaps a third one that no look has met.
-        if wants and self.since is not None:
-            told = max(0.0, now - max(was, self.since))
-        self.seconds += min(told, free)
-        self.since = now if wants else None
+    def add(self, waited: float) -> None:
+        self._seen += waited
+
+    def settle(self, free: float) -> None:
+        """Count what it has waited since the last look at the whole machine, but no more than
+        *free*."""
+        self.seconds += min(self._seen, free)
+        self._seen = 0.0
 
 
 class _Clock:
-    """How long this run's solutions only waited for a CPU that other programs had. No limit counts
-    that, so a busy machine takes nothing from an answer.
+    """How long this run's solutions could not work for want of a CPU that other programs had. No
+    limit counts that, so a busy machine takes nothing from an answer.
+
+    While no solution can work, the run does not count the start of one, nor what the judge waited
+    for a CPU before the first. In a crowd most of a start is waiting too, for a lock of the system
+    that others hold. As soon as another process of the verifier has a solution, a start counts.
 
     A solution waited while one of its threads wanted a CPU, but only as far as the judge and all
     that it has started used none, and as far as other programs used one. So an answer gets no more
@@ -940,6 +947,16 @@ class _Clock:
     """
 
     def __init__(self) -> None:
+        self.reported = False
+        """Whether one has reported in."""
+        self.over = False
+        """Whether the run was found to be out of time."""
+        self._waited: float | None = None
+        """How long the judge had waited for a CPU when it began to start the first one."""
+        self._idle = self._left_until = 0.0
+        """How many seconds since then were left out, and until when: each counts once."""
+        self._since: float | None = None
+        """Since when one is being started now and none can work."""
         self.meters: dict[int, _Meter] = {}
         """Those of the solutions that run now, by their processes."""
         self.used = self.others = 0.0
@@ -948,45 +965,128 @@ class _Clock:
         """That of the run."""
         self.told: _Usage | None = None
         self._alone = True
-        self._due = 0.0
+        self._due = self._glance_due = 0.0
         self._lock = threading.Lock()
 
+    def starts(self) -> None:
+        """Take note that a solution is about to be started."""
+        with self._lock:
+            if self._waited is None:
+                self._waited = self._without_work()
+            if self._since is None and not (self.reported and self._may_work()):
+                self._since = time.time()
+
+    def started(self, meter: _Meter) -> None:
+        """Take note that the solution of *meter* has reported in, so its code may run now."""
+        _note_report()
+        with self._lock:
+            meter.works = True
+            if self._since is None:
+                return
+            self._end_idling()
+            for each in self.meters.values():
+                each.at = time.monotonic()  # what it has waited until now is in that time
+            if self.reported:
+                self._glance()
+            else:
+                self.reported = True
+                self._look()
+
+    def ended(self, root: int) -> None:
+        """Forget the solution whose process was *root*, a number that may be used again."""
+        with self._lock:
+            self.meters.pop(root, None)
+            if self._since is not None and not self.meters:  # it never came to work
+                self._end_idling()
+
+    def leave_out(self, since: float) -> None:
+        """Do not count the time *since* then, whoever was at work."""
+        with self._lock:
+            now = time.time()
+            self._idle += self._not_yet_out(since, now)
+            self._left_until = now
+
+    def _end_idling(self) -> None:
+        until = _reported_elsewhere() or time.time()
+        self._idle += self._not_yet_out(self._since, until)
+        self._left_until, self._since = max(self._left_until, until), None
+
+    def _not_yet_out(self, since: float, until: float) -> float:
+        return max(0.0, until - max(since, self._left_until))
+
+    def _may_work(self) -> bool:
+        """Whether a solution that was started before may be at work, or what it has left behind."""
+        spec = _isolation()
+        return any(meter.works for meter in self.meters.values()) or (
+            spec['kind'] == 'none' and not spec.get('no_fork')
+        )
+
+    @property
+    def idles(self) -> bool:
+        """Whether a solution is being started while none can work."""
+        return self._since is not None and _reported_elsewhere() is None
+
+    def _without_work(self) -> float:
+        """Seconds so far in which no solution could work and one was started, or was not yet for
+        want of a CPU."""
+        waited = self._waited
+        if waited is None:
+            waited = _judge_waited() if _reported_elsewhere() is None else 0.0
+        if self._since is None:
+            return waited + self._idle
+        until = _reported_elsewhere() or time.time()
+        return waited + self._idle + self._not_yet_out(self._since, until)
+
+    def put_off(self) -> float:
+        """Seconds so far that the run does not count."""
+        return self._without_work() + max(0.0, min(self.wait.seconds, self.others))
+
     def pause(self) -> float:
-        """Seconds until the next look is due."""
-        return self._due - time.monotonic()
+        """Seconds until the next look or glance is due."""
+        return min(self._due, self._glance_due) - time.monotonic()
 
     def look(self, *, at_once: bool = False) -> None:
         """Take in what the system tells now, unless it has told a moment ago."""
         with self._lock:
-            if not self.meters or (not at_once and time.monotonic() < self._due):
+            if not self.reported or not (at_once or (self.meters and self._since is None)):
                 return
-            cost, was, meters = time.thread_time(), self.told, self.meters.copy()
-            self.told = _usage(meters, was.beside if was else ())
-            if was and self.told:
-                self._count(was, self.told, meters)
-            cost = time.thread_time() - cost
-            # An answer can't foresee when, or it could hide from it what it does.
-            pause = _LOOK_S * (0.5 + os.urandom(1)[0] / 255)
-            self._due = time.monotonic() + max(pause, 100 * cost)
+            if at_once or time.monotonic() >= self._due:
+                self._look()
+            elif time.monotonic() >= self._glance_due:
+                self._glance()
 
-    def leave_out(self, seconds: float) -> None:
-        """Have these last *seconds* be no wait for a CPU. What was waited since the last look, but
-        before them, is still to be counted."""
-        with self._lock:
-            if self.told and self.wait.since is not None:
-                self.wait.since = max(self.wait.since, self.told.at) + seconds
+    def _look(self) -> None:
+        """Look at the whole machine, and count what the solutions have waited since the last time
+        as far as others were at work."""
+        began, was, meters = time.thread_time(), self.told, self.meters.copy()
+        self.told = _usage(meters, was.beside if was else ())
+        if self.told and self._since is None:
+            self._see(self.told.at, self.told.solutions, meters)
+        free = 0.0  # without a look before this one nobody knows what others did
+        if was and self.told:
+            free = max(0.0, self.told.at - was.at - self._spend(was, self.told))
+        for wait in (self.wait, *(meter.wait for meter in meters.values())):
+            wait.settle(free)
+        self._due = _next_look(_LOOK_S, time.thread_time() - began)
+        self._plan_glance(0.0)
 
-    def _count(self, was: _Usage, now: _Usage, meters: dict[int, _Meter]) -> None:
-        """Add what happened between two looks."""
-        free = max(0.0, now.at - was.at - self._spend(was, now))
-        longest = 0.0
-        for root, after in now.solutions.items():
-            before = was.solutions.get(root)
-            told = after.share * _longest(before.waited, after.waited) if before else 0.0
-            longest = max(longest, told)
-            meters[root].wait.add(was.at, now.at, after.wants, told, free)
-        wants = any(solution.wants for solution in now.solutions.values())
-        self.wait.add(was.at, now.at, wants, longest, free)
+    def _glance(self) -> None:
+        """See only the solutions. In a crowd a look at the whole machine costs so much that the
+        next one is a second away, and an answer that slept meanwhile has not waited."""
+        began, meters = time.thread_time(), self.meters.copy()
+        if solutions := _solutions({root: meter.thread for root, meter in meters.items()}):
+            self._see(time.monotonic(), solutions, meters)
+        self._plan_glance(time.thread_time() - began)
+
+    def _plan_glance(self, cost: float) -> None:
+        steady = min((meter.steadily() for meter in self.meters.values()), default=0.0)
+        pause = min(_STEADY_GLANCE_S, max(_GLANCE_S, steady / 20))
+        # Where every limit goes by the clock there is nothing to see.
+        self._glance_due = _next_look(pause, cost) if _stretch() else math.inf
+
+    def _see(self, now: float, solutions: dict[int, _Solution], meters: dict[int, _Meter]) -> None:
+        waited = (meters[root].see(now, told) for root, told in solutions.items())
+        self.wait.add(max(waited, default=0.0))
 
     def _spend(self, was: _Usage, now: _Usage) -> float:
         """Add what CPUs did between two looks. Return what they did for the judge and all that it
@@ -1006,14 +1106,20 @@ class _Clock:
         return used
 
 
+def _next_look(pause: float, cost: float) -> float:
+    """When to look again, about a *pause* after a look that took *cost* seconds of CPU time: looks
+    may use 1% of a CPU. An answer can't foresee when that is, or it could hide what it does."""
+    return time.monotonic() + max(pause * (0.5 + os.urandom(1)[0] / 255), 100 * cost)
+
+
 def _more(was: dict[int, float], now: dict[int, float]) -> float:
     """What the processes of *now* have used since *was*."""
     return sum(used - was.get(pid, 0.0) for pid, used in now.items())
 
 
 def _longest(was: dict[int, float], now: dict[int, float]) -> float:
-    """What the thread has waited most that was there at both looks."""
-    return max((now[thread] - was[thread] for thread in was.keys() & now.keys()), default=0.0)
+    """What the thread has waited since then that has waited most."""
+    return max((waited - was.get(thread, 0.0) for thread, waited in now.items()), default=0.0)
 
 
 _clock = _Clock()
@@ -1024,8 +1130,43 @@ class _Meter:
 
     def __init__(self, root: int) -> None:
         self._root = root
+        self.works = False
+        """Whether it has reported in, so its code may run."""
         self.wait = _Wait()
+        self.at = time.monotonic()
+        """When the system told of it the last time."""
+        self._told: dict[int, float] = {}
+        self._ran: dict[int, float] = {}
+        """What each of its threads had waited and run then."""
+        self.thread = ''
+        """One of them that wanted a CPU then, as /proc names it."""
+        self.since: float | None = self.at
+        """When it wanted one the last time, if it still does as far as anybody can tell."""
+        self._steady = self.at
+        """Since when it has wanted one at every look, or at none."""
         _clock.meters[root] = self
+
+    def steadily(self) -> float:
+        """For how many seconds it has wanted a CPU at every look, or at none."""
+        return self.at - self._steady
+
+    def see(self, now: float, solution: _Solution) -> float:
+        """Take in what the system tells of the *solution* now. Return what it has waited since the
+        last time."""
+        # A thread that is new has waited all that is told of it since then.
+        waited = solution.share * _longest(self._told, solution.waited)
+        # The system adds a wait only once it is over. But if some thread wanted a CPU the last time
+        # and one does now, one did all the while, perhaps a third one that no look has met.
+        if solution.wants and self.since is not None:
+            waited = max(waited, now - self.since)
+        waited = max(0.0, min(waited, now - self.at - _more(self._ran, solution.ran)))
+        self.wait.add(waited)
+        self._told |= solution.waited
+        self._ran |= solution.ran
+        if solution.wants != (self.since is not None):
+            self._steady = now
+        self.since, self.thread, self.at = now if solution.wants else None, solution.thread, now
+        return waited
 
     def allow(self, seconds: float, step: Callable[[float], bool]) -> float | None:
         """Call *step* with a time to wait until it is done and returns True, then return None. Or
@@ -1033,14 +1174,13 @@ class _Meter:
         _clock.look()
         start, waited, asked, patient = time.monotonic(), 0.0, False, _stretch() > 0
         then = self.wait.seconds, _clock.others, _clock.used
-        self.wait.since = start
-        if _clock.wait.since is None:
-            _clock.wait.since = start
+        self.since = self._steady = start
         while True:
             had = time.monotonic() - start - waited
             left = min(seconds - had, _remaining())
             if left <= 0 and (asked or not patient):
-                self._tell(had, waited, _clock.used - then[2], by_run=had < seconds)
+                _clock.over |= had < seconds
+                _tell('call', had, waited, _clock.used - then[2], by_run=had < seconds)
                 return had
             if patient:
                 # When its time is up, a last look may find that it waited, or it ends meanwhile.
@@ -1053,35 +1193,36 @@ class _Meter:
             if patient:
                 waited = max(waited, min(self.wait.seconds - then[0], _clock.others - then[1]))
 
-    @staticmethod
-    def _tell(had: float, waited: float, used: float, *, by_run: bool) -> None:
-        """Say which limit ended a call, on the judge's stderr, which the run's result holds."""
-        ended = 'a call reached its limit'
-        if by_run:
-            longest = 0 < _stretch() <= _put_off()
-            ended = f'the run reached its {"longest time by the clock" if longest else "limit"}'
-        said = f'Time limit: {ended}. The call had {had:.1f}s'
-        if _clock.told:
-            said += f' and used {min(had, used):.1f}s of CPU time'
-        if waited >= _LOOK_S:
-            said += f'; it waited {waited:.1f}s more for a CPU, which does not count'
-        print(f'{said}.', file=sys.stderr)
-
     def close(self) -> None:
-        """End it with its process, whose number the system may give to another one."""
-        _clock.meters.pop(self._root, None)
+        """End it with its process."""
+        _clock.ended(self._root)
+
+
+def _tell(who: str, had: float, waited: float, used: float, *, by_run: bool) -> None:
+    """Say which limit ended a call, or the run between two calls, on the judge's stderr, which the
+    run's result holds."""
+    ended = 'a call reached its limit'
+    if by_run:
+        longest = 0 < _stretch() <= _put_off()
+        ended = f'the run reached its {"longest time by the clock" if longest else "limit"}'
+    said = f'Time limit: {ended}. The {who} had {had:.1f}s'
+    if _clock.told:
+        said += f' and used {min(had, used):.1f}s of CPU time'
+    if waited >= _LOOK_S:
+        first = '' if who == 'call' else 'for its start and '
+        said += f'; it waited {waited:.1f}s more {first}for a CPU, which does not count'
+    print(f'{said}.', file=sys.stderr)
 
 
 def _stretch() -> float:
-    """Seconds that the run may last past its deadline, for what it waited for a CPU. With none,
+    """Seconds that the run may last past its deadline, for all that it does not count. With none,
     every limit goes by the clock."""
     return float(os.environ.get('DEEPGYM_STRETCH', '0'))
 
 
 def _put_off() -> float:
-    """Seconds by which the run's deadline is put off: what its solutions waited for a CPU, and what
-    their starts waited for a namespace."""
-    return min(_held_up + max(0.0, min(_clock.wait.seconds, _clock.others)), _stretch())
+    """Seconds by which the run's deadline is put off: those that it does not count."""
+    return min(_clock.put_off(), _stretch())
 
 
 def _remaining() -> float:
@@ -1091,6 +1232,79 @@ def _remaining() -> float:
         return math.inf
     _clock.look()
     return max(0.0, float(deadline) + _put_off() - time.time())
+
+
+def _so_far() -> float:
+    """Seconds since the run began, as the verifier's crash guard noted it, or minus infinity."""
+    return time.time() - float(os.environ.get('DEEPGYM_BEGAN', 'inf'))
+
+
+def _is_over() -> bool:
+    """Whether the run is out of time. If that is found between two calls, say what it had."""
+    if not _clock.over and _remaining() <= 0:
+        _clock.look(at_once=True)  # which may find that a solution waited
+        if _remaining() <= 0:
+            _clock.over = True
+            if 'DEEPGYM_BEGAN' in os.environ:  # else nobody knows what it had
+                _tell('run', _so_far() - _put_off(), _put_off(), _clock.used, by_run=True)
+    return _clock.over
+
+
+def _left_to_start() -> float:
+    """Seconds that a solution's process has to report in. While none can work the run is put off,
+    for as long as it can be. The first one has as many as that, so that its code has the whole
+    limit then, or as many as are left by the clock, if that is more."""
+    left = _remaining()
+    if left and _clock.idles:
+        more = max(0.0, _stretch() - _clock.put_off())
+        left = left + more if _clock.reported else max(left - _put_off(), more)
+    return min(_LOAD_TIMEOUT_S, left)
+
+
+def _may_yet_start(end: float) -> bool:
+    """Whether a solution's process still has time to report in, until *end* at most. How much is
+    not known when it begins: the run may be put off meanwhile."""
+    return time.monotonic() < end and (not _is_over() if _consulted else _left_to_start() > 0)
+
+
+def _notes() -> tuple[str, str] | None:
+    """The folder with the notes of this run, which no solution can reach, and how they are named.
+    There is one for each process of the verifier of which a solution has reported in."""
+    folder, began = os.environ.get('DEEPGYM_NOTES'), os.environ.get('DEEPGYM_BEGAN')
+    return (folder, f'.reported-{began}-') if folder and began else None
+
+
+def _note_report() -> None:
+    if notes := _notes():
+        with contextlib.suppress(FileExistsError):
+            os.close(os.open(f'{"/".join(notes)}{os.getpid()}', os.O_CREAT | os.O_EXCL, 0o600))
+
+
+def _reported_elsewhere() -> float | None:
+    """When the first solution reported in that another process of the verifier has started."""
+    if not (notes := _notes()):
+        return None
+    folder, run = notes
+    others = (name for name in os.listdir(folder) if name.startswith(run))
+    moments = (
+        os.stat(f'{folder}/{name}').st_mtime for name in others if name != f'{run}{os.getpid()}'
+    )
+    return min(moments, default=None)
+
+
+def _judge_waited() -> float:
+    """Seconds of the run for which this judge has waited for a CPU, as far as the system tells."""
+
+    def waited() -> float:
+        if sys.platform == 'darwin':
+            return _macos_process(os.getpid())[1]
+        return int(_read('/proc/self/schedstat').split()[1]) / 1e9
+
+    # The system also counts what it waited before the run began.
+    return max(0.0, min(_ask(waited) or 0.0, _so_far()))
+
+
+_Told = TypeVar('_Told')
 
 
 class _TooManyError(Exception):
@@ -1105,8 +1319,29 @@ verifier's own alarm may go off meanwhile, and raise what the verifier waits for
 def _usage(roots: Iterable[int], beside: Iterable[int]) -> _Usage | None:
     """What the system tells of the solutions that were started as *roots*, given who was there
     *beside* them by the last look. None if it does not tell all of it, or that is too much."""
+    if sys.platform == 'darwin':
+        return _ask(lambda: _macos_usage(roots))
+    return _ask(lambda: _linux_usage(roots, beside))
+
+
+def _solutions(roots: dict[int, str]) -> dict[int, _Solution] | None:
+    """The solutions that were started as *roots*, each given with a thread that wanted a CPU the
+    last time. If all of these still do, that is enough: to find all threads costs ten times as
+    much. None if the system does not tell."""
+    if sys.platform == 'darwin':  # where a look at the whole machine costs as little
+        return _ask(lambda: _macos_usage(roots).solutions)
+    if all(roots.values()):
+        rank = _rank(os.getpid())
+        still = _ask(lambda: {root: _of_thread(thread, rank) for root, thread in roots.items()})
+        if still and all(solution.wants for solution in still.values()):
+            return still
+    return _ask(lambda: _linux_solutions_twice(roots)[0])
+
+
+def _ask(system: Callable[[], _Told]) -> _Told | None:
+    """What *system* tells, or None if it does not."""
     try:
-        return _macos_usage(roots) if sys.platform == 'darwin' else _linux_usage(roots, beside)
+        return system()
     except ImportError:  # a Python without ctypes, say
         return None
     except Exception as exc:
@@ -1124,10 +1359,7 @@ def _linux_usage(roots: Iterable[int], beside: Iterable[int]) -> _Usage:
     group = f'/sys/fs/cgroup{line.removeprefix("0::")}'
     # Who has just ended is not in the list any more, but still has a clock until its parent knows.
     there = {*map(int, _read(f'{group}/cgroup.procs').split()), *beside}
-    solutions, ours = _linux_solutions(roots)
-    if not any(solution.wants for solution in solutions.values()):
-        # One thread may have woken another, and each was read while it slept.
-        solutions, ours = _linux_solutions(roots)
+    solutions, ours = _linux_solutions_twice(roots)
     # In a sandbox with a user for the solutions, one that lost its parent is found by that user.
     user = _isolation().get('uid')
     processes = collections.Counter(root for root in ours.values() if root is not None)
@@ -1142,6 +1374,17 @@ def _linux_usage(roots: Iterable[int], beside: Iterable[int]) -> _Usage:
     return _Usage(at, in_all, machine, solutions, alone, used, used_beside, ended)
 
 
+def _linux_solutions_twice(
+    roots: Collection[int],
+) -> tuple[dict[int, _Solution], dict[int, int | None]]:
+    """What :func:`_linux_solutions` tells, read again if no solution seems to want a CPU: one
+    thread may have woken another, and each was read while it slept."""
+    solutions, ours = _linux_solutions(roots)
+    if any(solution.wants for solution in solutions.values()):
+        return solutions, ours
+    return _linux_solutions(roots)
+
+
 def _linux_solutions(
     roots: Iterable[int],
 ) -> tuple[dict[int, _Solution], dict[int, int | None]]:
@@ -1149,20 +1392,34 @@ def _linux_solutions(
     itself included, with the root of each that is a solution's."""
     judge = os.getpid()
     rank, session = _rank(judge), _session(judge)
-    waited, wants, ours = {root: {} for root in roots}, set(), {}
-    for pid, root, threads in _started(judge, waited):
+    told, ours = {root: [] for root in roots}, {}
+    for pid, root, threads in _started(judge, told):
         ours[pid] = root
         if root is None or _session(pid) != session:
             continue
         for thread in threads:
             with contextlib.suppress(*_GONE):
-                # What gave itself a lower rank than the judge has waits by its own doing.
-                if _rank(int(thread)) == rank:
-                    told = _read(f'/proc/{pid}/task/{thread}/schedstat').split()
-                    waited[root][int(thread)] = int(told[1]) / 1e9
-                    if _stat(f'{pid}/task/{thread}')[0] == 'R':
-                        wants.add(root)
-    return {root: _Solution(waited[root], root in wants) for root in waited}, ours
+                told[root].append(_of_thread(f'{pid}/task/{thread}', rank))
+    return {root: _together(threads) for root, threads in told.items()}, ours
+
+
+def _of_thread(thread: str, rank: tuple) -> _Solution:
+    """What the system tells of a solution by one *thread* of it, as /proc names it. If that gave
+    itself a lower rank than *rank*, the judge's, its waits are its own doing."""
+    number = int(thread.rpartition('/')[2])
+    ran, waited, _ = (int(count) / 1e9 for count in _read(f'/proc/{thread}/schedstat').split())
+    if _rank(number) != rank:
+        return _Solution({}, False, 1.0, {number: ran})
+    wants = _stat(thread)[0] == 'R'
+    return _Solution({number: waited}, wants, 1.0, {number: ran}, thread * wants)
+
+
+def _together(threads: list[_Solution]) -> _Solution:
+    """What the system tells of a solution, given that of each of its *threads*."""
+    wanting = next((told.thread for told in threads if told.wants), '')
+    waited = {number: seconds for told in threads for number, seconds in told.waited.items()}
+    ran = {number: seconds for told in threads for number, seconds in told.ran.items()}
+    return _Solution(waited, bool(wanting), 1.0, ran, wanting)
 
 
 def _started(judge: int, roots: Collection[int]) -> Iterator[tuple[int, int | None, list[str]]]:
@@ -1256,6 +1513,23 @@ def _macos() -> tuple[Any, int, float]:
     return library, library.mach_host_self(), time.process_time() / (usage[2] + usage[3])
 
 
+def _macos_process(pid: int) -> tuple[float, float]:
+    """The seconds of CPU time that the threads of process *pid* have used, and those that they have
+    waited for a CPU.
+
+    Raises:
+        ProcessLookupError: If it has ended.
+    """
+    import ctypes
+
+    library, _, unit = _macos()
+    usage = (ctypes.c_uint64 * 64)()  # rusage_info_v4 of <sys/resource.h>
+    if library.proc_pid_rusage(pid, 4, usage):
+        raise ProcessLookupError(pid)
+    ran = (usage[2] + usage[3]) * unit
+    return ran, usage[36] * unit - ran
+
+
 def _macos_usage(roots: Iterable[int]) -> _Usage:
     """On macOS a solution is always one process, of whose threads the system tells the sum."""
     import ctypes
@@ -1265,19 +1539,19 @@ def _macos_usage(roots: Iterable[int]) -> _Usage:
     ended = resource.getrusage(resource.RUSAGE_CHILDREN)
     used, solutions = time.process_time() + ended.ru_utime + ended.ru_stime, {}
     for root in roots:
-        # rusage_info_v4 of <sys/resource.h> and proc_taskinfo of <sys/proc_info.h>
-        usage, task = (ctypes.c_uint64 * 64)(), (ctypes.c_int32 * 24)()
-        failed = library.proc_pid_rusage(root, 4, usage)
-        size = library.proc_pidinfo(root, 4, ctypes.c_uint64(0), task, ctypes.sizeof(task))
-        if failed or not size:
+        task = (ctypes.c_int32 * 24)()  # proc_taskinfo of <sys/proc_info.h>
+        try:
+            ran, waited = _macos_process(root)
+        except ProcessLookupError:
+            continue
+        if not library.proc_pidinfo(root, 4, ctypes.c_uint64(0), task, ctypes.sizeof(task)):
             continue  # it has ended
-        ran, ready = (usage[2] + usage[3]) * unit, task[22]
+        ready = task[22]
         lowered = os.getpriority(os.PRIO_PROCESS, root) != os.nice(0)
         used += ran
         # So the wait is shared out among those that want a CPU now.
         share = 0.0 if lowered else 1 / max(1, ready)
-        waited = {root: usage[36] * unit - ran}
-        solutions[root] = _Solution(waited, ready > 0 and not lowered, share)
+        solutions[root] = _Solution({root: waited}, ready > 0 and not lowered, share, {root: ran})
     # host_cpu_load_info of <mach/host_info.h>
     load = (ctypes.c_uint32 * 4)()
     size = ctypes.c_uint32(len(load))
@@ -1313,10 +1587,9 @@ def _call_timeout() -> float:
 
 
 def _spent() -> bool:
-    """Whether the verifier used up the run on the solution's text: a diff that takes too
-    long to apply, say. That is the solution's timeout, as when its own code uses the run
-    up, and not a failure to start it."""
-    return _source_read and _remaining() <= 0
+    """Whether the solution used up the run: its own code, or the verifier on its text, with a
+    diff that takes too long to apply, say. That is its timeout, and not a failure to start it."""
+    return (_source_read or _consulted) and _is_over()
 
 
 def _session_workspace() -> str | None:
@@ -1520,6 +1793,7 @@ def _run_solution(
     if _spent():
         raise _marked(subprocess.TimeoutExpired, SolutionTimeoutError)(command, 0.0)
     witness = _witness_id(path) if nonce else None
+    _clock.starts()
     with contextlib.ExitStack() as stack:
         with _launching():
             _preflight()
@@ -1530,7 +1804,7 @@ def _run_solution(
             out = stack.enter_context(tempfile.TemporaryFile())
             err = stack.enter_context(tempfile.TemporaryFile())
             forwarder = stack.enter_context(_loopback(loopback_port))
-            prefix, signal_fds, started, release = stack.enter_context(_start_signal())
+            prefix, signal_fds, up, release = stack.enter_context(_start_signal())
             launch = [*prefix, *forwarder, *script]
             argv = _launch_argv(launch, workdir, env, allow_subprocess, loopback_port)
             proc = _popen(
@@ -1544,19 +1818,20 @@ def _run_solution(
                 pass_fds=signal_fds,
             )
             meter = _Meter(proc.pid)
-            try:
+            with _held(proc, meter):
                 _watch_group(proc.pid)
                 if input is not None:
                     feed = threading.Thread(target=_feed, args=(proc.stdin, input.encode()))
                     feed.daemon = True
                     feed.start()
+        with _held(proc, meter):
+            _await_start(proc, up, meter, err)
+            with _launching():
                 # The mark goes out first: a solution that dies or hangs the moment it is
                 # released must not beat it and pass for one that never started.
                 _announce()
                 release()
-            except BaseException:
-                _kill(proc)  # held until released, so no solution code ran
-                raise
+        _consulted = True
 
         def ended(wait: float) -> bool:
             with contextlib.suppress(subprocess.TimeoutExpired):
@@ -1566,21 +1841,17 @@ def _run_solution(
         try:
             had = meter.allow(limit, ended)
         finally:
-            # Read before the cleanup, which a solution that used up the processes can break.
-            ran = started()
-            _consulted = _consulted or ran
-            meter.close()
-            with _launching():
-                _kill(proc)
-        if witness and ran:  # the file ran as a script, however it ended
+            try:
+                with _launching():
+                    _kill(proc)
+            finally:
+                meter.close()  # only now can nothing of it be at work
+        if witness:  # the file ran as a script, however it ended
             os.write(2, f'\n{nonce} {witness} call\n'.encode())
-        # Solution code used up the time, this launch's or earlier calls' (it may never start).
-        if had is not None and _consulted:
+        if had is not None:
             raise _marked(subprocess.TimeoutExpired, SolutionTimeoutError)(argv, min(had, limit))
-        err.seek(0)
-        if not ran:  # a launcher that never got Python going ran no solution code
-            raise _launch_failure('the solution process did not start', err.read(2000))
         out.seek(0)
+        err.seek(0)
         stdout, stderr = _captured(out, 'stdout'), _captured(err, 'stderr')
     if mark:
         pattern = rf'\n{mark} ([a-f0-9]{{64}})\n'
@@ -1588,6 +1859,39 @@ def _run_solution(
             os.write(2, f'\n{nonce} {identity} exit {proc.returncode}\n'.encode())
         stderr = re.sub(pattern, '', stderr)
     return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+
+
+@contextlib.contextmanager
+def _held(proc: subprocess.Popen, meter: _Meter) -> Iterator[None]:
+    """End *proc* if something fails before it is released. No solution code has run then."""
+    try:
+        yield
+    except BaseException:
+        meter.close()
+        _kill(proc)
+        raise
+
+
+def _await_start(
+    proc: subprocess.Popen, up: Callable[..., bool], meter: _Meter, err: IO[bytes]
+) -> None:
+    """Wait until *proc*, a script's process, is up: its limits start after that. Until then *err*
+    has the launcher's words.
+
+    Nothing is caught around this, as a verifier's own alarm may go off meanwhile.
+
+    Raises:
+        LaunchError: If the first one is not up in time.
+        SolutionError: If a later one is not. That is a timeout if the run is over.
+    """
+    end = time.monotonic() + _LOAD_TIMEOUT_S
+    while not up(_LOOK_S):
+        if proc.poll() is not None or not _may_yet_start(end):
+            if _consulted and _is_over():  # earlier ones used up the run
+                raise _marked(subprocess.TimeoutExpired, SolutionTimeoutError)(proc.args, 0.0)
+            err.seek(0)
+            raise _launch_failure('the solution process did not start', err.read(2000))
+    _clock.started(meter)
 
 
 def _feed(pipe: IO[bytes], data: bytes) -> None:
@@ -2212,6 +2516,7 @@ class _Runner:
         global _consulted
         if _spent():
             raise _marked(TimeoutError, SolutionTimeoutError)('the run is out of time')
+        _clock.starts()
         with _launching():
             _preflight()
             _start_watcher()
@@ -2254,17 +2559,19 @@ class _Runner:
         # The server reports in before it touches the solution, so a failure before that
         # (a launcher that never got Python going) is the machine's until solution code
         # has run (see _launch_failure).
-        try:
-            ready = self._replies.get(timeout=min(_LOAD_TIMEOUT_S, _remaining()))
-        except queue.Empty:
-            ready = None
+        ready, end = None, time.monotonic() + _LOAD_TIMEOUT_S
+        while _may_yet_start(end):
+            with contextlib.suppress(queue.Empty):
+                ready = self._replies.get(timeout=_LOOK_S)
+                break
         if ready != _READY:
             self._dead()
-            if _consulted and _remaining() <= 0:  # earlier calls used up the run
+            if _consulted and _is_over():  # earlier calls used up the run
                 raise _marked(TimeoutError, SolutionTimeoutError)('the run is out of time')
             os.set_blocking(launcher.fileno(), False)
             said = launcher.read(2000) or b''
             raise _launch_failure('the solution process did not start', said)
+        _clock.started(self._meter)
         _consulted = True
         _announce()
         load: dict[str, Any] = {'op': 'load'}
@@ -2292,12 +2599,13 @@ class _Runner:
 
     def request(self, message: dict) -> Any:
         """Send *message*, restarting the server first if a previous call killed it."""
+        # One that ended by itself keeps its meter, as what it left behind may still be at work.
         if self._proc is None or self._proc.poll() is not None:
             _until_it_starts(self._start)
         return self._send(message, _call_timeout())
 
     def _send(self, message: dict, timeout: float) -> Any:
-        if _remaining() <= 0:
+        if _is_over():
             raise _marked(TimeoutError, SolutionTimeoutError)('the run is out of time')
         self._next_id += 1
         message = {**message, 'id': self._next_id}
@@ -2370,8 +2678,10 @@ class _Runner:
 
     def _dead(self) -> None:
         if self._proc is not None:
-            self._meter.close()
-            _kill(self._proc)
+            try:
+                _kill(self._proc)
+            finally:
+                self._meter.close()  # only now can nothing of it be at work
         self._proc = None
 
     def close(self) -> None:

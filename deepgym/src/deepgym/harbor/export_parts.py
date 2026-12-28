@@ -226,7 +226,7 @@ def verifier_folder(
         del files['tests/deepgym/solution/solution.py']  # the folder is all there is to grade
     files['tests/judge_setup.sh'] = SANDBOX_SETUP
     del judge_env['DEEPGYM_CONSULTED']  # test.sh generates this at grading time
-    del judge_env['DEEPGYM_STRETCH']  # in Harbor every limit goes by the clock
+    del judge_env['DEEPGYM_STRETCH'], judge_env['DEEPGYM_NOTES']  # there all goes by the clock
     solver = json.loads(judge_env['DEEPGYM_ISOLATION'])['prefix']
     paths = {
         'graded': shlex.quote(graded),

@@ -103,8 +103,9 @@ sudo sh -c "echo 1 > /sys/kernel/rcu_expedited"
 
 **Without the setting,** such a kernel frees the namespaces of about 50 starts a second, and many
 verifiers start the answer once for each case. The other starts wait. That costs an answer nothing of
-its time, but grading gets slow. A run that has waited for twice its `timeout` ends with no verdict:
-`NoNamespaceError: could not start the solution: the kernel has no namespace left for its sandbox`.
+its time, but grading gets slow. A run that has waited for twice its `timeout`, and for 10 seconds at
+least, ends with no verdict: `NoNamespaceError: could not start the solution: the kernel has no
+namespace left for its sandbox`.
 
 **On some machines such a run still loses marks,** often all, if code of the answer has run before.
 Its `output` or the error of a case then says `the kernel has no namespace left`, so you can tell it

@@ -58,9 +58,6 @@ RUNTIME_FILE = 'deepgym_solution.py'
 RUNTIME_SOURCE = Path(__file__).with_name('solution_runtime.py').read_text(encoding='utf-8')
 # Extra seconds past the run's deadline for the verifier to finish and print.
 DEADLINE_GRACE_S = 5
-LONGEST_RUN = 3
-"""How many times its ``timeout`` a run may last by the clock. The limits of a run and of a call
-count the time in which the answer could work, not what it waited for a CPU that others used."""
 
 SANDBOX_ROOT = '/opt/deepgym'
 """Where judge, runtime and solution files go in a sandbox (see :data:`SANDBOX_SETUP`)."""
@@ -204,11 +201,21 @@ class JudgeJob(BaseModel):
         return args
 
 
+def longest_run(timeout: int) -> int:
+    """How many seconds a run with *timeout* may last by the clock.
+
+    The limits of a run and of a call count the time in which the answer could work, not what it
+    waited for a CPU that others used. A busy machine takes as long to start an answer with a short
+    limit as one with a long one, so every run may last ten seconds more than its *timeout*.
+    """
+    return max(3 * timeout, timeout + 10)
+
+
 def _stretch(timeout: int) -> int:
     """How long a run with *timeout* may last past it, for what its solution waited for a CPU. If
     its caller has a deadline, the run still ends before that."""
     left = answer_clock.left() - timeout - DEADLINE_GRACE_S
-    return int(max(0, min((LONGEST_RUN - 1) * timeout, left)))
+    return int(max(0, min(longest_run(timeout) - timeout, left)))
 
 
 # ---------------------------------------------------------------------------
@@ -269,7 +276,7 @@ def _cpus() -> float:
 def judges_at_once(most: int) -> int:
     """How many judges to start at once on this machine: two for each CPU that this process may
     use, and *most* at the most. An answer that shares a CPU with others takes longer by the clock,
-    and its run may last only so long (see :data:`LONGEST_RUN`). One judge for each would leave a
+    and its run may last only so long (see :func:`longest_run`). One judge for each would leave a
     CPU idle whenever an answer sleeps or a process starts, and QA took up to 40% longer."""
     return min(most, math.ceil(2 * _cpus()))
 
@@ -555,6 +562,8 @@ def local_judge(
             'DEEPGYM_LIMIT': str(job.timeout),
             'TMPDIR': tmp_dir,
         }
+        # The judge's own notes, where it may write and its solution may not.
+        deadline['DEEPGYM_NOTES'] = tmp_dir if confined else judge_dir
         python = sandbox_python()
         variables = job.runtime_env(isolation, runtime_path, python, solution_dir) | deadline
         if confined:
@@ -690,6 +699,7 @@ def sandbox_judge(
     # Private temp dir + umask 077: the judge's own temp files stay unreadable to the
     # solution; run_solution shares only the directories it hands over.
     env['TMPDIR'] = f'{SANDBOX_ROOT}/tmp'
+    env['DEEPGYM_NOTES'] = judge_dir
     return f'bash -c {shlex.quote(command)}', env
 
 

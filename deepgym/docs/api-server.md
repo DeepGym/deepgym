@@ -94,8 +94,9 @@ answer with one of these:
 | 504 | The verifier did not end in time | `detail` | Once, as the machine may have been busy |
 | 500 | The server itself failed | The server's log. The body can be plain text | Once you have seen the log |
 
-**Let your client wait long enough.** A run may last three times its `timeout` and a few seconds more,
-and the start of a sandbox comes on top ([time limits](authoring/verifiers.md#time-limits)). The
+**Let your client wait long enough.** A run may last three times its `timeout`, or 10 seconds more than
+it if that is longer, and then a few seconds to end. The start of a sandbox comes on top
+([time limits](authoring/verifiers.md#time-limits)). The
 Python client waits 120 s for a run with the default `timeout`. One that gives up earlier never sees
 the 504.
 

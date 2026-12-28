@@ -347,12 +347,12 @@ def _launch_argv(
         profile = _macos_profile(spec, writable, allow_fork, loopback_port)
         return ['sandbox-exec', '-p', profile, *clean, *command]
     if kind == 'bwrap':
-        # A fresh root holding only what the spec reads; the rest of the host isn't there.
-        argv = ['bwrap']
+        # A fresh root holding only what the spec reads; the rest of the host isn't there. Its /dev
+        # comes first, as it would cover what is in /dev/shm, where TMPDIR may lead.
+        argv = ['bwrap', '--dev', '/dev', '--proc', '/proc']
         for path in spec['read']:
             link = os.path.islink(path)
             argv += ['--symlink', os.readlink(path), path] if link else ['--ro-bind', path, path]
-        argv += ['--dev', '/dev', '--proc', '/proc']
         for path in spec['hide']:
             argv += ['--tmpfs', path]
             # An empty directory would still import, as a namespace package.

@@ -49,7 +49,9 @@ Every outcome of a solution call gets exactly one classification:
   file.
 * Anything else, once solution code has run (see :func:`consulted`): solution fault. But if only
   other processes of the verifier have had the solution, as in a pool, a later start that fails
-  there and a time limit are no verdict (see :attr:`SolutionError.excused`).
+  there and a time limit are no verdict, nor is what fails there after one of these (see
+  :attr:`SolutionError.excused`), nor what the verifier then says itself (see
+  :func:`made_after_a_cut`).
 
 So a solution can't dodge its score by breaking the verifier. Load test data before
 the solution: a verifier that fails after starting it scores 0.
@@ -120,7 +122,16 @@ class SolutionError(Exception):
 
     excused = False
     """Whether it may be no fault of the solution's in a process that the verifier started: the
-    machine did not start the solution again, or was too busy for it to keep a time limit."""
+    machine did not start the solution again, or was too busy for it to keep a time limit. Or that
+    had happened there before (see :data:`_cut_off`)."""
+    made = 0, 0.0
+    """The number of the process that made it, and when. Not known of one of a builtin type."""
+
+    def __new__(cls, *args: object, **_: object) -> SolutionError:
+        # Not __init__: a verifier's own kind of this error need not call that.
+        error = super().__new__(cls, *args)
+        vars(error).update(excused=cls.excused or _cut_off, made=(os.getpid(), time.time()))
+        return error
 
 
 class SolutionTimeoutError(SolutionError):
@@ -132,21 +143,39 @@ class SolutionTimeoutError(SolutionError):
     excused = True
 
 
+_cut_off = False
+"""Whether anything but the solution has ended a call or a start of it in this process, as a time
+limit does, or an alarm of the verifier. All that it held is lost then, so what fails here later may
+be no fault of its own."""
+
+
+def _unless_cut_off(call: Callable[[], _Told]) -> _Told:
+    """What *call* gives, which has the solution do something. Remember it if that is cut off."""
+    global _cut_off
+    try:
+        return call()
+    except BaseException as exc:
+        if not isinstance(exc, SolutionError) or exc.excused:
+            _cut_off = True
+            _note_report('cut-off')
+        raise
+
+
 @functools.cache
 def _marked(kind: type[Exception], base: type[SolutionError] = SolutionError) -> type[Exception]:
     """Return *kind* as a *base* too (see :class:`SolutionError`)."""
-    itself = {'__module__': kind.__module__}
-    if not base.excused:  # Else a verifier that catches it from a pool would count it.
-        itself['__reduce__'] = _handed_over
+    itself = {'__module__': kind.__module__, '__reduce__': _handed_over}
     return type(kind.__name__, (kind, base), itself)
 
 
-def _handed_over(error: Exception) -> tuple:
+def _handed_over(error: SolutionError) -> tuple:
     """What :mod:`pickle` writes of an error of a :func:`_marked` type, which it can't find by its
-    name. So a verifier can start the solution in processes of its own, as in a pool of them."""
+    name. So a verifier can start the solution in processes of its own, as in a pool of them.
+
+    One that is excused stays there: a verifier that catches it from a pool would count it."""
     kind = type(error).__bases__[0]
-    _, args, *state = kind.__reduce__(error)
-    return _taken_over, (kind, args), *state
+    itself, args, *state = kind.__reduce__(error)
+    return (itself, args, *state) if error.excused else (_taken_over, (kind, args), *state)
 
 
 def _taken_over(kind: type[Exception], args: tuple) -> Exception:
@@ -935,6 +964,14 @@ def consulted() -> bool:
     """Whether solution code has started in this verifier; from then on a verifier crash
     is the solution's failure (see deepgym.verifier_template.guard_crashes)."""
     return _consulted
+
+
+def made_after_a_cut(error: SolutionError) -> bool:
+    """Whether this process made *error* itself, and the solution had been cut off before that in
+    another process of the verifier (see :data:`_cut_off`)."""
+    process, made = error.made
+    cuts = _notes_of_others('cut-off') if process == os.getpid() else ()
+    return any(cut.st_mtime <= made for cut in cuts)
 
 
 _NO_NAMESPACE = re.compile(
@@ -1794,13 +1831,14 @@ def _may_yet_start(end: float) -> bool:
 def _notes(kind: str = 'reported') -> tuple[str, str] | None:
     """The folder with the notes of this run, which no solution can reach, and how those of a *kind*
     begin. A process number follows. This *kind* has one for each process of the verifier of which a
-    solution has reported in. None if there is no such folder."""
+    solution has reported in, and 'cut-off' for each in which one was cut off. None if there is no
+    such folder."""
     folder, began = _TOLD.get('DEEPGYM_NOTES'), _TOLD.get('DEEPGYM_BEGAN')
     return (folder, f'.{kind}-{began}-') if began and folder else None
 
 
-def _note_report() -> None:
-    if notes := _notes():
+def _note_report(kind: str = 'reported') -> None:
+    if notes := _notes(kind):
         note = f'{"/".join(notes)}{os.getpid()}'
         # It may be there already, or the disk may be full.
         _ask(lambda: os.close(os.open(note, os.O_CREAT | os.O_EXCL, 0o600)))
@@ -2327,7 +2365,8 @@ def run_solution(
             no namespace left (:class:`NoNamespaceError`).
     """
     options = (cwd, env, input, timeout, allow_subprocess, loopback_port)
-    return _until_it_starts(lambda: _run_solution(solution_path, args, *options))
+    once = functools.partial(_run_solution, solution_path, args, *options)
+    return _unless_cut_off(lambda: _until_it_starts(once))
 
 
 def _run_solution(
@@ -3199,7 +3238,7 @@ class _Runner:
         """For who calls: a server works on one call at a time."""
         self.exports: dict[str, str] = {}
         try:
-            self._start_again()
+            _unless_cut_off(self._start_again)
         except BaseException:  # So there is no module that anybody could hold.
             self.close()
             raise
@@ -3325,7 +3364,7 @@ class _Runner:
         """Send *message*, restarting the server first if a previous call killed it. Each thread of
         the verifier waits for its turn, or it would take the reply that another one waits for. Its
         time begins with the turn."""
-        return self.turns.take(lambda: self._request(message))
+        return _unless_cut_off(lambda: self.turns.take(lambda: self._request(message)))
 
     def _request(self, message: dict) -> Any:
         if self._starting or self._sending:  # by the thread that a signal handler interrupts
@@ -3495,7 +3534,10 @@ def _remote_exception(name: str, message: str) -> SolutionError:
     ends_a_loop = kind in (StopIteration, StopAsyncIteration)
     if isinstance(kind, type) and issubclass(kind, Exception) and not ends_a_loop:
         rebuilt = _ask(lambda: _marked(kind)(message))
-    return rebuilt or SolutionError(f'{name}: {message}')
+    error = rebuilt or SolutionError(f'{name}: {message}')
+    if _cut_off:
+        error.excused = True
+    return error
 
 
 class _RemoteCallable:

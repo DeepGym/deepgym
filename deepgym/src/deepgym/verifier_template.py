@@ -326,12 +326,14 @@ def _dg_failed_there(error):
     """Whether the verifier crashes over what the answer did in another process than this one.
 
     In a process that the verifier starts, a start of the answer that fails never counts against
-    the answer, nor does a time limit; what the answer itself does there (an error, an end) does."""
+    the answer, nor does a time limit, nor what this process says after one of these. What the
+    answer itself does there (an error, an end) does."""
     runtime = _dg_sys.modules.get("deepgym_solution")
     return (
         runtime is not None
         and isinstance(error, runtime.SolutionError)
         and not error.excused
+        and not runtime.made_after_a_cut(error)
     )
 
 

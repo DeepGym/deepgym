@@ -81,13 +81,16 @@ a verifier error, so a solution can't dodge its score by breaking the verifier. 
 before starting the solution: a verifier that crashes after that scores 0 too.
 
 If your verifier calls the solution only in processes that it starts, as in a pool, an error that
-the solution raises there is a judged 0 too, and so is the end of its process. The error only has
-to reach the verifier's first process, as `future.result()` of a `ProcessPoolExecutor` sees to.
+the solution raises there is a judged 0 too, and so is the end of its process, or a `SolutionError`
+that you raise yourself. The error only has to reach the verifier's first process, as
+`future.result()` of a `ProcessPoolExecutor` sees to.
 The run has no verdict if an `assert` of the verifier fails over a wrong result, if one of the
 verifier's processes ends, or if the error stays in one that you started by hand.
 
-A solution that is too slow there has no verdict either, as the machine may be why. If an endless
-solution has to score 0 in your gym, call it in the verifier's own process.
+A solution that is too slow there has no verdict either, as the machine may be why. Nor has what
+fails later in that process, as the time limit has ended the solution and all that it held is lost,
+nor a `SolutionError` that you raise after it. If an endless solution has to score 0 in your gym,
+call it in the verifier's own process.
 
 When the verifier itself can't judge (a fixture it needs is missing, a service it checks
 against is down), it must raise, never return 0. Raised before it starts the solution, the

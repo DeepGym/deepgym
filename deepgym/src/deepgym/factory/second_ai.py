@@ -13,15 +13,11 @@ import contextlib
 import json
 import sys
 import tempfile
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import NamedTuple
-
-from pydantic import JsonValue
 
 from deepgym.case_text import written_out
-from deepgym.exceptions import ProviderUnavailableError
 from deepgym.factory.build_store import session_events
 from deepgym.factory.builder_credentials import (
     HostCredential,
@@ -33,27 +29,26 @@ from deepgym.factory.builder_gate import copy_file, open_directory
 from deepgym.factory.builder_process import run_cli
 from deepgym.factory.builder_reads import mounted, readable_paths, unreadable_paths
 from deepgym.factory.builder_sandbox import closed_claude_args
-from deepgym.factory.builder_session import own_error
 from deepgym.factory.builder_start import check_claude_sandbox
 from deepgym.factory.builder_temp import claude_temp
 from deepgym.factory.host_cli import host_cli
+from deepgym.factory.second_ai_end import (
+    ANSWERS,
+    RECORD,
+    Written,
+    hand_over,
+    model_of,
+    read_end,
+)
 from deepgym.factory.second_ai_probe import check_blind
 from deepgym.file_writing import write_atomically
-from deepgym.json_reading import read_json
 from deepgym.json_redaction import redact_json
 from deepgym.judge import deepgym_packages
 from deepgym.models import Environment
-from deepgym.qa.answer_files import WORDS
-from deepgym.qa.evidence import printable, quoted, shown
 from deepgym.registry import verifiers_files
 from deepgym.solution_runtime import apply_patch
 
 _PROMPT = Path(__file__).with_name('second_ai.md')
-RECORD = 'session.jsonl'
-"""The file that keeps what the session did, beside its answers."""
-SAID = 'said.txt'
-"""The file with its last words, for a person: what it did not try, and what in the task and the fix
-does not fit."""
 _CHECK = 'Checking that Claude Code cannot get at the verifier here.'
 _START = (
     'Claude Code writes now, which takes ten minutes to an hour. What it does, as it goes: {record}'
@@ -68,6 +63,8 @@ class BlindSession:
     credential: HostCredential
     workspace: Path
     home: Path
+    model: str = ''
+    """Empty for the default of the login or key."""
 
     @contextlib.contextmanager
     def locked(self, credential: HostCredential) -> Iterator[tuple[list[str], dict[str, str]]]:
@@ -82,22 +79,18 @@ class BlindSession:
         with claude_temp() as temp:
             env['CLAUDE_CODE_TMPDIR'] = str(temp)
             args = closed_claude_args(self.workspace, self.home, (*mounted(readable), temp), closed)
-            yield [self.binary, *args, '--effort', 'max'], env
+            model = ['--model', self.model] if self.model else []
+            yield [self.binary, *args, '--effort', 'max', *model], env
 
 
-class Written(NamedTuple):
-    """What a session has left."""
-
-    answers: Path
-    """The folder with its answers."""
-    after: list[str]
-    """What to say of it once QA has graded them."""
-
-
-def write_answers(gym: Path, env: Environment, place: Path, say: Callable[[str], None]) -> Written:
-    """Let Claude Code write answers to *env*, the patch gym in the folder *gym*. Once it starts,
-    the new folder *place* gets what it does (:data:`RECORD`), and at the end its last words
-    (:data:`SAID`) and its answers. What to tell a person meanwhile goes to *say*.
+def write_answers(
+    gym: Path, env: Environment, model: str, place: Path, say: Callable[[str], None]
+) -> Written:
+    """Let Claude Code write answers to *env*, the patch gym in the folder *gym*: with *model*, or
+    the default of the login or key if that is empty. Once it starts, the new folder *place* gets
+    what it does (:data:`RECORD`), and at the end its last words
+    (:data:`~deepgym.factory.second_ai_end.SAID`) and its answers. What to tell a person meanwhile
+    goes to *say*.
 
     Raises:
         NotReadyError: If it cannot start here, or could read the verifier.
@@ -113,7 +106,7 @@ def write_answers(gym: Path, env: Environment, place: Path, say: Callable[[str],
         workspace, home = Path(root, 'work').resolve(), Path(root, 'home').resolve()
         home.mkdir()
         own = _give(gym, env, workspace)
-        session = BlindSession(binary, credential, workspace, home)
+        session = BlindSession(binary, credential, workspace, home, model)
         say(_CHECK)
         check_blind(session, gym)
         say(_START.format(record=place / RECORD))
@@ -124,27 +117,18 @@ def write_answers(gym: Path, env: Environment, place: Path, say: Callable[[str],
                 'shows how answers are graded, keep it beside repo/.'
             )
         place.mkdir(parents=True)
-        model, error = _run(session, place / RECORD, say)
-        answers = place / 'claude'
-        if left := _take(workspace / 'answers', answers):
+        served, error = _run(session, place / RECORD, say)
+        if left := _take(workspace / 'answers', place / ANSWERS):
             say(f'Not taken, as it is no plain file: {", ".join(left)}')
-    names = sorted(path.stem for path in answers.glob('*.diff'))
-    why = f'{error} {credential.renew}'.strip() if error else 'It gave no reason.'
-    if not names:
-        raise ProviderUnavailableError(f'The second AI ended without an answer. {why}')
-    if error:
-        say(f'The second AI ended early, so some of its answers can be missing. {why}')
-    _sign(answers / WORDS, names, model)
-    after = []
-    if named:
-        after.append(
-            f'It could read {named}, so it knew part of the grader. If that shows how answers are '
-            'graded, move it beside repo/ before you ask again.'
-        )
-    if (said := place / SAID).is_file():
-        first = 'Read first what the second AI says of its answers and of the gym'
-        after.append(f'\n{first} ({said}):\n\n{quoted(said.read_text(encoding="utf-8"))}\n')
-    return Written(answers, after)
+    why = f'{error} {credential.renew}' if error else ''
+    written = hand_over(place, '.diff', {'by': served}, why.strip(), say)
+    if not named:
+        return written
+    knew = (
+        f'It could read {named}, so it knew part of the grader. If that shows how answers are '
+        'graded, move it beside repo/ before you ask again.'
+    )
+    return written._replace(after=[knew, *written.after])
 
 
 def _give(gym: Path, env: Environment, workspace: Path) -> list[str]:
@@ -205,8 +189,8 @@ def _imports(source: str) -> Iterator[str]:
 
 def _run(session: BlindSession, record: Path, say: Callable[[str], None]) -> tuple[str, str]:
     """Run the session, and keep what it does in *record*, without the login: each event as it
-    comes, and all of them at the end. Its last words go into :data:`SAID`. Return its model, and
-    why it ended if that was an error."""
+    comes, and all of them at the end. Its last words go beside it. Return its model, and why it
+    ended if that was an error."""
     scrub = trace_scrubber(str(session.workspace), session.credential)
     with (
         session.locked(session.credential) as (argv, env),
@@ -218,8 +202,9 @@ def _run(session: BlindSession, record: Path, say: Callable[[str], None]) -> tup
             with contextlib.suppress(OSError):
                 kept.write(scrub([line])[0])
                 kept.flush()
-                if model := _model(session_events(line)):
-                    say(f'Model: {model}, the default for your login or key.')
+                if model := model_of(session_events(line)):
+                    usual = '' if session.model else ', the default for your login or key'
+                    say(f'Model: {model}{usual}.')
 
         result = run_cli(
             [*argv, '--', _PROMPT.read_text(encoding='utf-8')],
@@ -232,21 +217,7 @@ def _run(session: BlindSession, record: Path, say: Callable[[str], None]) -> tup
     events = redact_json(session_events(result.stdout), scrub)
     write_atomically(record, ''.join(f'{json.dumps(event)}\n' for event in events))
     ended = f'It exited with code {result.returncode}.' if result.returncode else ''
-    error = shown(own_error(events), scrub) or ended
-    if last := '' if error else shown(_last_words(events), scrub):
-        record.with_name(SAID).write_text(f'{last}\n', encoding='utf-8')
-    return _model(events), error
-
-
-def _model(events: Sequence[Mapping[str, JsonValue]]) -> str:
-    """The name of the model, which Claude Code's first event has, or nothing."""
-    named = (event.get('model') for event in events if event.get('subtype') == 'init')
-    return next((printable(name) for name in named if isinstance(name, str)), '')
-
-
-def _last_words(events: Sequence[Mapping[str, JsonValue]]) -> str:
-    last = [event.get('result') for event in events if event.get('type') == 'result']
-    return str(last[-1] or '').expandtabs(4) if last else ''
+    return read_end(events, ended, scrub, record.parent)
 
 
 def _take(answers: Path, out: Path) -> list[str]:
@@ -264,20 +235,3 @@ def _take(answers: Path, out: Path) -> list[str]:
             except (OSError, ValueError):
                 left.append(written_out(path.name))
     return left
-
-
-def _sign(words: Path, names: list[str], model: str) -> None:
-    """Say in *words* which *model* wrote each of the answers *names*. What it says of them stays,
-    as text that UTF-8 can hold, unless it is no JSON object of objects."""
-    try:
-        held = read_json(words.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        held = {}
-    said = held if isinstance(held, dict) else {}
-    signed = {}
-    for name in names:
-        told = said[name] if isinstance(said.get(name), dict) else {}
-        texts = {k: v if isinstance(v, str) else json.dumps(v) for k, v in told.items()}
-        fit = {k: v.encode('utf-8', 'backslashreplace').decode() for k, v in texts.items()}
-        signed[name] = fit | {'by': model}
-    words.write_text(json.dumps(signed, indent=2) + '\n', encoding='utf-8')

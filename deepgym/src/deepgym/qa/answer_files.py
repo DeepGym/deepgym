@@ -42,6 +42,8 @@ class Said(BaseModel):
     """The sentence of the task that it breaks."""
     by: str = ''
     """Who wrote the answer, such as the name of a model."""
+    only_at: str = ''
+    """The one mode that it may run in, such as ``e2b``. Empty if any will do."""
 
 
 class Answer(BaseModel):
@@ -74,7 +76,10 @@ def answer_suffix(env: Environment | MultiTurnEnvironment) -> str:
     Raises:
         ValueError: If a file cannot hold an answer to *env*.
     """
-    if isinstance(env, HarborEnvironment) and env.harbor_task.solution:
+    if isinstance(env, HarborEnvironment):
+        if not env.harbor_task.solution:
+            why = 'a Harbor task needs a solution/solve.sh for that'
+            raise ValueError(f'{env.name} takes no answers from a folder: {why}')
         return '.sh'
     path = env.reference_solution_path if isinstance(env, Environment) else None
     if path is None:

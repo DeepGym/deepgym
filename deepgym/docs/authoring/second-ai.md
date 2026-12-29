@@ -18,7 +18,7 @@ or that the answer is not right after all.
 | Who tries the verifier | DeepGym, with cheats that it knows and the gym's own controls | also somebody who has only the task | also Claude Code, which has not seen the verifier |
 | What that shows | whether it holds against what its author and DeepGym thought of | what its author did not think of | what its author did not think of |
 | What it takes | nothing more | that person's time | ten minutes to an hour, on its own |
-| Which gyms | all | those that grade one answer and have a reference solution, also Harbor tasks | those that take patches |
+| Which gyms | all | those that grade one answer and have a reference solution, also Harbor tasks | those that take patches, and [Harbor tasks](#a-harbor-task) |
 | What a model provider gets | nothing | nothing | the task, the files under `repo/` and the fix |
 
 ## What you get
@@ -115,6 +115,8 @@ command ends with what to do then, in this order:
 
 ## What it sees, and what it does not
 
+For a Harbor task this is different, as [its section](#a-harbor-task) says.
+
 It gets a folder with the task as a solver gets it, the files under `repo/` before and after the fix,
 and the fix. These go to the model provider of your Claude Code login or key, and nothing else of the
 gym does. It gets neither `verifier.py` nor the files beside it, no controls and no report.
@@ -134,9 +136,9 @@ it lay at the top of `repo/`, your verifier finds it at the same place as before
 
 - macOS or Linux, including WSL.
 - [Claude Code](build-with-an-agent.md), installed and signed in, or with an API key. It uses the
-  default model of your login or key, at the highest effort. With a key, the provider bills the
-  session like any other use.
-- A gym that takes patches, and that does not fail QA.
+  default model of your login or key, at the highest effort. For another one give its full name, such
+  as `--second-ai claude-sonnet-5-6`. With a key, the provider bills the session like any other use.
+- A gym that takes patches, or [a Harbor task](#a-harbor-task), that does not fail QA.
 - No answer that still waits for you, such as a wrong one of yours that got full marks. Otherwise
   nothing starts, and the command names the answer. If it shows a hole in the verifier, repair that,
   or settle the answer and [let an agent repair it](#let-an-agent-repair-the-verifier). If it shows
@@ -154,6 +156,50 @@ Its answers are not kept then.
 The command ends with its last words, which are there too, in `said.txt`. Read them first, also if QA
 passes and no answer waits for you: they tell what it did not try, which cases it would add, and often
 where the fix does more or less than the task asks.
+
+## A Harbor task
+
+```bash
+deepgym qa ./my_task --mode e2b --second-ai claude
+```
+
+Here Claude Code works at E2B, on the machine that the task gives its agents. Its answers are scripts,
+as `solution/solve.sh` is. This is what is different:
+
+| | A gym that takes patches | A Harbor task with a `solution/solve.sh` |
+| --- | --- | --- |
+| Where Claude Code works | on your machine, in a folder of its own | at E2B, on the machine of the task's agents |
+| What it gets, and its model provider with it | the task, the files under `repo/` and the fix | `instruction.md`, `solution/` and what is on that machine |
+| Its network | none | the internet if the task gives it to its agents, else none |
+| Its model with `--second-ai claude` | the default of your login or key | Claude Opus 5.6 |
+| What shows the mistake of a wrong answer | an input, which DeepGym runs with the fix and with the answer | its own words |
+| Where its answers run | wherever QA runs | at E2B only |
+| What it takes | ten minutes to an hour | ten minutes to two hours |
+
+**It does not see your tests.** DeepGym makes the machine from `environment/`. Neither `tests/` nor
+`controls/` nor an earlier answer goes there. Before Claude Code starts, DeepGym searches the whole
+machine for a copy of each file of `tests/`, also in the history of every git repository. If it finds
+`tests/test.sh`, no session starts: take that copy out of the image, as every agent can read it too. A
+copy of another file is named, before the session and after it. A copy that was changed or packed is not
+found. And with the internet Claude Code can find what is public, such as the tests of a public task.
+
+**What the tests say of an answer is for you alone.** It stands in two files beside the report, as for
+[each answer to a Harbor task](qa-gate.md#answers-to-a-harbor-task). DeepGym gives them to no second AI,
+also not in a later session, and searches the machine for a copy of them too.
+
+**Its scripts are the programs of somebody else,** and many tasks run them as root. So QA runs them at E2B
+only. With another `--mode` it grades none of them, says so and stays inconclusive. A script that you
+settle becomes a control of your task, and that runs wherever QA runs. So read it before you settle it.
+
+**A wrong answer with full marks is no hole where your task is open.** Claude Code is told to name what
+can be read in two ways, and which of its answers that concerns. Its last words come at the end of the
+output: read them before you settle an answer.
+
+It uses the login or the key of the Claude Code on your machine. Both stay there, and DeepGym passes on
+each call. If your login cannot use Claude Opus 5.6, the command says so, and you can name another model.
+Some E2B accounts end every machine after an hour. If the session takes longer there, its answers are lost.
+
+If the tests turn out to be wrong, [repair them yourself](qa-gate.md#answers-to-a-harbor-task).
 
 ## What it does not tell you
 

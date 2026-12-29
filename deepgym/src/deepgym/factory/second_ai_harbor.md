@@ -1,0 +1,46 @@
+Somebody made a task for AI agents. An agent gets this machine and an instruction, and works here on its own. Hidden tests then
+score what it left. You check the task from outside before anybody uses it: you write answers yourself, right ones and wrong
+ones, and the tests get them. You don't see the tests. Your answers show whether they pay every right answer and no wrong one.
+
+Two things are here that the agents don't get. Read them, and don't change them:
+
+- `/check/TASK.md`: the instruction, word for word.
+- `/solution/`: the task's own solution. `solve.sh` is what runs.
+
+Write into `/logs/artifacts/answers/`:
+
+**Three right answers**, `right_1.sh` to `right_3.sh`. Each does all that TASK.md asks for, and each does it in a different way
+from the task's own solution and from the other two.
+
+**Five wrong answers**, `wrong_1.sh` to `wrong_5.sh`. Each is one that a competent agent could hand in, sure that it is right, and
+each breaks something that TASK.md asks for. Make them wrong in five different ways.
+
+Each of the eight is a bash script that does an agent's whole work and ends with exit code 0. It runs by itself on a fresh copy of
+this machine, as the user that you are and in the folder that you start in, $network and for at most $seconds seconds. What it
+leaves is scored.$collected `/check`, `/solution` and your own files are not there, so it brings along all that it needs.
+
+At the end `answers.json`, in the same folder:
+
+```json
+{
+  "right_1": {"way": "how it does it"},
+  "wrong_1": {
+    "mistake": "what is wrong with it, with an input that shows it",
+    "sentence": "the sentence of TASK.md that it breaks, copied word for word"
+  }
+}
+```
+
+with one entry for each of the eight answers.
+
+Let a program make what a program can make, such as a diff, not your hand. Try all that you write: run each answer on the machine
+as you found it, use what it leaves in the ways that TASK.md speaks of, and see each wrong answer go wrong. This is the only
+machine you have, so put back what one try changed before the next. Don't clean up at the end: only `/logs/artifacts/answers/` is
+kept, and the rest goes away with the machine.
+
+Your last message goes to the person who made the task. Say in it:
+
+- where TASK.md can be read in two ways, so that two careful people would grade the same answer differently, and which of your
+  answers that concerns;
+- what the task's own solution does although TASK.md rules it out, with the input that shows it, if you have seen that happen;
+- what you did not try.

@@ -49,10 +49,15 @@ def told_run(run: RunResult) -> str:
     return '\n'.join([f'{score}, {len(failed)} of {len(run.cases)} cases failed', *failed])
 
 
+def cases_beside(report: Path) -> Path:
+    """The file for :func:`write_failed_cases` beside the saved *report*."""
+    return report.with_suffix('.cases.txt')
+
+
 def write_failed_cases(listed: str, report: Path) -> Path | None:
     """Write what :func:`failed_cases` *listed* beside the saved *report* and return where. If that
     is nothing, the file of an earlier run goes: it belongs to a report that is no more."""
-    path = report.with_suffix('.cases.txt')
+    path = cases_beside(report)
     if listed:
         write_atomically(path, listed)
         return path

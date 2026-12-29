@@ -153,8 +153,9 @@ deepgym run ./my_gym --solution wrong.py --mode docker
   `multi-turn` gym takes no single answer.
 - With several answers, put them into a folder. `deepgym qa ./my_gym --answers FOLDER --mode docker`
   scores the reference first, names those that get full marks, and tries them all again in each
-  later `deepgym qa` of the gym ([answers from outside][answers]). For a gym that takes patches,
-  `--second-ai claude` lets Claude Code write them, without seeing the grader ([how][second-ai]).
+  later `deepgym qa` of the gym ([answers from outside][answers]). For a gym that takes patches, and
+  for a Harbor task, `--second-ai claude` lets Claude Code write them, without seeing the grader
+  ([how][second-ai]).
 - If a wrong one gets full marks, repair `verifier.py` and score it again, or
   [let an agent repair the grader][repair].
 

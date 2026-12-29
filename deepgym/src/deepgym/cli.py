@@ -219,10 +219,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     qa_p.add_argument(
         '--second-ai',
-        choices=cli_second_ai.SECOND_AIS,
-        help='Let this CLI on your machine write answers first, right and wrong ones, without '
-        'seeing the verifier. Its model provider gets the task, the files under repo/ and the '
-        'fix. For a gym that takes patches',
+        type=cli_second_ai.named,
+        metavar='claude',
+        help='Let Claude Code write answers first, right and wrong ones, without seeing the '
+        'verifier: on your machine for a gym that takes patches, at E2B for a Harbor task. Its '
+        'model provider gets the task and its solution. For another model than the usual one '
+        'give its full name, such as claude-sonnet-5-6',
     )
     qa_p.add_argument(
         '--approve',
@@ -859,7 +861,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym.factory.check import lint_env
     from deepgym.harbor.settings import ignored_keys
     from deepgym.qa import QAOptions, client_from_env, format_table, run_qa, write_report
-    from deepgym.qa.answer_questions import QUESTIONS, write_questions
+    from deepgym.qa.answer_questions import QUESTIONS, questions_beside, write_questions
     from deepgym.qa.answers import open_questions
     from deepgym.qa.failed_cases import FAILED_CASES, failed_cases, write_failed_cases
     from deepgym.qa.outage import QAClient
@@ -950,7 +952,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     running = Running(notices)
     if args.second_ai:
         last = cli_second_ai.ask(
-            targets[0], dg, lambda s: print(s, file=notices, flush=True), running
+            targets[0], args.second_ai, dg, lambda s: print(s, file=notices, flush=True), running
         )
     options = QAOptions(
         reruns=args.reruns,
@@ -985,11 +987,14 @@ def _cmd_qa(args: argparse.Namespace) -> None:
                 # approval, which is shared, hold no local path.
                 report = report.model_copy(update={'folder': str(origin.resolve())})
             saved.append(write_report(report))
-            # None after an outage: it graded nothing, and an earlier report may still stand.
-            listed = None if report.outage else write_failed_cases(failed_cases(report), saved[-1])
-            cases.append(listed)
             text = open_questions(report)
             asked.append(None if text is None else write_questions(text, saved[-1]))
+            # None after an outage: it graded nothing, and an earlier report may still stand. Nor
+            # does any other run that graded nothing take the list that open questions name.
+            graded = any(run.has_verdict for c in report.checks for run in c.graded.values())
+            stays = text is None and not graded and questions_beside(saved[-1]).is_file()
+            keep = report.outage or stays
+            cases.append(None if keep else write_failed_cases(failed_cases(report), saved[-1]))
             of = f'{report.environment}: ' if len(targets) > 1 else ''
             after += [f'{of}{line}' for line in changed]
             if asking.provider_down:

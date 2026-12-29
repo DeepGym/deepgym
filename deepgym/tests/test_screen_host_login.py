@@ -70,7 +70,7 @@ def test_claude_code_on_a_login_gets_its_upper_limit_and_says_why_its_cost_is_un
     assert config['env']['CLAUDE_CODE_OAUTH_TOKEN'] == DUMMY  # the relay ran the agent
     # Above every model's upper limit, so Claude Code clamps it to the model's own.
     limit = config['env']['CLAUDE_CODE_MAX_OUTPUT_TOKENS']
-    assert limit == str(screen_runner._LOGIN_OUTPUT_TOKENS) and int(limit) > 128000
+    assert limit == str(screen_runner.MOST_OUTPUT_TOKENS) and int(limit) > 128000
     sampling = _sampling(host, attempt.trace_id)
     assert sampling['max_tokens'] == screen_runner._LOGIN_MAXIMUM
     reason = claude_login().billing  # the login's own reason, as the relay gives it

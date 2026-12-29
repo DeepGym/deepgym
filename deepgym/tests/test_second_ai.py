@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from deepgym import DeepGym, cli_second_ai
-from deepgym.factory import second_ai
+from deepgym.factory import second_ai, second_ai_end
 from deepgym.factory.builder_credentials import HostCredential
 from deepgym.qa.answer_files import _words
 from tests import second_ai_stand_in, test_builder
@@ -46,7 +46,7 @@ def test_it_sees_what_a_solver_has_and_the_fix_and_nothing_else(
     }
     assert str(gym) not in json.dumps([argv, env]) and 'DEEPGYM_QA_DIR' not in env
     assert env['which deepgym'] is None
-    assert argv[argv.index('--effort') + 1] == 'max'
+    assert argv[argv.index('--effort') + 1] == 'max' and '--model' not in argv
     assert 'WebFetch' not in argv[argv.index('--tools') + 1]
     settings = json.loads(argv[argv.index('--settings') + 1])
     assert settings['sandbox']['network']['allowedDomains'] == []
@@ -156,11 +156,11 @@ def test_neither_output_that_is_gone_nor_what_it_left_running_costs_its_answers(
         if any(line.startswith('Model: ') for line in heard):
             raise BrokenPipeError
 
-    cli_second_ai.ask(gym, DeepGym(mode='local'), gone, nullcontext)
+    cli_second_ai.ask(gym, 'claude', DeepGym(mode='local'), gone, nullcontext)
 
     (kept,) = (tmp_path / 'reports').glob('*.answers/claude')
     assert {path.name for path in kept.iterdir()} >= ANSWERS.keys()
-    (record,) = (tmp_path / 'reports').glob(f'*.second-ai/*/{second_ai.RECORD}')
+    (record,) = (tmp_path / 'reports').glob(f'*.second-ai/*/{second_ai_end.RECORD}')
     assert record.read_text().count('\n') == 3
 
 
@@ -169,7 +169,7 @@ def test_half_a_character_does_not_cost_the_answers(tmp_path: Path) -> None:
     file = tmp_path / 'answers.json'
     file.write_text('{"wrong_1": {"mistake": "It drops \\ud83d and \\u00fc.", "way": ["\\ud83d"]}}')
 
-    second_ai._sign(file, ['wrong_1'], 'claude-test')
+    second_ai_end._sign(file, ['wrong_1'], {'by': 'claude-test'})
 
     said = _words(file)['wrong_1']
     assert (said.mistake, said.by) == ('It drops \\ud83d and \u00fc.', 'claude-test')
@@ -180,7 +180,7 @@ def test_words_that_say_nothing_are_signed_all_the_same(tmp_path: Path, words: s
     file = tmp_path / 'answers.json'
     file.write_text(words)
 
-    second_ai._sign(file, ['wrong_1'], 'claude-test')
+    second_ai_end._sign(file, ['wrong_1'], {'by': 'claude-test'})
 
     assert json.loads(file.read_text()) == {'wrong_1': {'by': 'claude-test'}}
 

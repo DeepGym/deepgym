@@ -50,13 +50,13 @@ if TYPE_CHECKING:
 
     from deepgym.cli_host_login import HostRelay
 
-# Claude Code's output limit on a host login, where DeepGym sends no model lookup of its own:
+# Claude Code's output limit where DeepGym sends no model lookup of its own, as on a host login:
 # request the most. It is above every model's upper limit (128000 at most in Claude Code
 # 2.1.337's table), and Claude Code clamps it to the model's own ("Capped from X to Y").
-_LOGIN_OUTPUT_TOKENS = 1_000_000
+MOST_OUTPUT_TOKENS = 1_000_000
 # What the trace records as that output limit.
 _LOGIN_MAXIMUM = (
-    f"Claude Code's upper limit for the model (asked for {_LOGIN_OUTPUT_TOKENS}, which Claude "
+    f"Claude Code's upper limit for the model (asked for {MOST_OUTPUT_TOKENS}, which Claude "
     'Code clamps to it)'
 )
 
@@ -238,7 +238,7 @@ def make_runner(
                     looked_up = (
                         {'anthropic_effort': level, 'anthropic_output_tokens': tokens}
                         if found
-                        else {'anthropic_output_tokens': _LOGIN_OUTPUT_TOKENS}
+                        else {'anthropic_output_tokens': MOST_OUTPUT_TOKENS}
                     )
                     harness = harness.model_copy(update={'maximum_effort': True, **looked_up})
                 elif isinstance(harness, CodexAgent):

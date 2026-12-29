@@ -918,7 +918,8 @@ my-task/controls/must_zero/hard_coded.sh    a shortcut: scores 0
 
 Whoever wrote the tests tends to try what they catch. So let somebody who has not seen them write
 answers too, put these into a folder and run `deepgym qa TASK --mode e2b --answers FOLDER`
-([how it works](../authoring/qa-gate.md#answers-to-a-harbor-task)).
+([how it works](../authoring/qa-gate.md#answers-to-a-harbor-task)). Or let Claude Code write them:
+`deepgym qa TASK --mode e2b --second-ai claude` ([what it sees](../authoring/second-ai.md#a-harbor-task)).
 
 The 0 of a shortcut counts only if a test ended otherwise than for the untouched task.
 Else nothing shows that the tests looked at it. So let `tests/test.sh` write a report of

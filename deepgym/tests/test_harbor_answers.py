@@ -126,11 +126,13 @@ def test_a_person_reads_what_the_tests_printed_and_settles_the_script(
 def test_a_script_that_failed_or_never_ended_says_nothing_of_the_tests(
     task: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    out = _qa(task, capsys, '--answers', str(_mine(tmp_path, hangs=_HANGS, typo=_TYPO)))
+    mine = _mine(tmp_path, hangs=_HANGS, space=_SPACE, typo=_TYPO)
+    out = _qa(task, capsys, '--answers', str(mine))
 
     assert (
-        'answers: 2 that did not apply or run, which shows nothing: mine/hangs.sh (its script was '
-        'stopped at its time limit), mine/typo.sh (its script ended with exit 127)\n'
+        'answers: 3 with a failed script or no reward, which shows nothing: mine/hangs.sh (its '
+        'script was stopped at its time limit), mine/space.sh (tests/test.sh finished without '
+        'writing a reward), mine/typo.sh (its script ended with exit 127)\n'
     ) in out
 
 
@@ -152,22 +154,42 @@ def test_what_the_tests_report_stays_out_of_every_report(
 def test_a_run_that_grades_nothing_leaves_the_open_questions_alone(
     task: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _qa(task, capsys, '--answers', str(_mine(tmp_path, right_1=_AWK)))
-    (path,) = (tmp_path / 'reports').glob('*.questions.txt')
-    asked = path.read_text()
+    def lists() -> dict[str, str]:
+        return {path.suffixes[0]: path.read_text() for path in (tmp_path / 'reports').glob('*.txt')}
+
+    _qa(task, capsys, '--answers', str(_mine(tmp_path, right_1=_AWK, right_2=_SPACE)))
+    asked = lists()
+    assert 'are beside this file, in .cases.txt.\n' in asked['.questions'] and '.cases' in asked
     config = (task / 'task.toml').read_text()
     with monkeypatch.context() as local:
         local.setattr(DeepGym, 'run', _RUN)
-        assert 'needs --mode e2b' in _qa(task, capsys) and path.read_text() == asked
+        assert 'needs --mode e2b' in _qa(task, capsys) and lists() == asked
         no_sandbox(local, DOWN)
-        assert str(DOWN) in _qa(task, capsys, '--mode', 'e2b') and path.read_text() == asked
+        assert str(DOWN) in _qa(task, capsys, '--mode', 'e2b') and lists() == asked
     (task / 'task.toml').write_text('[')
-    assert 'sums: load: ' in _qa(task, capsys) and path.read_text() == asked
+    assert 'sums: load: ' in _qa(task, capsys) and lists() == asked
     (task / 'task.toml').write_text(config)
 
     _cli('settle', str(task), 'right_1', '--as', 'open', *_WORD)
+    _cli('settle', str(task), 'right_2', '--as', 'open', *_WORD)
 
-    assert '1 settled: mine/right_1.sh as open' in _qa(task, capsys) and not path.exists()
+    assert '2 settled: mine/right_1.sh as open, mine/right_2.sh as open' in _qa(task, capsys)
+    assert not lists()
+
+
+def test_a_run_that_graded_something_has_a_list_of_its_own(
+    task: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mine = _mine(tmp_path, right_1=_SPACE)
+    _qa(task, capsys, '--answers', str(mine))
+    (cases,) = (tmp_path / 'reports').glob('*.cases.txt')
+    assert 'mine/right_1.sh: score 0, ' in cases.read_text()
+    (mine / 'right_1.sh').write_text(_HANGS)
+
+    out = _qa(task, capsys, '--answers', str(mine))  # Here only the reference gets a verdict.
+
+    assert '1 without a verdict: mine/right_1.sh' in out and f': {cases}\n' in out
+    assert 'mine/right_1.sh: no verdict, ' in cases.read_text()
 
 
 def test_the_questions_go_with_the_answers(
@@ -199,4 +221,5 @@ def test_a_task_without_a_solution_takes_none(
 
     assert _cli('qa', str(task), '--answers', str(_mine(tmp_path, right_1=_AWK))) == 2
 
-    assert 'sums takes no answers from a folder: ' in capsys.readouterr().err
+    why = 'a Harbor task needs a solution/solve.sh for that'
+    assert f'sums takes no answers from a folder: {why}\n' in capsys.readouterr().err

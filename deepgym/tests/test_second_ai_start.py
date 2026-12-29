@@ -99,12 +99,27 @@ def test_a_claude_code_that_does_not_get_through_is_no_proof(
     assert env['ANTHROPIC_BASE_URL'].startswith('http://127.0.0.1:')
 
 
+def test_another_model_goes_by_its_full_name(
+    gym: Path, claude: StandIn, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, said = qa(gym, capsys, '--second-ai', 'sonnet')
+    assert code == 2 and "'sonnet' is neither claude nor the full name of a model such as " in said
+    assert not claude.ran()
+
+    _, said = qa(gym, capsys, '--second-ai', 'claude-sonnet-5-6')
+    argv, _, _ = claude.saw()
+    assert argv[argv.index('--model') + 1] == 'claude-sonnet-5-6'
+    assert '\nModel: claude-test.\n' in said
+
+
 def test_none_is_started_where_it_is_of_no_use(
     gym: Path, claude: StandIn, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     function = scaffold('cents', 'function', tmp_path)
     code, said = qa(function, capsys, '--second-ai', 'claude')
-    assert code == 2 and 'cents takes no patches, and a second AI writes nothing else yet' in said
+    assert (
+        code == 2 and 'cents takes no patches. A second AI writes these, and scripts for a ' in said
+    )
 
     (gym / 'verifier.py').write_text('return 0.0\n')
     code, said = qa(gym, capsys, '--second-ai', 'claude')

@@ -35,8 +35,9 @@ from tests.test_setpriv import proofs
 # What a Harbor task starts, with a CLI as its agent too, and what only a gym does.
 HARBOR = (
     '_cli_protect.py', '_cli_relay_worker.py', '_cli_worker.py', '_pid_namespace.py', '_room.py',
-    '_shared_memory.py', 'harbor/artifacts.py', 'harbor/collect_runner.py', 'harbor/handed_in.py',
-    'harbor/report_reader.py', 'harbor/workdir_links.py', 'sandboxes/sealed_path.py',
+    '_shared_memory.py', 'factory/second_ai_search.py', 'harbor/artifacts.py',
+    'harbor/collect_runner.py', 'harbor/handed_in.py', 'harbor/report_reader.py',
+    'harbor/workdir_links.py', 'sandboxes/sealed_path.py',
 )  # fmt: skip
 GYM = ('_http_request.py', 'harbor/reward_script.py', 'solution_runtime.py', 'workdir_unpack.py')
 STOP = ('_pid_namespace.py', '_shared_memory.py')

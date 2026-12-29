@@ -153,10 +153,15 @@ def _evidence(shown: Shown) -> Iterator[str]:
         yield _NO_PROCESS
 
 
+def questions_beside(report: Path) -> Path:
+    """The file for :func:`write_questions` beside the saved *report*."""
+    return report.with_suffix('.questions.txt')
+
+
 def write_questions(text: str, report: Path) -> Path | None:
     """Write *text*, of :func:`questions`, beside the saved *report* and return where. If it is
     empty, the file of an earlier run goes."""
-    path = report.with_suffix('.questions.txt')
+    path = questions_beside(report)
     if text:
         write_atomically(path, text)
         return path

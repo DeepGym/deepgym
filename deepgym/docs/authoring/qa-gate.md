@@ -430,8 +430,8 @@ registry loads it from. A file that links into `controls/` is kept from the agen
 
 Whoever writes a control knows the verifier, and tends to try what it already catches. So let
 somebody write answers who has only the task, or write a few of your own before you open
-`verifier.py`. For a gym that takes patches, [a second AI](second-ai.md) can do it. Put yours into a
-folder:
+`verifier.py`. For a gym that takes patches, and for a Harbor task, [a second AI](second-ai.md) can do
+it. Put yours into a folder:
 
 ```bash
 deepgym qa ./my_gym --answers mine
@@ -499,11 +499,15 @@ deepgym qa ./my_task --mode e2b --answers mine
 ```
 
 If a wrong one scores 0 and its script ended with an error or was stopped at its time limit, that shows
-nothing of the tests, and QA says so. So let each script end with exit code 0.
+nothing of the tests. Nor does it if `tests/test.sh` left no reward. QA lists these as `with a failed
+script or no reward`. So let each script end with exit code 0, and `tests/test.sh` write a reward also
+when a test fails.
 
 If a right one does not get full marks, the task's tests may say why only in what they print. So a file
-beside the report, `<name>-<digest>.questions.txt`, holds all of it. **It can give your tests away: keep
-it from every person and every agent that is to solve the task.**
+beside the report, `<name>-<digest>.questions.txt`, holds all of it. If your tests leave a report, the
+[`.cases.txt`](#the-cases-that-failed) beside it has those that failed, each with its reason. **Both can
+give your tests away: keep them from every person and every agent that is to solve the task.** A right one
+that was stopped at its time limit gets no verdict, as a slow machine can be why, and nothing stands there.
 
 If the tests are wrong, repair them yourself: `deepgym build --repair` takes no Harbor task. While you
 work on them, `deepgym harbor grade ./my_task --patch ANSWER.sh` shows what one answer gets now, and what

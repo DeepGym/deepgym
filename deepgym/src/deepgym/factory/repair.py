@@ -159,7 +159,7 @@ def _check_repairable(gym: Path) -> None:
     answer_suffix(env)
     if isinstance(env, HarborEnvironment):
         raise ValueError(
-            f'{gym.name} is a Harbor task, and a repair changes nothing but a verifier.py. So '
+            f'{gym.name} is a Harbor task: it has no verifier.py that an agent could repair. So '
             'correct its tests yourself'
         )
 

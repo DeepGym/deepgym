@@ -122,7 +122,7 @@ def test_the_tests_of_a_harbor_task_are_left_to_a_person(
 
     assert repaired(task) == 2
 
-    assert 'sums is a Harbor task, and a repair ' in capsys.readouterr().err and not agent.ran()
+    assert 'sums is a Harbor task: it has no ver' in capsys.readouterr().err and not agent.ran()
 
 
 def test_where_no_repair_can_pass_none_begins(

@@ -15,6 +15,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from deepgym.harbor.environment import HarborEnvironment
 from deepgym.models import (
     CONTROLS_DIR,
     SCORE_TOLERANCE,
@@ -88,6 +89,10 @@ def answers_check(
     }
     settled = [f'{name} as {word.word}' for name, word in words.items() if not word.outdated]
     answers = [a for a in answers if a.name not in words or words[a.name].outdated]
+    if away := [a for a in answers if a.said.only_at not in ('', dg.backend)]:
+        only, names = away[0].said.only_at, ', '.join(answer.name for answer in away)
+        said = f'none was graded, as {len(away)} may run with --mode {only} only: {names}'
+        return QACheck(name=ANSWERS_CHECK, status='inconclusive', details=said)
     results = dg.run_batch(env, [answer.text for answer in answers]).results
     graded = {
         answer.name: as_evidence(result, must_pass=answer.right)
@@ -122,12 +127,14 @@ def answers_check(
             right.append(answer.name)
         else:
             wrong.append(f'{answer.name} scored {run.score:g}')
+    harbor = isinstance(env, HarborEnvironment)
+    failed = 'with a failed script or no reward' if harbor else 'that did not apply or run'
     said = [
         f'{len(named)} {what}: {", ".join(named)}'
         for what, named in (
             ('to settle, as the verifier does not see them as meant', settle),
             ('without a verdict', lost),
-            ('that did not apply or run, which shows nothing', idle),
+            (f'{failed}, which shows nothing', idle),
             ('settled', settled),
             ('meant as right, with full marks', right),
             ('meant as wrong, with less', wrong),

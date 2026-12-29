@@ -512,7 +512,8 @@ class DaytonaSandbox:
             raise
         if not self._stage:
             return
-        moved = self.exec(_move_staged(staged, path), cwd='/', timeout=60)
+        # The image user's own home can be the agent's work folder.
+        moved = self.exec(_move_staged(staged, path), cwd='/', env={'HOME': '/'}, timeout=60)
         if moved.exit_code != 0:
             raise SandboxError(f'Failed to upload {path}: {moved.output}')
 

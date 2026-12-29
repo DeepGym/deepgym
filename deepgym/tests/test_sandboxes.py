@@ -90,6 +90,10 @@ class FakeSandbox:
         env: Mapping[str, str] | None = None,
         timeout: int | None = None,
     ) -> ExecResult:
+        # A session's command starts clean, with what it needs in the command itself. The judge of
+        # one answer, alone in a new sandbox, gets its variables here.
+        given = {name for name, value in (env or {}).items() if value}
+        assert not given or 'DEEPGYM_ISOLATION' in given, sorted(given)
         self.commands.append(command)
         for needle, output in self.answers:
             if needle in command:
@@ -1929,6 +1933,23 @@ def test_daytona_upload_to_a_stopped_sandbox_is_a_death() -> None:
 
     with pytest.raises(SandboxDiedError):
         box.upload(b'x', '/opt/x')
+
+
+def test_a_daytona_upload_does_not_depend_on_the_image_users_home() -> None:
+    pytest.importorskip('daytona')
+    from deepgym.sandboxes.daytona import DaytonaSandbox
+
+    daytona = FakeDaytona([_STAGE])
+    box = DaytonaSandbox(daytona, Environment(task='t', verifier_code='return 1.0'))
+    ran: list[tuple[str, object, object]] = []
+    daytona.boxes[0].process.exec = lambda command, cwd, env, timeout: (
+        ran.append((command, cwd, env)) or types.SimpleNamespace(exit_code=0, result='')
+    )
+
+    box.upload(b'x', '/opt/x')
+
+    [(command, *where)] = ran
+    assert 'cat /tmp/tmp.stage/' in command and where == ['/', {'HOME': '/'}]
 
 
 @pytest.mark.parametrize(

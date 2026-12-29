@@ -118,6 +118,19 @@ def test_session_shell_episode(dg: DeepGym) -> None:
     assert len(trajectory.steps) == 2
 
 
+def test_a_session_command_prints_only_its_own_words(dg: DeepGym) -> None:
+    files = '.bash_profile .bash_logout .zshenv'
+    write = f'for file in {files}; do echo "echo not $file" > ~/$file; done'
+    with dg.session(MultiTurnEnvironment(task='t', max_steps=5)) as session:
+        session.start()
+        seen = [
+            session.step(Action(action_type='bash', content=command)).observation.content
+            for command in (f'{write}; echo said', 'echo said')
+        ]
+
+    assert seen == ['said\n', 'said\n']
+
+
 _PY311 = 'python:3.11-slim'  # not the 3.12 default, so the version shows which image ran
 # Online means an answer came back. A connection alone proves nothing: an E2B sandbox with
 # no network completes the handshake to any address, then passes no bytes either way.

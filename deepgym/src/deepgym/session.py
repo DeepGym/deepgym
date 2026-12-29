@@ -1022,10 +1022,12 @@ class SandboxBackend:
         prefix = self._offline if offline else ''
         if self.agent_tasks is not None:  # a cap that can't be set runs nothing
             command = f'ulimit -u {self.agent_tasks} || exit 125\n{command}'
+        variables = _assignments({**self._agent_env, **(env or {})})
         return self._sandbox.exec(
-            f'{prefix}{self._as_agent_in_workdir} bash -c {shlex.quote(command)}',
+            f'{prefix}{self._as_agent_in_workdir} /usr/bin/env -- {variables} '
+            f'bash -c {shlex.quote(command)}',
             cwd=self._workdir,
-            env={**self._clear, **self._agent_env, **(env or {})},
+            env=self._clear,
             timeout=timeout,
         )
 
@@ -1075,9 +1077,8 @@ class SandboxBackend:
             TimeoutError: If the command exceeds *timeout* seconds.
         """
         prefix = self._offline if offline else ''
-        variables = ' '.join(shlex.quote(f'{key}={value}') for key, value in env.items())
         return self._sandbox.exec(
-            f'{prefix}/usr/bin/env -i -- {variables} /bin/bash -c {shlex.quote(command)}',
+            f'{prefix}/usr/bin/env -i -- {_assignments(env)} /bin/bash -c {shlex.quote(command)}',
             cwd=self._workdir,
             env=self._clear,
             timeout=timeout,
@@ -1582,9 +1583,13 @@ def trusted(command: str, env: Mapping[str, str] | None = None) -> str:
     ``/usr/bin/env`` and ``/bin/sh`` are named by absolute path. ``--`` ends env's options,
     so no variable is read as one (``-S`` would run a new command).
     """
-    assignments = {'PATH': TRUSTED_PATH, **(env or {})}
-    variables = ' '.join(shlex.quote(f'{key}={value}') for key, value in assignments.items())
+    variables = _assignments({'PATH': TRUSTED_PATH, **(env or {})})
     return f'/usr/bin/env -i -- {variables} /bin/sh -c {shlex.quote(command)}'
+
+
+def _assignments(env: Mapping[str, str]) -> str:
+    """*env* as arguments of env(1), quoted for a shell."""
+    return shlex.join(f'{name}={value}' for name, value in env.items())
 
 
 def _drop_to(setpriv: str, uid: str, gid: str, *, allow_sudo: bool = False) -> str:

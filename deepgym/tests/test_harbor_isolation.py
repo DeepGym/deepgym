@@ -351,10 +351,14 @@ def test_backend_clears_the_whole_image_env_for_root_commands() -> None:
     # (a loader path, a startup file) reaches the first binary.
     privileged = [env for cmd, env in zip(box.commands, box.envs) if '-czf ' in cmd]
     assert privileged and all(env == cleared for env in privileged)
-    # The agent keeps the image PATH and locale, with every loader variable emptied.
-    agent_env = box.envs[-1]
-    assert agent_env['PATH'] == '/app/bin:/usr/bin' and agent_env['LANG'] == 'C'
-    assert agent_env['LD_PRELOAD'] == '' and agent_env['HOME'] == '/home/dgagent'
+    # The agent keeps the image PATH and locale, which its own user sets, with every loader
+    # variable emptied.
+    assert box.envs[-1] == cleared
+    as_agent, _, own = box.commands[-1].partition(' -- /usr/bin/env -- ')
+    assert as_agent.startswith('/usr/bin/setpriv --reuid=')
+    assert shlex.split(own) == [
+        'HOME=/home/dgagent', 'PATH=/app/bin:/usr/bin', 'LANG=C', 'bash', '-c', 'true'
+    ]  # fmt: skip
 
 
 def test_backend_owns_where_the_workdir_really_leads() -> None:

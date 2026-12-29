@@ -1,11 +1,11 @@
 # Traces
 
 This page covers recording graded agent episodes as traces with `dg.trace()`, what a
-trace holds, where traces are kept on disk, and exporting traces as training data in
-JSONL, Parquet (verl and TRL rows) or ATIF. Comparing two runs task by task, scanning
-traces for what the verifier didn't catch and building versioned datasets from traces
-have their own pages: [Compare two runs](compare.md), [Scan traces](scanners.md) and
-[Datasets](datasets.md).
+trace holds, where traces are kept on disk, grading saved answers again, and exporting
+traces as training data in JSONL, Parquet (verl and TRL rows) or ATIF. Comparing two
+runs task by task, scanning traces for what the verifier didn't catch and building
+versioned datasets from traces have their own pages: [Compare two runs](compare.md),
+[Scan traces](scanners.md) and [Datasets](datasets.md).
 
 ## Record an episode
 
@@ -396,6 +396,50 @@ a single answer is written once it ends, so a killed process leaves nothing of i
 `record_episode(tr.trace)` from `deepgym.console` also stores it in the
 [DeepGym UI](console.md), where episodes can be replayed step by step. Scores and expert
 marks on a trace or one of its steps are stored as [labels](labels.md).
+
+## Grade saved answers again
+
+A trace keeps the score that its gym gave at the time. When the gym's verifier or DeepGym itself has
+changed since, this program grades the saved answers again. Save it as `grade_again.py`:
+
+```python
+import sys
+from pathlib import Path
+
+from deepgym import DeepGym, load_environment
+from deepgym.registry import load_environment_dir
+from deepgym.traces import is_trace_file, load_trace, traces_dir
+
+gym, mode = sys.argv[1:]
+env = load_environment_dir(Path(gym)) if Path(gym).is_dir() else load_environment(gym)
+saved = (load_trace(path) for path in traces_dir().glob('*.jsonl') if is_trace_file(path))
+traces = [
+    trace
+    for trace in saved
+    if trace.provenance.env.name == env.name
+    and [(step.action.action_type, step.applied) for step in trace.steps] == [('code', True)]
+]
+answers = [trace.steps[0].action.content for trace in traces]
+for trace, now in zip(traces, DeepGym(mode=mode).run_batch(env, answers).results, strict=True):
+    before, after = (
+        result.score if result and result.has_verdict else 'no verdict'
+        for result in (trace.result, now)
+    )
+    print(f'{trace.trace_id}: {before} before, {after} now')
+```
+
+Give it the gym's folder or name, and the [mode](sandboxes.md#providers) that you run it with:
+
+```bash
+python grade_again.py ./my_gym docker
+```
+
+- It is for answers given in one turn. When an agent works in a sandbox, the answer is what it does
+  there, so such runs are left out.
+- It finds the answers that `deepgym screen` and jobs in the DeepGym UI have saved, and prints
+  nothing if there are none. Runs without a whole answer, such as a refusal, are left out too.
+- It changes no trace.
+- A run that you started in the DeepGym UI has **Run again** on its page.
 
 ## Export
 

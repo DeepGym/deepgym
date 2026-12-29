@@ -75,12 +75,12 @@ def test_the_agents_command_gets_its_variables(
     opened: tuple[SandboxBackend, LocalBox], tmp_path: Path
 ) -> None:
     backend, _ = opened
-    said = 'echo "$HOME,$PATH,$LANG,$BASH_ENV,$SETTING"; pwd'
+    said = 'echo "$HOME,$PATH,$LANG,$MODE,$BASH_ENV,$SETTING"; pwd'
 
     output = backend.exec(said, 30, {'LANG': 'POSIX', 'SETTING': "it's $HOME"}).output
 
     home, work = tmp_path / 'home', (tmp_path / 'work').resolve()
-    assert output == f"{home},{IMAGE['PATH']},POSIX,,it's $HOME\n{work}\n"
+    assert output == f"{home},{IMAGE['PATH']},POSIX,fast,,it's $HOME\n{work}\n"
 
 
 def test_our_own_commands_get_our_path(opened: tuple[SandboxBackend, LocalBox]) -> None:

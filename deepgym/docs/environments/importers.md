@@ -378,14 +378,13 @@ agent's code can end it so (pytest exits 3 to 5 on an internal error, a usage er
 tests collected). Before restoring an archive, DeepGym checks on the clean grader that
 `test.sh` can start:
 a file holding only its `#!` line runs from `/tests` as `test.sh` will, with the very
-variables `test.sh` gets (so a program only on a PATH entry in the work directory, which
-`test.sh` doesn't get, is missing), and must exit 0. An empty script exits 0 under every
-usual interpreter. When the task's verifier has no network, the check runs in the same
-offline network namespace as `test.sh`, so a namespace that fails there is caught too. If
-the check fails (`verifier_error`) or runs past 60 seconds (`timeout`), the run has no
-verdict: the task is broken or, for a timeout, the machine too slow. If it can start there, a
-later failure to start (the submission took away a program in the work directory) is the
-agent's doing, a judged zero by its exit code. If `test.sh` exceeds its time
+variables [that `test.sh` gets](#what-the-tests-get-of-the-image), and must exit 0. An empty
+script exits 0 under every usual interpreter. When the task's verifier has no network, the
+check runs in the same offline network namespace as `test.sh`, so a namespace that fails there
+is caught too. If the check fails (`verifier_error`) or runs past 60 seconds (`timeout`), the
+run has no verdict: the task is broken or, for a timeout, the machine too slow. If it can start
+there, a later failure to start (the submission took away a program in the work directory) is
+the agent's doing, a judged zero by its exit code. If `test.sh` exceeds its time
 limit, the submission receives zero with `error_type='solution_timeout'`. When the tests
 finish, `metrics['tests_exit_code']` records their exit status. A failure to prepare a clean
 archive grader has no verdict.
@@ -686,12 +685,9 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
   Without it a run ends without a score and says so.
 - Every command DeepGym runs as root clears the whole image environment at the provider,
   so no image variable (`LD_PRELOAD`, `BASH_ENV`, `GCONV_PATH`, ...) can point root at a
-  file the agent wrote. `test.sh` gets only PATH entries that resolve, in the sandbox,
-  outside the work directory, plus HOME, the image's locale and TERM, and
-  `[verifier].env` from task.toml. In a VM snapshot it gets the PATH folders where nobody but
-  root can change a program, or all of them if the agent is root. The agent keeps the image
-  PATH and locale but no loader variable. As in Harbor, `reward.json` wins over `reward.txt`;
-  tests that run the agent's code as root trust it.
+  file the agent wrote. The task's own commands get them, see [what the tests get of the
+  image](#what-the-tests-get-of-the-image). As in Harbor, `reward.json` wins over
+  `reward.txt`; tests that run the agent's code as root trust it.
 
 Export environments as Harbor tasks. In a single-turn task the agent writes
 `/app/solution.py` as a non-root user (`/app/solution.diff` or `/app/solution.jq` when
@@ -785,6 +781,40 @@ there the rule holds from the verifier's first read.
 
 Import an exported task back and run `deepgym qa` on it, as above, to check that its
 `solve.sh` passes and a no-op fails.
+
+### What the tests get of the image
+
+The agent's commands, the task's [collect hooks](#collect-hooks) and `tests/test.sh` get every
+variable that the image sets with `ENV`, as in Harbor. `HOME` is the account's, and `USER`,
+`LOGNAME` and `MAIL` are not handed on. An agent CLI gets only `PATH` and the locale. `BASH_ENV`
+goes only to an agent that runs as the image's own user, since bash runs that file at each start.
+
+An agent that runs as `dgagent`, the account that DeepGym makes, goes without a variable that leads
+to a folder closed to it, such as root's home, and without a cache or temporary folder that it can't
+write to, such as `GOCACHE` or `TMPDIR`. Its tools then use their own default. If it has to write to
+another folder of root's, open that folder in the Dockerfile, for example with
+`RUN chmod -R a+w "$CARGO_HOME"`.
+
+`test.sh` goes without what leads to where the agent could write. `PATH`, `PYTHONPATH` and other
+lists of paths lose only those entries, any other variable goes as a whole. Which places those are
+depends on the machine that the tests run on:
+
+- On a fresh machine it is what the task hands over: its artifacts and `/logs/artifacts`, or the
+  whole work directory if it declares none. All else is as the image has it. If a patch is the
+  artifact, for instance, the tests get `PYTHONPATH=/app`, although `/app` is the work directory.
+  The folder that an artifact is directly in is left out of `PATH` too.
+- On the agent's own machine, which E2B [resumes from a snapshot](#harbor-tasks), it is every place
+  that somebody besides root can change. A file counts with all that is in its folder. If the agent
+  is root, nothing is left out for that, since no place there was out of its reach. For an agent that
+  you don't trust, declare artifacts or use [strict mode](sessions.md#strict-mode).
+
+`PATH`, `PYTHONPATH` and other lists of folders get no relative or empty entry in either case. A
+single value such as `MODEL_PATH=org/model` stays.
+
+The `stderr` of the run names what was left out, in a line that starts with `The tests run without
+these variables of the image`. `deepgym check` and `deepgym qa` show that line if the task's own
+solution gets less than full marks. If the tests need such a variable, set it in `[verifier.env]`.
+What is set there always wins, for `PATH` too.
 
 ### One image for many tasks
 

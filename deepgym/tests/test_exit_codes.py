@@ -18,7 +18,7 @@ from deepgym.registry import register_benchmark
 from tests.harbor_grade_support import (  # noqa: F401
     E2B,
     FIX,
-    READ_GRADER_ENV,
+    GRADER_SETUP,
     STALE,
     e2b_fixture,
     grade_command,
@@ -233,7 +233,7 @@ def test_harbor_grade_tells_a_bad_answer_from_one_without_a_verdict(
     code: int,
 ) -> None:
     if 'grader' in broken:
-        e2b.codes = {READ_GRADER_ENV: 7}
+        e2b.codes = {GRADER_SETUP: 7}
     if 'reward' in broken:
         e2b.answers = ((READ_REWARD, 'reward.txt\n0\n'),)
     if 'clean-up' in broken:

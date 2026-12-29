@@ -15,7 +15,10 @@ from tests.test_sandboxes import _USERS, FakeSandbox
 
 E2B, DAYTONA = ('/bin/bash', '-l', '-c'), ('/bin/zsh', '-c')
 """How the two start a command. The others do it with ``/bin/sh -c``."""
-IMAGE = {'HOME': '/root', 'PATH': '/opt/tool:/usr/bin:/bin', 'LANG': 'C', 'BASH_ENV': '/opt/env'}
+IMAGE = {
+    **{'HOME': '/root', 'PATH': '/opt/tool:/usr/bin:/bin', 'LANG': 'C'},
+    **{'BASH_ENV': '/opt/env', 'MODE': 'fast'},
+}
 """The variables of its image."""
 
 
@@ -74,6 +77,7 @@ def local_box_backend(
     (folder / 'work').mkdir()
     backend = SandboxBackend(box := LocalBox(start))
     backend._workdir = str(folder / 'work')
-    backend._as_agent = backend._as_agent_in_workdir = backend._as_verifier = '/usr/bin/env'
+    backend._as_agent = backend._as_agent_in_workdir = backend._agent_drop = '/usr/bin/env'
+    backend._as_verifier = '/usr/bin/env'
     box.live = True
     return backend, box

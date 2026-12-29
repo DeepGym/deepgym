@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from deepgym.adversarial import AdversarialTester
 from deepgym.error_text import error_text
+from deepgym.harbor.tests_env import remark_in
 from deepgym.json_reading import read_json
 from deepgym.models import (
     MODEL_FAULT_ERRORS,
@@ -86,8 +87,12 @@ def stub_solution(reference: str) -> str:
 
 
 def said(result: RunResult) -> str:
-    """The verifier's details, whole, or what it printed if it gave none."""
-    return (result.output or stderr_without_receipts(result)).strip()
+    """The verifier's details, whole, or what it printed if it gave none. For less than full marks
+    also which of the image's variables the tests of a Harbor task went without."""
+    if not result.output:
+        return stderr_without_receipts(result).strip()
+    without = '' if solved(result) else remark_in(result.stderr)
+    return '\n'.join(filter(None, (result.output.strip(), without)))
 
 
 def _summary(result: RunResult) -> str:

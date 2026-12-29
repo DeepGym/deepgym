@@ -6,13 +6,11 @@ that user is root. The grader stages the original tests for root alone, clears
 /logs/verifier, runs tests/test.sh as root and reads the reward with a separate command.
 
 The harness's own commands here run with an empty environment and only root-owned
-folders on PATH. tests/test.sh gets an allowlisted environment, built once before the
-restore and used by the check that it can start too: the image's PATH entries that,
-resolved in the grader, lie outside the work directory (for a snapshot see
-:func:`~deepgym.harbor.snapshot.path_for_tests`); HOME;
-the image's locale and TERM; and the task's ``[verifier].env``. Nothing else from the
-image reaches it, so no startup variable (BASH_ENV, PYTHONSTARTUP, ...) can name a file
-the agent left in the work directory. The check runs in the offline network namespace
+folders on PATH. tests/test.sh gets an environment built once before the restore and used
+by the check that it can start too: what the image sets, but for what leads to where the
+agent could write (see :mod:`deepgym.harbor.tests_env`), HOME and the task's
+``[verifier].env``. So no startup variable (BASH_ENV, PYTHONSTARTUP, ...) can name a file
+that the agent left. The check runs in the offline network namespace
 too when the task's verifier has no network, as tests/test.sh does.
 
 Reward precedence follows Harbor: reward.json wins over reward.txt, and both must be
@@ -44,11 +42,11 @@ from deepgym.harbor.snapshot import (
     TESTS_DIR,
     Snapshot,
     check_snapshot_workdir,
-    path_for_tests,
     reset,
     take_over,
 )
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask, pack_files
+from deepgym.harbor.tests_env import tests_env
 from deepgym.models import VerifierResult
 from deepgym.sandbox import (
     ExecutionResult,
@@ -56,13 +54,10 @@ from deepgym.sandbox import (
     solution_timeout,
 )
 from deepgym.sandboxes import ExecResult, Sandbox
-from deepgym.session import OUTPUT_DIR, SandboxBackend, resolve_outside
+from deepgym.session import OUTPUT_DIR, SandboxBackend
 
 REWARD_DIR = '/logs/verifier'
 _TESTS_ARCHIVE = f'{STAGING_DIR}/tests.tgz'
-# Image variables tests/test.sh may see, read before the restore with shell builtins.
-_PASSED_ON = ('PATH', 'LANG', 'LC_ALL', 'TERM')
-_IMAGE_ENV = "printf '%s\\0' " + ' '.join(f'"${{{name}-}}"' for name in _PASSED_ON)
 # tests/test.sh's first line alone, uploaded here, then copied into a fresh file that mktemp
 # makes from this template next to where test.sh will be (see _check_tests_start).
 _FIRST_LINE = f'{STAGING_DIR}/test.sh-first-line'
@@ -75,7 +70,7 @@ _START_TIMEOUT = 60
 def check_snapshot_start(sandbox: Sandbox, backend: SandboxBackend, task: HarborTask) -> None:
     """Before any agent action, test the interpreter a snapshot grader will need."""
     if task.tests['test.sh'].startswith(b'#!'):
-        env = _test_env(task, _snapshot_env(backend))
+        env, _ = tests_env(backend, task, backend.workdir, resumed=True)
         _check_tests_start(
             sandbox, backend, task, env, offline=task.verifier_network == 'no-network'
         )
@@ -171,8 +166,7 @@ def grade(
         )
     try:
         dedicated = task.has_own_grader
-        submitted = (backend.output_dir, *(source for source, _ in artifacts or ()))
-        env = _prepare_grader(sandbox, backend, task, dedicated, workdir, *submitted)
+        env, remark = _prepare_grader(sandbox, backend, task, dedicated, workdir)
         offline = task.verifier_network == 'no-network'
         if not snapshot:
             backend.restore_workdir(workspace, artifacts=artifacts, artifact_workdir=workdir)
@@ -180,7 +174,9 @@ def grade(
             place_undeclared(backend, outputs, workdir)
         if not dedicated:
             _stage_tests(sandbox, backend, task, preserve_baked=False)
-        return answer_graded(_run_tests(backend, task, env, offline=offline))
+        result = _run_tests(backend, task, env, offline=offline)
+        result.stderr = '\n'.join(filter(None, (remark, result.stderr)))
+        return answer_graded(result)
     except ActionError as exc:
         return answer_graded(setup_zero(exc, 'grader_setup'))
     finally:
@@ -193,32 +189,25 @@ def _prepare_grader(
     task: HarborTask,
     dedicated: bool,
     workdir: str,
-    *submitted: str,
-) -> dict[str, str]:
-    """Prepare the image and check the interpreter before taking over the submission."""
+) -> tuple[dict[str, str], str]:
+    """Prepare the image and check the interpreter before taking over the submission. Return what
+    :func:`~deepgym.harbor.tests_env.tests_env` gives."""
     with grader_setup(backend.from_snapshot):
         if backend.from_snapshot:
             backend._check_path()
             if backend._agent_uid > 0:  # root's kill would end the grader's processes too
                 backend.stop_agent_processes()
             check_snapshot_workdir(backend)
-            image = _snapshot_env(backend)
             reset(backend)
-        else:
-            image_env = sandbox.exec(_IMAGE_ENV, cwd='/', timeout=30)
-            if image_env.exit_code:
-                raise SandboxError(f'Could not read the grader environment: {image_env.output}')
-            image = dict(zip(_PASSED_ON, image_env.output.split('\0'), strict=False))
-            image['PATH'] = resolve_outside(backend, image.get('PATH', ''), workdir, *submitted)
+        env, remark = tests_env(backend, task, workdir, resumed=backend.from_snapshot)
     if dedicated:
         _stage_tests(sandbox, backend, task, preserve_baked=True)
     with grader_setup(backend.from_snapshot):
-        env = _test_env(task, image)
         offline = task.verifier_network == 'no-network'
         _check_tests_start(sandbox, backend, task, env, offline=offline)
         if backend.from_snapshot:
             take_over(backend)
-    return env
+    return env, remark
 
 
 def _run_tests(
@@ -334,15 +323,3 @@ def _stage_tests(
         )
         if staged.exit_code != 0:
             raise SandboxError(f'Failed to stage the tests: {staged.output}')
-
-
-def _snapshot_env(backend: SandboxBackend) -> dict[str, str]:
-    """What the image gives the tests on a snapshot, as read before the agent started."""
-    image = {name: backend._image.get(name, '') for name in _PASSED_ON}
-    return image | {'PATH': path_for_tests(backend)}
-
-
-def _test_env(task: HarborTask, image: dict[str, str]) -> dict[str, str]:
-    """The only variables tests/test.sh gets (see the module docstring)."""
-    basics = {name: value for name, value in image.items() if value}
-    return {**basics, 'HOME': '/root', **task.verifier_env, 'PATH': image['PATH']}

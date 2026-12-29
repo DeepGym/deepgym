@@ -26,8 +26,8 @@ STALE = b'--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-gone\n+fixed\n'
 """A diff whose context is not in the work directory: git apply exits 1 on it."""
 
 RUN_TESTS = '/bin/bash -c /tests/test.sh'
-READ_GRADER_ENV = "printf '%s\\0'"
-"""The grader's first command, which reads the image's environment."""
+GRADER_SETUP = 'rm -rf /logs/verifier && '
+"""A command of a grader before the tests, which no agent's sandbox gets."""
 
 
 def task_env(tmp_path: Path, extra: str = '') -> HarborEnvironment:

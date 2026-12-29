@@ -21,6 +21,7 @@ from deepgym.exceptions import SandboxError
 from deepgym.harbor.collect_runner import KEPT_BYTES, MARK
 from deepgym.models import HarborConditions
 from deepgym.sandboxes import ExecResult
+from deepgym.sandboxes.image_variables import for_others
 from deepgym.session import SandboxBackend, _standalone, _vm_account
 
 if TYPE_CHECKING:
@@ -112,18 +113,18 @@ def _account(
     """
     if hook.service != 'main':
         return f'did not run: it is for the service {hook.service!r}, and DeepGym starts only main'
-    agent = _Account(backend._agent_drop, backend._agent_uid, backend._agent_env)
+    agent = backend._agent_uid
     agents = hook.user == task.agent_user
-    if (agents and hook.user) or (agent.uid and conditions.snapshot_mode):
-        return agent
+    if (agents and hook.user) or (agent and conditions.snapshot_mode):
+        return _Account(backend._agent_drop, agent, backend.command_env)
     try:
         uid, gid, home = _vm_account(backend._sandbox, hook.user or 'root')
     except SandboxError as exc:
         return f'did not run: {exc}'
-    env = agent.env if agents else {**agent.env, 'HOME': home}
-    if uid == '0' and agent.uid:
+    env = for_others(backend.image_env) | backend._agent_env | ({} if agents else {'HOME': home})
+    if uid == '0' and agent:
         # Git trusts a repository of another user only if root names that user here.
-        env = {**env, 'SUDO_UID': str(agent.uid)}
+        env = {**env, 'SUDO_UID': str(agent)}
     return _Account(backend._drop_to(uid, gid, allow_sudo=True), int(uid), env)
 
 

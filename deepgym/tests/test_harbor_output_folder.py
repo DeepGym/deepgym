@@ -17,6 +17,7 @@ from deepgym.exceptions import DeepGymError, SandboxError
 from deepgym.harbor import HarborTask
 from deepgym.harbor.agent import ISOLATED, agent_backend, run_agent
 from deepgym.harbor.artifacts import pack
+from deepgym.harbor.handed_in import SAID
 from deepgym.harbor.task import HARNESS_PATHS, HarborArtifact
 from deepgym.sandboxes import ExecResult
 from deepgym.session import SandboxBackend, _artifact_command, check_workdir
@@ -120,10 +121,11 @@ def test_nothing_is_handed_over_twice_or_for_nothing(
 def test_no_program_in_the_folder_is_on_the_path_of_the_tests(
     local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = ("printf '%s", f'{FOLDER}/bin:/usr/bin\0C.UTF-8\0\0xterm')
-    resolved = ('realpath -ez', f'{FOLDER}/bin\0/usr/bin\0')
-    _, box = graded(local_dg, monkeypatch, agent(), None, _box(path, resolved, _PASS))
+    path = ('/usr/bin/env -0', f'PATH={FOLDER}/bin:/usr/bin\0')
+    within = (SAID, f'\n{SAID}[["{FOLDER}/bin"], []]\n')
+    result, box = graded(local_dg, monkeypatch, agent(), None, _box(path, within, _PASS))
     assert ' PATH=/usr/bin ' in box.commands[_index(box, _RUN_TESTS)]
+    assert result.stderr.count('part of PATH') == 1
 
 
 def test_a_declared_folder_that_cannot_go_over_is_the_agents_zero(

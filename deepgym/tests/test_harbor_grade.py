@@ -22,8 +22,8 @@ from tests.e2b_image_support import Template
 from tests.harbor_grade_support import (  # noqa: F401
     E2B,
     FIX,
+    GRADER_SETUP,
     OTHER,
-    READ_GRADER_ENV,
     RUN_TESTS,
     STALE,
     e2b_fixture,
@@ -205,7 +205,7 @@ def test_the_grade_is_the_one_a_run_of_the_patch_gets(
     monkeypatch.delenv('DEEPGYM_HARBOR_STRICT', raising=False)
     e2b.answers = ((RUN_TESTS, _LOG), _COMPONENTS)
     if grader != 'components':
-        e2b.codes = {RUN_TESTS if grader == 'judged zero' else READ_GRADER_ENV: 7}
+        e2b.codes = {RUN_TESTS if grader == 'judged zero' else GRADER_SETUP: 7}
     env = task_env(tmp_path, '[verifier.environment]\ncpus=2\nmemory_mb=4096\n')
 
     (run,) = DeepGym(mode='e2b').run_batch(env, [apply_script(FIX)]).results

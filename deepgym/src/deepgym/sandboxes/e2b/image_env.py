@@ -8,15 +8,16 @@ import re
 import shlex
 from collections.abc import Iterable
 
+from deepgym.sandboxes.image_variables import image_variables
+
 RECORD = '/etc/deepgym-image-env'
 """NAME=VALUE entries that each end in a NUL, as in /proc/PID/environ. A template that DeepGym
 did not build can bring this file too, so its name and format stay as they are."""
 
-READ = f'if [ -f {RECORD} ]; then echo "image-env $(base64 <{RECORD} | tr -d "\\n")"; fi'
-"""Prints the record, if there is one, for :func:`recorded`."""
+READ = f'if [ -f {RECORD} ]; then echo; echo "image-env $(base64 <{RECORD} | tr -d "\\n")"; fi'
+"""Prints the record, if there is one, for :func:`recorded`. It begins a new line, as the login
+shell can print something first."""
 _PRINTED = re.compile(r'^image-env (\S*)$', re.MULTILINE)
-# What E2B and the shell set in a build themselves.
-_NOT_THE_IMAGES = re.compile(r'HOME|LOGNAME|OLDPWD|PWD|SHLVL|USER|_|E2B_.*')
 
 NO_RECORD = (
     'This E2B template has no record of what its image sets with ENV, so the tests get none of it: '
@@ -51,5 +52,4 @@ def recorded(printed: str) -> dict[str, str] | None:
     if not (found := _PRINTED.search(printed)):
         return None
     entries = base64.b64decode(found[1]).decode(errors='replace').split('\0')
-    said = dict(entry.split('=', 1) for entry in entries if '=' in entry)
-    return {name: value for name, value in said.items() if not _NOT_THE_IMAGES.fullmatch(name)}
+    return image_variables(dict(entry.split('=', 1) for entry in entries if '=' in entry))

@@ -10,7 +10,7 @@ import pytest
 from deepgym import DeepGym
 from deepgym.exceptions import SandboxError, SandboxUnreachableError
 from deepgym.harbor import HarborEnvironment
-from deepgym.harbor.snapshot import path_for_tests, reset
+from deepgym.harbor.snapshot import reset
 from deepgym.sandboxes import TRUSTED_PATH, ExecResult
 from tests.local_box import local_box_backend
 from tests.test_harbor_isolation import _PASS, _RUN_TESTS, _box, _inner
@@ -182,24 +182,24 @@ def test_snapshot_reset_raises_on_nonzero_exit(monkeypatch: pytest.MonkeyPatch) 
 def test_snapshot_tests_get_what_the_image_set_before_the_agent_ran(
     tmp_path: Path, service: Service, kept: str, path: str
 ) -> None:
-    """Of PATH, the folders where nobody but root can change a program."""
-    image = 'PATH=/opt/venv/bin:/opt/open:bin:/usr/bin\0LANG=C.UTF-8\0'
+    """Of PATH, the folders where nobody but root can change a program. The check that they can
+    start gets the same."""
+    image = 'PATH=/opt/venv/bin:/opt/open:/usr/bin\0LANG=C.UTF-8\0'
     service.agent = _box(('realpath -- /app', '/app'), ('/usr/bin/env -0', image))
     planted = ('/usr/bin/env -0', 'PATH=/opt/planted\0TERM=planted\0')
     service.grader = _box(_PASS, ('realpath -- /app', '/app'), planted)
-    looked_at = 'for folder in /opt/venv/bin /opt/open /usr/bin;'
-    service.grader.answers.insert(0, (looked_at, kept))
+    looked_at = 'for path in /opt/open /opt/venv/bin /usr/bin;'
+    for box in (service.agent, service.grader):
+        box.answers.insert(0, (looked_at, kept))
+    env = _task(tmp_path)
+    env.harbor_task.tests['test.sh'] = b'#!/bin/bash\nexit 0\n'
 
-    assert DeepGym(mode='e2b').run(_task(tmp_path), 'true').passed
+    result = DeepGym(mode='e2b').run(env, 'true')
 
-    run = next(c for c in service.grader.commands if _RUN_TESTS in c)
-    assert f' PATH={path} ' in run and ' LANG=C.UTF-8 ' in run and 'planted' not in run
-
-
-def test_every_folder_of_the_images_path_stays_after_a_root_agent() -> None:
-    image = {'PATH': '/app/venv/bin::bin:/usr/bin'}
-    backend = SimpleNamespace(_agent_uid=0, _image=image)
-    assert path_for_tests(backend) == '/app/venv/bin:/usr/bin'
+    for box, command in ((service.agent, ' < /dev/null'), (service.grader, _RUN_TESTS)):
+        run = next(c for c in box.commands if command in c)
+        assert f' PATH={path} ' in run and ' LANG=C.UTF-8 ' in run and 'planted' not in run
+    assert result.passed and result.stderr.count('PATH') == 1
 
 
 def test_a_folder_that_others_can_change_is_not_only_roots(

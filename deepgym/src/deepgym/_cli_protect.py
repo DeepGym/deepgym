@@ -73,7 +73,7 @@ def _point_at_copies(config: dict, sealed: dict) -> None:
 
     folders = []
     for folder in config['env'].get('PATH', '').split(':'):
-        try:  # as session.resolve_outside: each folder, and what leads to it, root's alone
+        try:  # each folder, and what leads to it, root's alone
             folders.append(str(root_only(folder)))
         except (OSError, sealed['UnsealedError']):
             continue

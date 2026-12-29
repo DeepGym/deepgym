@@ -51,7 +51,8 @@ def test_a_template_keeps_what_its_image_sets_and_nothing_else(tmp_path: Path) -
     _run(image_env.KEEP_PATH, files)
     _run(image_env.record(build_args), files)
 
-    assert image_env.recorded(_run(image_env.READ, files)) == set_there
+    greeted = _run(f'printf Welcome; {image_env.READ}', files)  # as a login shell can
+    assert image_env.recorded(greeted) == set_there
     assert not list(tmp_path.glob('*.sh'))
 
 

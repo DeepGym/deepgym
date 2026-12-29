@@ -27,6 +27,7 @@ from deepgym.exceptions import (
 from deepgym.harbor import HarborEnvironment, HarborTask
 from deepgym.harbor.agent import ISOLATED, run_agent
 from deepgym.harbor.grading import grade
+from deepgym.harbor.handed_in import SAID
 from deepgym.harbor.task import HarborArtifact, pack_files
 from deepgym.models import Environment
 from deepgym.qa import shortcut_check
@@ -299,32 +300,37 @@ def _env_box(*answers: tuple[str, str], blocked: bool = True, workdir: str = '/a
     return _EnvBox(network_blocked=blocked, answers=[users, *answers])
 
 
-def test_tests_run_with_an_allowlisted_env_and_a_resolved_path() -> None:
+def test_the_tests_and_their_start_check_get_what_the_image_sets() -> None:
+    """But for what leads into the work directory, which is handed in as a whole here."""
     task = HarborTask.from_dir(HELLO).model_copy(update={'verifier_env': {'MODE': 'strict'}})
     agent = _box(_ENCODED)
+    image = {
+        'PATH': '/app/bin:/usr/bin',
+        'LD_PRELOAD': '/app/x.so',
+        'WORDS': 'two words',
+        'GOCACHE': '/root/.cache/go-build',  # where the agent can't go
+    }
     grader = _env_box(
-        # The grader's own image env (session capture), then the probe grading reads for the
-        # tests: PATH //app/bin:/usr/bin:.:/opt/tools, LANG, no LC_ALL, TERM.
-        ('/usr/bin/env -0', 'PATH=/usr/bin\0LD_PRELOAD=/app/x.so\0'),
-        ("printf '%s", '//app/bin:/usr/bin:.:/opt/tools\0C.UTF-8\0\0xterm'),
-        # realpath resolves //app/bin and the /opt/tools link into /app; /usr/bin stays.
-        ('realpath -ez', '/app/bin\0/usr/bin\0/app/tools\0'),
+        ('/usr/bin/env -0', ''.join(f'{k}={v}\0' for k, v in {**image, 'PWD': '/'}.items())),
+        (SAID, f'\n{SAID}[["/app/bin", "/app/x.so"], []]\n'),
         _PASS,
     )
 
     run = run_agent(agent, task, 'true')
-    grade(grader, task, run.workspace, run.workdir)
+    result = grade(grader, task, run.workspace, run.workdir)
 
-    tests = shlex.split(grader.commands[_index(grader, _RUN_TESTS)])
-    start = tests.index('/usr/bin/env') + 3  # past `env -i --`, after any nsenter prefix
-    assigned = dict(item.split('=', 1) for item in tests[start : tests.index('/bin/bash')])
-    assert assigned == {
-        'LANG': 'C.UTF-8',
-        'TERM': 'xterm',
-        'HOME': '/root',
-        'MODE': 'strict',
-        'PATH': '/usr/bin',
-    }
+    for command in (' < /dev/null', _RUN_TESTS):
+        given = shlex.split(grader.commands[_index(grader, command)])
+        start = given.index('/usr/bin/env') + 3  # past `env -i --`, after any nsenter prefix
+        assigned = dict(item.split('=', 1) for item in given[start : given.index('/bin/bash')])
+        assert assigned == {
+            'PATH': '/usr/bin',
+            'WORDS': 'two words',
+            'GOCACHE': '/root/.cache/go-build',
+            'HOME': '/root',
+            'MODE': 'strict',
+        }
+    assert result.stderr.count('LD_PRELOAD') == result.stderr.count('part of PATH') == 1
 
 
 def test_env_ends_its_options_before_any_variable() -> None:
@@ -340,6 +346,15 @@ def test_env_ends_its_options_before_any_variable() -> None:
     assert wrapped[:4] == ['/usr/bin/env', '-i', '--', f'PATH={TRUSTED_PATH}']
 
 
+def test_only_what_the_image_sets_is_handed_on() -> None:
+    """Not what the account, the shell, sudo and the provider set, nor a warning before it all."""
+    names = 'HOME USER LOGNAME MAIL PWD OLDPWD SHLVL _ SUDO_USER E2B_ID MODAL_ID DAYTONA_ID'
+    image = {'PATH': '/opt/bin:/usr/bin', 'NOTE': 'two\nlines', 'EMPTY': '', 'HOMEPAGE': 'site'}
+    listed = {**image, **dict.fromkeys(names.split(), 'x')}
+    printed = 'sh: warning: no such locale\n' + ''.join(f'{k}={v}\0' for k, v in listed.items())
+    assert SandboxBackend(_env_box(('/usr/bin/env -0', printed)), '/app').image_env == image
+
+
 def test_backend_clears_the_whole_image_env_for_root_commands() -> None:
     box = _env_box(('/usr/bin/env -0', 'PATH=/app/bin:/usr/bin\0LD_PRELOAD=/app/x.so\0LANG=C\0'))
     backend = SandboxBackend(box, '/app')
@@ -353,13 +368,13 @@ def test_backend_clears_the_whole_image_env_for_root_commands() -> None:
     # (a loader path, a startup file) reaches the first binary.
     privileged = [env for cmd, env in zip(box.commands, box.envs) if '-czf ' in cmd]
     assert privileged and all(env == cleared for env in privileged)
-    # The agent keeps the image PATH and locale, which its own user sets, with every loader
-    # variable emptied.
+    # The agent gets them all, once it is its own user.
     assert box.envs[-1] == cleared
     as_agent, _, own = box.commands[-1].partition(' -- /usr/bin/env -- ')
     assert as_agent.startswith('/usr/bin/setpriv --reuid=')
     assert shlex.split(own) == [
-        'HOME=/home/dgagent', 'PATH=/app/bin:/usr/bin', 'LANG=C', 'bash', '-c', 'true'
+        'LD_PRELOAD=/app/x.so', 'HOME=/home/dgagent', 'PATH=/app/bin:/usr/bin', 'LANG=C',
+        'bash', '-c', 'true',
     ]  # fmt: skip
 
 

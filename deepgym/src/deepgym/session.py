@@ -110,6 +110,14 @@ from deepgym.sandboxes import (
 )
 from deepgym.sandboxes.desktop import DISPLAY
 from deepgym.sandboxes.image_steps import setup_failure
+from deepgym.sandboxes.image_variables import (
+    REACH,
+    for_others,
+    image_variables,
+    in_parts,
+    paths_of,
+    usable,
+)
 from deepgym.sandboxes.setpriv import READ_CAPS, drop_to, must_start
 from deepgym.solution_runtime import MIN_FREE_BYTES, MIN_FREE_INODES
 from deepgym.tools import HttpTool, lost_response, redact, run_command
@@ -164,10 +172,11 @@ OUTPUT_DIR = '/logs/artifacts'
 _TRANSFER_TIMEOUT_S = 600
 # Largest gzipped work directory archive_workdir hands back; it is held in memory.
 _MAX_ARCHIVE_BYTES = 256 << 20
-# Image variables the agent keeps, besides HOME and PATH: locale and terminal only.
+# Image variables that a CLI, a desktop and a verifier get, besides PATH: locale and terminal only.
 # Every command here clears the whole image environment at the provider, so no loader or
 # startup variable (LD_*, BASH_ENV, GCONV_PATH, PERL5OPT, ...) can point a root process at
-# a file the agent wrote. An allowlist needs no list of the dangerous names.
+# a file the agent wrote. A command of the agent's gets all of them, but only once it is no
+# longer root's, and that it can use (see SandboxBackend.command_env).
 _AGENT_KEEP = ('LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TZ')
 _STEP_OUTPUT = '_step_output.txt'
 # Names, for a final verifier, the file with the agent's final reply (see Session.reply):
@@ -873,6 +882,7 @@ class SandboxBackend:
                 'PATH': self._image.get('PATH') or TRUSTED_PATH,
                 **locale,
             }
+            self.image_env = image_variables(self._image)
             self._verifier_base = {'DEEPGYM_AGENT_HOME': _AGENT_HOME, **locale}
             self._chdir = f'/usr/bin/env --chdir={shlex.quote(self._workdir)}'
             if self._offline and not self.vm_context:
@@ -890,6 +900,30 @@ class SandboxBackend:
     def workdir(self) -> str:
         """The work directory, as it really is in the sandbox (links resolved)."""
         return self._workdir
+
+    @property
+    def command_env(self) -> dict[str, str]:
+        """The variables of what the agent runs: what the image sets and its account can use, and
+        HOME."""
+        return {**self._usable_image_env, **self._agent_env}
+
+    @functools.cached_property
+    def _usable_image_env(self) -> dict[str, str]:
+        """What the image sets, less what an account that DeepGym made can't use: with GOCACHE in
+        root's home, for example, each of its builds would fail. The image may not have been made
+        for that account, but for a user of its own it was."""
+        if self.vm_context:
+            return self.image_env
+        image = for_others(self.image_env)
+        others = {name: value for name, value in image.items() if name not in self._agent_env}
+        parts = in_parts(others, self._workdir)
+        if not (paths := paths_of(parts)):
+            return others
+        look = f'{self._agent_drop} sh -c {shlex.quote(REACH)} sh {shlex.join(paths)}'
+        found = self.exec_trusted(look, 60)
+        if found.exit_code:
+            raise SandboxError(f"Could not check the image's paths: {found.output}")
+        return usable(parts, found.output)
 
     def _drop_to(self, uid: str, gid: str, *, allow_sudo: bool = False) -> str:
         """Command prefix that drops to *uid*/*gid* here (see :func:`drop_to`)."""
@@ -928,16 +962,18 @@ class SandboxBackend:
         if checked.exit_code != 0 or checked.output.strip() != sealed_path.SEALED:
             raise SandboxError(f'Refusing the sandbox: {checked.output}')
 
-    def only_roots(self, folders: Sequence[str]) -> list[str]:
-        """Those of *folders* whose programs nobody but root can change."""
+    def only_roots(self, paths: Sequence[str]) -> list[str]:
+        """Those of *paths* that nobody but root can change, a folder with what is right in it and
+        a file with what is beside it."""
         check = f'{self.python} -I -c {shlex.quote(_SEALED_PATH_CHECK)} "$folder"'
         found = self.exec_trusted(
-            f'for folder in {shlex.join(folders)}; do '
-            f'if {check} >/dev/null 2>&1; then printf "%s\\0" "$folder"; fi; done',
+            f'for path in {shlex.join(paths)}; do folder=$path; '
+            'if [ -e "$path" ] && [ ! -d "$path" ]; then folder=${path%/*}/; fi; '
+            f'if {check} >/dev/null 2>&1; then printf "%s\\0" "$path"; fi; done',
             60,
         )
         if found.exit_code:
-            raise SandboxError(f"Could not check the image's PATH: {found.output}")
+            raise SandboxError(f"Could not check the image's paths: {found.output}")
         return found.output.split('\0')[:-1]
 
     def _make_agent_namespace(self) -> None:
@@ -1115,7 +1151,7 @@ class SandboxBackend:
                 return ExecResult(126, f'Not run: {short or exc}')
             prefix = f'exec < {staged}; /bin/rm -f {staged}; {prefix}'
             command = _COMMAND_ON_STDIN
-        variables = _assignments({**self._agent_env, **(env or {})})
+        variables = _assignments({**self.command_env, **(env or {})})
         return self._sandbox.exec(
             f'{prefix}{self._as_agent_in_workdir} /usr/bin/env -- {variables} '
             f'bash -c {shlex.quote(command)}',
@@ -1161,8 +1197,9 @@ class SandboxBackend:
     ) -> ExecResult:
         """Run a task's own *command* (such as its tests) with bash as root in the work directory.
 
-        It gets only *env*, never the image's environment, whose startup variables
-        (BASH_ENV, PYTHONSTARTUP, ...) could name files in the work directory. Only for a
+        It gets only *env*. A startup variable of the image's (BASH_ENV, PYTHONSTARTUP, ...)
+        could name a file in the work directory, so what of them it gets is up to the caller
+        (see :mod:`deepgym.harbor.tests_env`). Only for a
         sandbox no agent process runs in, such as a grader's fresh one. *offline* joins the
         loopback-only namespace when the provider doesn't block the network.
 
@@ -1614,36 +1651,12 @@ def _vm_account(sandbox: Sandbox, user: str) -> tuple[str, str, str]:
 def _image_env(sandbox: Sandbox) -> dict[str, str]:
     """Return the image's environment (every NAME=VALUE), read NUL-delimited.
 
-    NUL separators, not newlines, so a value with a newline can't look like two variables.
+    NUL separators, not newlines, so a value with a newline can't look like two variables. A name
+    has none: what stands before one is a warning of the shell's.
     """
     listed = sandbox.exec('/usr/bin/env -0', timeout=30).output
-    return dict(item.split('=', 1) for item in listed.split('\0') if '=' in item)
-
-
-def resolve_outside(backend: SandboxBackend, path: str, *writable: str) -> str:
-    """Return a PATH of *path*'s entries that resolve, in the sandbox, outside writable trees.
-
-    Each entry is realpath-resolved by the sandbox with NUL-delimited output, so every
-    spelling (``//app/bin``) and every link is seen as the kernel sees it, with no parser
-    differential. Relative and empty entries (the shell reads them against the working
-    folder) don't start with ``/`` and are dropped, as are entries resolving into the work
-    directory or any of *writable*. So is the folder right above one of *writable*, since an output
-    that is a file lies in it. Falls back to :data:`~deepgym.sandboxes.TRUSTED_PATH`.
-    """
-    entries = [entry for entry in path.split(':') if entry.startswith('/')]
-    if not entries:
-        return TRUSTED_PATH
-    lookups = ' '.join(f'realpath -ez -- {shlex.quote(entry)} 2>/dev/null;' for entry in entries)
-    resolved = backend.exec_trusted(lookups, 30).output.split('\0')
-    blocked = (backend.workdir, *writable)
-    kept = [
-        real
-        for real in resolved
-        if real.startswith('/')
-        and not any(PurePosixPath(real).is_relative_to(b) for b in blocked)
-        and not any(PurePosixPath(real) == PurePosixPath(b).parent for b in writable)
-    ]
-    return ':'.join(dict.fromkeys(kept)) or TRUSTED_PATH
+    found = (item.partition('=') for item in listed.split('\0') if '=' in item)
+    return {name.rpartition('\n')[2]: value for name, _, value in found}
 
 
 def check_workdir(

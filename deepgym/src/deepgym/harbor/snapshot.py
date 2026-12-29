@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 from deepgym.exceptions import DeepGymError, SandboxError
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask
-from deepgym.sandboxes import TRUSTED_PATH, Sandbox
+from deepgym.sandboxes import Sandbox
 from deepgym.session import OUTPUT_DIR, SandboxBackend, _standalone, _take_over
 
 TESTS_DIR = '/tests'
@@ -49,15 +49,6 @@ class Snapshot(NamedTuple):
         grader.sandbox_id = sandbox.id
         grader.sandbox_lifetime_s = sandbox.lifetime_s
         return grader
-
-
-def path_for_tests(backend: SandboxBackend) -> str:
-    """The image's PATH for the tests, as it was before the agent started: the folders where nobody
-    but root can change a program, or all of them if the agent is root."""
-    path = [folder for folder in backend._image.get('PATH', '').split(':') if folder[:1] == '/']
-    if path and backend._agent_uid:
-        path = backend.only_roots(path)
-    return ':'.join(path) or TRUSTED_PATH
 
 
 def reset(backend: SandboxBackend) -> None:

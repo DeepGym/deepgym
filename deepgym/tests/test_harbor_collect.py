@@ -36,7 +36,10 @@ OUTPUT = {'artifacts': ({'source': '/out/dump.sql'},)}
 def left(*reports: dict[str, object], more: str = '') -> FakeSandbox:
     """An agent's sandbox that greets each shell, where the hooks end in *reports*."""
     said = 'Welcome' + ''.join(f'\n{MARK}{json.dumps(report)}\n' for report in reports) + more
-    return _box((MARK, said), ('getent passwd', f'{BUILDER}:{BUILDER}:/home/builder'), _ENCODED)
+    image = ('/usr/bin/env -0', 'WORDS=two words\0GOCACHE=/root/.cache\0BASH_ENV=/x\0')
+    closed = ('stat -L', '\0x/root/.cache\0')  # to an account that DeepGym made
+    account_ = ('getent passwd', f'{BUILDER}:{BUILDER}:/home/builder')
+    return _box((MARK, said), image, closed, account_, _ENCODED)
 
 
 def hooks(*tables: dict[str, object], **update: object) -> dict[str, object]:
@@ -185,6 +188,8 @@ def test_beside_an_isolated_agent_each_runs_as_the_task_says(
     ran_as, env = account(call)
     assert (ran_as, env['HOME'], env.get('SUDO_UID')) == (uid, home, sudo_uid)
     assert ('--no-new-privs' in call['argv']) is (uid == AGENT)  # the others are the image's own
+    assert env['WORDS'] == 'two words' and ('GOCACHE' in env) is (uid != AGENT)  # the image's
+    assert 'BASH_ENV' not in env
     # The agent's user reads the outputs, and only another account of the image needs the folder.
     owned = [_inner(c) for c in box.commands if 'chown -hR' in _inner(c)]
     assert owned == ([] if uid == AGENT else [f'chown -hR {AGENT} {FOLDER} /out/dump.sql'])

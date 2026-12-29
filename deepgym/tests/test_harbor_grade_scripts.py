@@ -17,7 +17,7 @@ from tests.e2b_image_support import Template
 from tests.harbor_grade_support import (  # noqa: F401
     E2B,
     FIX,
-    READ_GRADER_ENV,
+    GRADER_SETUP,
     RUN_TESTS,
     e2b_fixture,
     grade_command,
@@ -156,7 +156,7 @@ def test_a_script_whose_sandbox_fails_says_how_far_it_came(
     if dies == 'with the script':
         e2b.act = gone
     else:
-        e2b.codes = {READ_GRADER_ENV: 7}
+        e2b.codes = {GRADER_SETUP: 7}
 
     grade = _one(e2b, tmp_path)
 

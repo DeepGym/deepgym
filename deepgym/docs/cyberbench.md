@@ -109,6 +109,9 @@ Overlap and similarity are measured on what the patch actually changed in the
 repository, not on its text. A patch with changed lines outside a hunk, a path
 outside the repository, or no effect at all scores 0.
 
+Binary files, `node_modules` and `.egg-info` folders are left out of both patches. The run's
+`output` names those of the candidate.
+
 The runner applies model-written patches, so it never runs locally: in Python, use
 `DeepGym(mode='docker')`, `'apple'`, `'modal'`, `'e2b'` or `'daytona'`. Validate
 top-100 importer/verifier behavior through Daytona (the script's default mode;

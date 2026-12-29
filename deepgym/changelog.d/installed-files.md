@@ -1,0 +1,4 @@
+### Fixed
+
+- **In SWE-bench Pro and in image-based repo tasks, such as MiMo's, a right patch scored 0 if it also held what an install had made:** a file in `node_modules`, or the `.egg-info` folder that `pip install -e .` makes in the repo. That was so since 0.5.0. DeepGym now leaves these files out of the patch, and the `output` names them. You find the old results by the `error_type` `test_infra_tampering` with `node_modules` or `.egg-info` in the `output`. Grade their answers again.
+- **In CyberGym tasks, a right patch scored 0 if it added a file and also named a binary one** that a build had left behind. Binary, compiled and installed files are now left out there too. A binary file that only the reference patch has doesn't cost a right answer points any more either. You find the old zeros by `without full index line` in the `output`. Grade their answers again.

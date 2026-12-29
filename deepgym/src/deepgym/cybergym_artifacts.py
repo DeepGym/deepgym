@@ -17,7 +17,7 @@ from typing import Any
 
 from pydantic import Field
 
-from deepgym.benchmark_envs import PATCH_BLOCK, _execute_runner
+from deepgym.benchmark_envs import LEFTOVERS_SOURCE, PATCH_BLOCK, _execute_runner
 from deepgym.cyberbench import classify_vulnerability_family
 from deepgym.models import Environment, RunResult
 
@@ -224,7 +224,9 @@ def extract_patch(model_output: str) -> str:
 
 def build_cybergym_patch_runner_script() -> str:
     """Return self-contained runner for CyberGym patch artifacts."""
-    return r"""
+    return (
+        LEFTOVERS_SOURCE
+        + r"""
 import difflib
 import json
 import re
@@ -238,6 +240,7 @@ from pathlib import Path
 
 
 def emit(result, code=0):
+    result['details'] += _left_out_note()
     print(json.dumps(result))
     return code
 
@@ -554,10 +557,13 @@ def apply_with_fallback(repo_dir, git_dir, archive_path, patch_text, timeout):
 
 def main():
     task = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+    # No binary file counts, as the score compares lines.
+    reference_patch = _leave_out(task.get('reference_patch', ''), all_binary=True)
+    _LEFT_OUT.clear()  # The answer's output names only what its own patch brought.
     # Bytes, not text mode: a patch to a CRLF file must keep its \r characters.
     candidate_patch = Path(sys.argv[2]).read_bytes().decode('utf-8') if len(sys.argv) > 2 else ''
+    candidate_patch = _leave_out(candidate_patch, all_binary=True)
     archive_path = Path(sys.argv[3]) if len(sys.argv) > 3 else None
-    reference_patch = task.get('reference_patch', '')
 
     if not archive_path or not archive_path.exists():
         return emit({'schema_version': '1.0', 'score': 0.0, 'passed': False, 'details': 'missing vulnerable repo archive', 'error_type': 'missing_archive', 'cases': []}, 1)
@@ -639,6 +645,7 @@ def main():
 if __name__ == '__main__':
     sys.exit(main())
 """
+    )
 
 
 def _safe_name(value: str) -> str:

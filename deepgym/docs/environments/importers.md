@@ -117,6 +117,7 @@ and MiMo tasks these files are left out of it, and the run's `output` names them
   can't apply that;
 - what Python compiled (`.pyc`, `__pycache__`), and in a test folder other compiled files too,
   such as `.o` and `.jar`;
+- what an install made: `node_modules`, and the `.egg-info` folder of `pip install -e .`;
 - in SWE-bench Pro every binary file, as in the benchmark's own evaluation.
 
 A diff of nothing else scores 0.0 with `error_type='invalid_patch'`. If an answer to a MiMo task
@@ -128,7 +129,7 @@ SWE-bench Pro and MiMo tasks check every other path the diff touches before runn
 tests. A diff that touches a test or its helper code, conftest, ini or runner config, the
 test sections of `pyproject.toml`, `setup.cfg`, `package.json` or Cargo files, build
 files that run code (`setup.py`, `Makefile`, `pom.xml`, `build.gradle`, `build.rs`), the
-installed harness (`node_modules`, `site-packages`, `vendor`, virtualenvs, `.cargo`), or
+installed harness (`site-packages`, `vendor`, virtualenvs, `.cargo`), or
 that creates a symlink or an unusual file mode, scores 0 with
 `error_type='test_infra_tampering'`. That is the model's fault, so trainers train on it.
 

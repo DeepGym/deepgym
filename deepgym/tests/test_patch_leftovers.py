@@ -14,7 +14,7 @@ from deepgym.benchmark_envs import SWEBenchProEnvironment
 from tests.test_patch_tampering import _FIX, _env, _git, _runner
 
 _DATA = bytes(range(256)) * 8
-_LEFT_OUT = 'Left out of the patch, as binary or compiled: '
+_LEFT_OUT = 'Left out of the patch, as binary, compiled or installed: '
 
 
 def _write(name: str, data: bytes = _DATA) -> Callable[[Path], None]:
@@ -145,7 +145,46 @@ def test_a_compiled_file_is_left_out(either_task: _Task, name: str, flags: tuple
     assert result.output.endswith(f'\n{_LEFT_OUT}{name}')
 
 
-@pytest.mark.parametrize('name', ['lib/helper.so', 'lib/tool.jar', 'tests/a', 'tests/shot.png'])
+def _link_installed(repo: Path) -> None:
+    (repo / 'node_modules').symlink_to('/usr/lib/node_modules')
+
+
+def _move_to_installed(repo: Path) -> None:
+    (repo / 'node_modules').mkdir()
+    (repo / 'logo.png').rename(repo / 'node_modules/logo.png')
+
+
+@pytest.mark.parametrize(
+    ('install', 'name'),
+    [
+        (_write('node_modules/left/a.js', b'exports.a = 1\n'), 'node_modules/left/a.js'),
+        (_write('web/node_modules/.lock.json', b'{}\n'), 'web/node_modules/.lock.json'),
+        (_link_installed, 'node_modules'),
+        (_move_to_installed, 'node_modules/logo.png'),
+        (_write('calc.egg-info/PKG-INFO', b'Name: calc\n'), 'calc.egg-info/PKG-INFO'),
+        (_write('src/Calc.egg-info/SOURCES.txt', b'calc.py\n'), 'src/Calc.egg-info/SOURCES.txt'),
+    ],
+)
+def test_what_an_install_made_is_left_out(
+    either_task: _Task, install: Callable[[Path], None], name: str
+) -> None:
+    result = either_task.run(either_task.patch(_fix, install))
+
+    assert (result.score, result.error_type) == (1.0, None), result.output
+    assert result.output.endswith(f'\n{_LEFT_OUT}{name}')
+
+
+@pytest.mark.parametrize(
+    'name',
+    [
+        'lib/helper.so',
+        'lib/tool.jar',
+        'tests/a',
+        'tests/shot.png',
+        'lib/node_modules.js',
+        'lib/calc.egg-info.txt',
+    ],
+)
 def test_a_fix_may_bring_other_files(repo_task: _Task, name: str) -> None:
     result = repo_task.run(repo_task.patch(_fix, _write(name), flags=('--binary',)))
 
@@ -247,7 +286,8 @@ def test_the_rest_of_the_patch_stays_as_it_is(repo_task: _Task) -> None:
 
     result = repo_task.run(repo_task.patch(_fix, _write('notes.txt', text), _write('left.db')))
 
-    assert (result.score, result.output.count(', ')) == (1.0, 1), result.output
+    assert result.score == 1.0, result.output
+    assert result.output.endswith(f'\n{_LEFT_OUT}left.db')
     assert (repo_task.repo / 'notes.txt').read_bytes() == text
 
 

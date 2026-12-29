@@ -38,6 +38,7 @@ _RUNNER_PATH = '/home/user/deepgym_runner.py'
 _TASK_PATH = '/home/user/deepgym_task.json'
 _PATCH_PATH = '/home/user/deepgym_candidate.diff'
 _ARCHIVE_PATH = '/home/user/deepgym_task.tar.gz'
+LEFTOVERS_SOURCE = Path(__file__).with_name('_patch_leftovers.py').read_text(encoding='utf-8')
 # The patch runner prints this line, flushed, just before it runs the tests: the first time
 # anything the patch wrote executes, as root, so it can stop the runner itself.
 _TESTS_STARTED = 'deepgym-runner: running the tests'
@@ -345,7 +346,7 @@ class PatchVerifier:
         """
         toml = _vendored_toml_source()
         header = (
-            'from __future__ import annotations\n\n'
+            f'{LEFTOVERS_SOURCE}\n\n'
             f'_TESTS_STARTED = {_TESTS_STARTED!r}\n_VENDORED_TOML = {toml!r}\n\n'
         )
         return header + textwrap.dedent(
@@ -366,14 +367,8 @@ class PatchVerifier:
             from pathlib import Path
 
 
-            _LEFT_OUT = []  # the files that _leave_out took out of the patch
-
-
             def _emit(result: dict, exit_code: int) -> int:
-                if _LEFT_OUT:
-                    named = ', '.join(_tail(name, 4096) for name in _LEFT_OUT[:5])  # Linux has no longer path
-                    more = f' and {len(_LEFT_OUT) - 5} more' if len(_LEFT_OUT) > 5 else ''
-                    result['details'] += f'\\nLeft out of the patch, as binary or compiled: {named}{more}'
+                result['details'] += _left_out_note()
                 print(json.dumps(result))
                 return exit_code
 
@@ -641,15 +636,6 @@ class PatchVerifier:
             # reward still trusts. Do not keep growing it indefinitely. The real defence is
             # the per-test report gate (verdict from the runner's own report, fail closed),
             # which supersedes this; add new frameworks there, not here.
-            # Directories whose *executable* contents a runner collects or loads. A data
-            # fixture here (.yml, .json, .golden) is not refused -- real fixes edit those,
-            # and weakening a data oracle is a separate problem the report gate addresses.
-            # 'testing' is left out: it is as often a shipped package (django.test, @proton/
-            # testing) as a test dir, and refusing it gives correct fixes a false zero.
-            _TEST_DIRS = {
-                'test', 'tests', '__tests__', 'testdata', 'spec', 'specs',
-                '__snapshots__', '__mocks__',
-            }
             _HARNESS_DIRS = {
                 'node_modules', 'site-packages', 'dist-packages', 'vendor', '.pytest_cache',
                 '.tox', '.nox', '_pytest', '.venv', 'venv', 'virtualenv', '.cargo',
@@ -676,8 +662,6 @@ class PatchVerifier:
                 'py', 'pyi', 'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'mts', 'cts', 'go', 'rb',
                 'rs', 'java', 'kt', 'kts', 'php', 'sh', 'bash', 'c', 'cc', 'cpp', 'h', 'hpp',
             }
-            # Compiled code: no part of an answer in a test directory. Elsewhere a fix may bring some.
-            _COMPILED_EXTS = {'.a', '.class', '.dll', '.jar', '.node', '.o', '.phar', '.so', '.syso', '.wasm'}
             _JS_TOOLS = {
                 'jest', 'vitest', 'vite', 'karma', 'babel', 'ava', 'playwright', 'cypress',
                 'mocha', 'nyc', 'wdio',
@@ -702,45 +686,6 @@ class PatchVerifier:
                 'version', 'description', 'authors', 'license', 'repository', 'homepage',
                 'documentation', 'readme', 'keywords', 'categories', 'rust-version',
             }
-
-
-            def _components(rel: str) -> list[str]:
-                # Lowercased path components, dropping '' and '.' (git -z paths are raw, normalized).
-                return [part for part in rel.lower().split('/') if part not in ('', '.')]
-
-
-            def _is_compiled(rel: str) -> bool:
-                # Whether *rel* is what Python compiled, or other compiled code in a test directory.
-                *dirs, name = _components(rel) or ['']
-                ext = posixpath.splitext(name)[1]
-                in_tests = any(part in _TEST_DIRS for part in dirs)
-                return '__pycache__' in dirs or ext in ('.pyc', '.pyo') or (in_tests and ext in _COMPILED_EXTS)
-
-
-            def _leave_out(patch: str, all_binary: bool) -> str:
-                # *patch* without what a build or a test run left behind: compiled files, and binary
-                # ones of which git wrote only that they differ, as it can't apply those. With
-                # *all_binary* no binary file stays, as in SWE-bench Pro's own evaluation. _LEFT_OUT
-                # names what is gone.
-                kept = []
-                for section in re.split('(?=^diff --git )', patch, flags=re.MULTILINE):
-                    # From `diff --git a/old b/new`, of which git quotes a name with special characters.
-                    names = [name.rstrip('"') for name in re.split(' "?[a-z]/', section.partition('\\n')[0])]
-                    # Files can follow without a line of git's, as `diff -u` writes them.
-                    head, *texts = re.split(r'\\n(?=--- .*\\n[+]{3} .*\\n@@ -)', section)
-                    binary = re.search('^(Binary files .* differ|GIT binary patch)$', head, re.MULTILINE)
-                    # git can delete a file by its full id alone.
-                    deletes = re.search(r'^index [0-9a-f]{40,}\\.\\.0{40,}$', section, re.MULTILINE)
-                    applies = not binary or binary[1] == 'GIT binary patch' or deletes
-                    if section.startswith('diff --git ') and (
-                        any(map(_is_compiled, names)) or not applies or (binary and all_binary)
-                    ):
-                        _LEFT_OUT.append(names[-1])
-                        # Unless it is binary, the first text is its own.
-                        kept.extend('\\n' + text for text in texts[0 if binary else 1 :])
-                    else:
-                        kept.append(section)
-                return ''.join(kept)
 
 
             def _is_test_file(name: str) -> bool:
@@ -791,7 +736,9 @@ class PatchVerifier:
                 ):
                     return 'test file or test configuration'
                 # In a test directory, refuse executable code (a helper a test imports, or a
-                # module that runs at import) and the package marker, but allow data fixtures.
+                # module that runs at import) and the package marker, but allow data fixtures (.yml,
+                # .json, .golden): real fixes edit those, and weakening a data oracle is a separate
+                # problem the report gate addresses.
                 if any(part in _TEST_DIRS for part in dirs):
                     if name == '__init__.py':
                         return 'test package marker'

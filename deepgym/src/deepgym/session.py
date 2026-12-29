@@ -547,7 +547,10 @@ if hasattr(os, 'register_at_fork'):  # Those of its parent are not a child's to 
 
 @atexit.register
 def _close_open_here() -> None:
-    """Python can end with a session open: Ctrl-C doesn't wait for a model that is thinking."""
+    """Python can end with a session open: Ctrl-C doesn't wait for a model that is thinking, and
+    Python not for a daemon thread, which must not get a score then."""
+    if _open_here:
+        open_now.python_ends()
     for backend in tuple(_open_here):
         backend.close()
 
@@ -1881,6 +1884,7 @@ class Session:
                     output, done=done, exit_code=exit_code, timeout=_remaining(deadline)
                 )
                 reward = self._step_reward(output) if self._env.step_verifier_code else 0.0
+                open_now.check_not_interrupted()
             except BaseException as exc:
                 # Here an ActionError means the agent's own files blocked the step's output.
                 failed = self._charged(exc) if self._sent(action) else exc
@@ -1991,6 +1995,7 @@ class Session:
                     },
                 )
                 reward = self._step_reward(result.output) if self._env.step_verifier_code else 0.0
+                open_now.check_not_interrupted()
                 self._record(action, observation, reward=reward, done=True)
                 return result
             except BaseException as exc:

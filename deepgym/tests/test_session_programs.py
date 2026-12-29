@@ -91,6 +91,8 @@ print(json.loads(said) | mark == deepgym_solution._TOLD)
 
 def test_a_check_has_the_runtimes_folder_first_on_its_path(notes: Path) -> None:
     assert _said(notes, 'import sys; print(sys.path[0])') == str(notes.with_name('runtime'))
+    # That of its notes, which it may write, is nowhere on it.
+    assert _said(notes, f'import sys; print({str(notes)!r} in sys.path)') == 'False'
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason='root may write every folder')

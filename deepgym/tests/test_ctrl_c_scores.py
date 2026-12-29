@@ -12,13 +12,15 @@ from pathlib import Path
 import pytest
 
 from deepgym import DeepGym
+from deepgym.cli_runtime import CliExecution, CliRequest
 from deepgym.exceptions import SandboxDiedError, SandboxError
 from deepgym.models import Action, Environment, MultiTurnEnvironment
 from deepgym.process_groups import kill_running
 from deepgym.sandboxes import open_now
 from deepgym.sandboxes.protocol import ExecResult
-from deepgym.session import LocalBackend, Session
+from deepgym.session import LocalBackend, SandboxBackend, Session
 from deepgym.traces import load_trace
+from tests.test_cli_runtime import request
 from tests.test_ctrl_c import _DEEPGYM, _LONG_S, _running, _until
 
 _ANSWER = 'def f(n): return n'
@@ -39,6 +41,27 @@ screen_runner._anthropic_maximum = lambda *_, **__: ('model', 'high', 1000)
 screen_runner.anthropic_reply = lambda *_, **__: Reply(
     response={{'model': 'model'}}, text={_ANSWER!r}, stop_reason='end_turn', termination='completed'
 )
+"""
+_ENDS = """
+import atexit, threading, time
+atexit.register(time.sleep, 1)  # It comes last, as a library that sends its last figures.
+from pathlib import Path
+from deepgym import DeepGym
+from deepgym.models import Action, MultiTurnEnvironment
+
+check = 'open("answer").close(); open("at work", "w").close(); import time; time.sleep(600)'
+env = MultiTurnEnvironment(task='t', final_verifier_code=check, timeout_per_step=600)
+session = DeepGym(mode='local').session(env)
+session.start()
+session.step(Action(action_type='write_file', path='answer', content='42'))
+
+def score():
+    session.score()
+    Path('scored').touch()
+
+threading.Thread(target=score, daemon=True).start()
+while not (session._backend._dir / 'at work').exists():
+    time.sleep(0.01)
 """
 
 
@@ -65,6 +88,61 @@ def test_a_command_of_a_local_session_is_ended_too() -> None:
         _until((session._dir / 'started').exists)
         kill_running()
         assert run.result(_LONG_S).exit_code == -signal.SIGKILL
+
+
+@pytest.mark.parametrize(
+    ('command', 'verifier'),
+    [
+        ('touch "at work"; sleep 600', 'print(0.0)'),
+        (
+            'touch it',
+            'open("it").close(); open("at work", "w").close(); __import__("time").sleep(600)',
+        ),
+    ],
+    ids=['its command', 'its verifier'],
+)
+def test_a_step_that_is_cut_off_has_no_reward(command: str, verifier: str) -> None:
+    env = MultiTurnEnvironment(task='t', step_verifier_code=verifier, timeout_per_step=600)
+    with ThreadPoolExecutor(1) as pool, Session(env, LocalBackend()) as session:
+        session.start()
+        step = pool.submit(session.step, Action(action_type='bash', content=command))
+        _until((session._backend._dir / 'at work').exists)
+        with open_now.none_starts():
+            kill_running()
+            with pytest.raises(SandboxError, match='interrupted'):
+                step.result(_LONG_S)
+        assert len(session.trajectory.steps) == 1 and not session.trajectory.step_rewards
+        assert session.failed_result is not None and not session.failed_result.has_verdict
+
+
+def test_a_cli_run_whose_step_verifier_is_cut_off_has_none() -> None:
+    class RanACli(LocalBackend, SandboxBackend):
+        def check_cli(self, request: CliRequest) -> None:
+            pass
+
+        def run_cli(self, *_: object) -> CliExecution:
+            self.write_file('answer', b'42')
+            return CliExecution(events=(), output='done', exit_code=0)
+
+    check = 'open("answer").close(); open("at work", "w").close(); __import__("time").sleep(600)'
+    env = MultiTurnEnvironment(task='t', step_verifier_code=check, cli_provider_egress=True)
+    with ThreadPoolExecutor(1) as pool, Session(env, RanACli()) as session:
+        session.start()
+        run = pool.submit(session.run_cli, request(), lambda _: None)
+        _until((session._backend._dir / 'at work').exists)
+        with open_now.none_starts():
+            kill_running()
+            with pytest.raises(SandboxError, match='interrupted'):
+                run.result(_LONG_S)
+        assert len(session.trajectory.steps) == 1 and not session.trajectory.step_rewards
+
+
+def test_a_session_has_none_if_the_program_ends_meanwhile(tmp_path: Path) -> None:
+    """A daemon thread of that program may go on for a moment, and write down what it gets."""
+    with _running(tmp_path, _ENDS) as program:
+        _, said = program.communicate(timeout=_LONG_S)
+    assert program.returncode == 0, said
+    assert not (tmp_path / 'scored').exists()
 
 
 def test_a_session_whose_sandbox_is_deleted_has_none() -> None:

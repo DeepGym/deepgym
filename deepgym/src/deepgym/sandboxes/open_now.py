@@ -83,9 +83,15 @@ def none_starts() -> Iterator[None]:
         _refused = False
 
 
+def python_ends() -> None:
+    """Have :func:`none_starts` hold from here on."""
+    global _refused
+    _refused = True
+
+
 def check_not_interrupted() -> None:
-    """Also for a run that has just ended: Ctrl-C ends its judge and its sandbox from here, and that
-    looks as if its answer had done it.
+    """Also for a run or a step that has just ended: Ctrl-C ends its judge and its sandbox from
+    here, and that looks as if its answer had done it.
 
     Raises:
         SandboxError: While :func:`none_starts`.

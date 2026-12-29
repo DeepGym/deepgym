@@ -2,6 +2,40 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.25 (2026-12-29)
+
+Right answers no longer lose points with certain kinds of verifiers, a mode that DeepGym doesn't know is an error, and with verl an empty `mode:` in the config of the session tool no longer runs a model's commands on the training machine. Which scores to grade again comes first, then what else you may have to do.
+
+**Scores to grade again.** In these cases earlier versions gave right answers a 0, or less than they had earned. Most of them need a verifier of a certain kind. If one is yours, grade the answers again with this version. If you trained on many such scores, go back to a checkpoint from before them.
+
+| Your case | What happened to right answers | How to find them |
+|---|---|---|
+| **A verifier written as plain lines with `return`,** if a string in it runs over several lines, such as an expected output. One with a `def verify` or a main block is not affected | They could score 0, in every version before this one, since every line of the string but the first got four spaces in front. **The other way round, wrong ones could pass** if the verifier looks for lines that an answer must not have | Grade all answers of such a gym again, also those that passed. If only docstrings run over several lines, there is nothing to do |
+| **A verifier that closes its stderr,** with `sys.stderr.close()` or `os.close(2)`. The common ways to silence it were always right: `sys.stderr = None`, `sys.stderr = open(os.devnull, 'w')` and `sys.stderr = io.StringIO()` | They scored 0 or lost cases if one of their cases reached its time limit (since 0.8.23), and scored 0 if the header of a hunk in their patch counted its lines wrong (since 0.8.20). With `os.close(2)`, every answer scored 0 in a gym that uses `load_files` | `I/O operation on closed file` or `Bad file descriptor` in the `output`. If your verifier catches such an error itself, they may not show: grade again each answer that lost points, and each patch that was refused |
+| **A verifier that closes its stdout before the answer first runs,** and writes its verdict to a copy of it, as one in script mode can | They lost points or got no verdict | Grade again each answer of such a gym that lost points |
+| **A verifier with several threads that call one loaded module,** if it gives up on a thread after some time, as with `future.result(timeout=3)` | They could lose a case. A thread that had just had its turn often got the next one too, so another waited too long | Grade again each answer of such a gym that lost points |
+| **A verifier that clears or changes its own environment,** as with `os.environ.clear()` | The answers that it ran itself lost the limits that the gym sets. A right one could be cut off after 10 seconds or get no verdict. **The other way round,** one that was too slow could pass | Grade all answers of such a gym again, also those that passed |
+| **A verifier with worker processes that it kills, or with an alarm or another signal handler of its own** | In Docker and every other sandbox, they could lose points, or the verifier hung. If the handler runs the answer, the verifier could crash in local mode too | `TypeError: '>' not supported between instances of 'float' and 'NoneType'` if it crashed. Otherwise grade again each answer of such a gym that lost points |
+| **An environment that stops the agent before grading** (`stop_agent_before_grading`), if the agent left about 1,000 folders in one another in `/dev/shm`, or fewer with long names, or a folder there that holds a file of another user, such as one that your step verifier wrote | They scored 0. Sometimes they also did if a service in the sandbox removed a file of its own there just then | `policy_sandbox_failure` as the `error_type` |
+| **A `mode` that DeepGym doesn't know,** such as `Docker` with a capital letter, if the gym names an image | They could score 0, since such runs were in local mode, which doesn't use the image. With `DAYTONA_API_KEY` set they went to Daytona | `local` as the `sandbox_id`, or `local-session` for an agent's session |
+
+**Upgrading from 0.8.24.** Each point says whom it concerns. If none is your case, there is nothing more to do: approvals stay valid (QA rules version 9), and programs that read traces need no change (schema 1.7, no new `error_type`).
+
+1. **If you name a mode in Python or in a trainer's config:** a word that DeepGym doesn't know stops with a `ValueError` now, which names the modes: `local`, `daytona`, `auto`, `apple`, `docker`, `modal` and `e2b`. An empty one is still `auto` for `DeepGym` and `AsyncDeepGym`. With verl, [try the mode before you start](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/training/verl.md#reward-function), since its v1 trainer only logs such an error.
+2. **If the config of verl's session tool has an empty `mode:`,** it is `daytona` now, as if the line were missing. Until now it was `auto`, which is local mode if `DAYTONA_API_KEY` isn't set or `deepgym[daytona]` isn't installed.
+    - Look in the logs of your training runs for `A local session runs agent actions on this machine with no sandbox` (since 0.6.2) or `Daytona init failed, falling back to local mode`. If one is there, the commands that the model wrote ran on that machine, without a sandbox and with the rights of the training process. Before 0.6.2, a run without `DAYTONA_API_KEY` did the same and logged nothing.
+    - Without a Daytona key or `deepgym[daytona]`, such a training run stops with an error now. To train without Daytona, name another mode: a sandbox such as `e2b`, or `local` if the model's commands may run on that machine.
+3. **If you have exported an environment to Harbor whose verifier is one of those in the table,** export it again, into a new folder, since each task holds a copy of the old code.
+
+### Fixed
+
+- Local runs with a big verifier start faster. With 0.8.24 each run read the verifier's code once more than with 0.8.23, so with verifiers of about 100 KB and 16 runs at once a batch took about a fifth longer.
+- Threads of your verifier that call one module take turns in the order in which they called.
+- A verifier may clear or change its own environment after its imports. The answers that it runs itself keep their sandbox and their limits. Two variables still count if it sets them: `DEEPGYM_CASE_TIMEOUT`, the seconds that each call has, and `DEEPGYM_PYTHON`, the Python that runs its answers.
+- In every verifier, a form feed, U+2028 or another rare line end inside a string stays what it is. Until now it turned into a normal line end. With such a character in a string on one line, the verifier could not run. In a string over several lines, a right answer could score 0: then grade the answers again.
+- On Linux, if you stop a `--headless` build with Ctrl-Z and then end it, with `kill %1` or by closing the terminal, its agent ends at once. Until now the agent could work on until it was done. If `deepgym qa` runs just then, the build itself still waits for it.
+- On Linux, a `--headless` build always ends when you close its terminal. Until now it could stay behind for good, without its agent.
+
 ## 0.8.24 (2026-12-28)
 
 Claude can now repair a verifier that grades wrongly, `deepgym build` tells you what to check before you approve a gym, and a run has its whole time limit in Docker, in E2B and on a busy machine. Which scores to grade again comes first, then what else you may have to do.

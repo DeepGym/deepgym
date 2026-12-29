@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
 from deepgym.case_text import some, written_out
 from deepgym.harbor.task import HarborTask, NetworkMode, _TaskToml, read_config
-from deepgym.harbor.task_keys import unknown_keys
+from deepgym.harbor.task_keys import unknown_keys, unused_keys
 
 _AGENT_ONLINE_BY_DEFAULT = (
     'warning: the task sets no agent network, so on E2B and Modal outside strict mode the '
@@ -26,6 +26,7 @@ SERVICES_OUT_OF_REACH = (
     'importers.md#tests-that-need-a-service'
 )
 _LOCALHOST = re.compile(rb'localhost|127\.0\.0\.1')
+_COMPOSE_FILE = 'environment/docker-compose.yaml'
 
 
 class TaskSettings(BaseModel):
@@ -52,6 +53,9 @@ class TaskSettings(BaseModel):
     unknown_keys: dict[str, str | None]
     """The keys Harbor doesn't know, each with the closest known key (see
     :func:`~deepgym.harbor.task_keys.unknown_keys`). DeepGym ignores them, as Harbor does."""
+    unused: list[str]
+    """What Harbor follows and DeepGym doesn't, though a score can depend on it: the keys of
+    :func:`~deepgym.harbor.task_keys.unused_keys` and the compose file, where the task has one."""
     services_out_of_reach: bool
     """Whether the tests name localhost and are :func:`tests_apart`."""
 
@@ -76,13 +80,15 @@ class TaskSettings(BaseModel):
             verifier_timeout_sec=task.verifier_timeout_sec,
             verifier_timeout_set='timeout_sec' in config.verifier.model_fields_set,
             unknown_keys=unknown_keys(written),
+            unused=_unused(task.path, written),
             services_out_of_reach=tests_apart(task)
             and any(map(_LOCALHOST.search, task.tests.values())),
         )
 
     def lines(self) -> list[str]:
-        """One line per phase, then a warning for each unknown key, one for an agent network
-        the task leaves to Harbor's default and one for services out of the tests' reach."""
+        """One line per phase, then a warning for each unknown key, one for each thing that Harbor
+        follows and DeepGym doesn't, one for an agent network the task leaves to Harbor's default
+        and one for services out of the tests' reach."""
         agent_timeout = self.agent_timeout_sec
         return [
             f'agent: network={self.agent_network} ({_source(self.agent_network_set)}), '
@@ -90,15 +96,16 @@ class TaskSettings(BaseModel):
             f'verifier: network={self.verifier_network} ({_source(self.verifier_network_set)}), '
             f'timeout={_seconds(self.verifier_timeout_sec)} '
             f'({_source(self.verifier_timeout_set)})',
-            *(_ignored(key, close) for key, close in self.unknown_keys.items()),
+            *_ignored(self.unknown_keys, self.unused),
             *([] if self.agent_network_set else [_AGENT_ONLINE_BY_DEFAULT]),
             *([SERVICES_OUT_OF_REACH] if self.services_out_of_reach else []),
         ]
 
 
 def ignored_keys(folders: Mapping[str, Path]) -> list[str]:
-    """A warning for each unknown key in the task.toml of *folders*, which are by name. Several get
-    one together, as whole sets have the same one."""
+    """A warning for each thing that DeepGym ignores in the tasks in *folders*, which are by name:
+    keys that Harbor doesn't know, and what only Harbor follows. Several get one together, as whole
+    sets have the same one."""
     having: dict[str, list[str]] = {}
     for name, folder in folders.items():
         try:
@@ -106,8 +113,8 @@ def ignored_keys(folders: Mapping[str, Path]) -> list[str]:
             _TaskToml.model_validate(written)
         except (OSError, ValueError):  # no such file, or it does not load: the command says that
             continue
-        for key, close in unknown_keys(written).items():
-            having.setdefault(_ignored(key, close), []).append(name)
+        for warning in _ignored(unknown_keys(written), _unused(folder, written)):
+            having.setdefault(warning, []).append(name)
     if len(folders) == 1:
         return list(having)
     return [f'{warning} ({some(names)})' for warning, names in having.items()]
@@ -121,9 +128,22 @@ def tests_apart(task: HarborTask) -> bool:
     return offline and task.shared_workdir and task.verifier_dockerfile is None
 
 
-def _ignored(key: str, close: str | None) -> str:
-    hint = f': did you mean {close}?' if close else ''
-    return f'warning: ignored unknown key {written_out(key)}{hint}'
+def _unused(folder: Path, written: Mapping[str, Any]) -> list[str]:
+    """What only Harbor follows in the task in *folder*, whose task.toml is *written* so."""
+    compose = [_COMPOSE_FILE] if (folder / _COMPOSE_FILE).is_file() else []
+    return [*unused_keys(written), *compose]
+
+
+def _ignored(unknown: Mapping[str, str | None], unused: Iterable[str]) -> list[str]:
+    """A warning for each key in *unknown*, with the closest known one, and for each of *unused*."""
+    return [
+        *(
+            f'warning: ignored unknown key {written_out(key)}'
+            + (f': did you mean {close}?' if close else '')
+            for key, close in unknown.items()
+        ),
+        *(f"warning: DeepGym doesn't use {name}, which can change the score" for name in unused),
+    ]
 
 
 def _source(set_by_task: bool) -> str:

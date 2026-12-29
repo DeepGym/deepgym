@@ -13,6 +13,7 @@ from deepgym.agents.completion import Reply
 from deepgym.console import job_runner
 from deepgym.exceptions import IncompatibleTaskError
 from deepgym.harbor import HarborEnvironment, HarborTask
+from deepgym.harbor.collect import CollectHook
 from deepgym.harbor.settings import TaskSettings
 from deepgym.harbor.task import (
     HarborArtifact,
@@ -42,7 +43,11 @@ def test_unknown_keys_are_named_with_the_closest_known_key() -> None:
         'flavour': 'x',
         'environment': {'docker_image': 'fixture', 'dockr_image': 'fixture'},
         'agent': {'netwrok_mode': 'no-network', 'timout_sec': 3600},
-        'verifier': {'timeout': 60, 'environment': {'netwrok_mode': 'public'}},
+        'verifier': {
+            'timeout': 60,
+            'environment': {'netwrok_mode': 'public'},
+            'collect': [{'command': 'true'}, {'command': 'true', 'timeout': 5}],
+        },
         'artifacts': ['out', {'source': 'out', 'destnation': 'o'}],
     }
     assert unknown_keys(config) == {
@@ -54,6 +59,7 @@ def test_unknown_keys_are_named_with_the_closest_known_key() -> None:
         'verifier.timeout': 'timeout_sec',
         'verifier.environment.netwrok_mode': 'network_mode',
         'artifacts[1].destnation': 'destination',
+        'verifier.collect[1].timeout': 'timeout_sec',
     }
 
 
@@ -63,7 +69,11 @@ def test_no_key_deepgym_reads_is_unknown() -> None:
         **dict.fromkeys([*_TaskToml.model_fields, 'schema_version', 'version', 'metadata']),
         'environment': environment,
         'agent': dict.fromkeys(_AgentTable.model_fields),
-        'verifier': {**dict.fromkeys(_VerifierTable.model_fields), 'environment': environment},
+        'verifier': {
+            **dict.fromkeys(_VerifierTable.model_fields),
+            'environment': environment,
+            'collect': [dict.fromkeys(CollectHook.model_fields)],
+        },
         'artifacts': [dict.fromkeys(HarborArtifact.model_fields)],
     }
     assert unknown_keys(config) == {}
@@ -88,7 +98,7 @@ def test_no_key_harbor_knows_is_unknown() -> None:
                 ['network_mode', 'allowed_hosts', 'timeout_sec', 'env', 'user', 'environment_mode']
             ),
             'environment': environment,
-            'collect': [],
+            'collect': [dict.fromkeys(['command', 'service', 'timeout_sec', 'user'])],
         },
         'artifacts': [dict.fromkeys(['source', 'destination', 'exclude', 'service'])],
     }

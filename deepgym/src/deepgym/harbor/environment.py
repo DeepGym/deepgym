@@ -97,7 +97,7 @@ class HarborEnvironment(Environment):
         online = conditions.agent_network
         return run_agent(
             env._open(dg, online, self.harbor_task.resources),
-            self._transfer_task(dg),
+            env._transfer_task(dg),
             script,
             conditions=conditions,
             isolate_processes=dg.backend == 'e2b' and dg.strict,

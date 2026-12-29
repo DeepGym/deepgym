@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 from deepgym.answer_clock import answer_graded
 from deepgym.exceptions import DeepGymError, SandboxError, TimeoutError
+from deepgym.harbor.collect import run_hooks
 from deepgym.harbor.grading import check_snapshot_start
 from deepgym.harbor.outcomes import failure_metrics, with_conditions
 from deepgym.harbor.output_folder import collect_undeclared, make_folder
@@ -51,7 +52,8 @@ class AgentRun(NamedTuple):
     """The solve script's exit status, or None when its timeout interrupted it."""
 
     artifact_diagnostics: str = ''
-    """What there was of each output, and why one was not handed over."""
+    """Each collect hook that failed, what there was of each output, and why one was not handed
+    over."""
 
     conditions: HarborConditions = ISOLATED
 
@@ -105,9 +107,10 @@ def collect_submission(
     exit_code: int | None,
     conditions: HarborConditions,
     snapshots: ExitStack | None,
+    diagnostics: list[str],
 ) -> AgentRun:
-    """Collect the declared transfer or snapshot the stopped agent for a fresh grader."""
-    diagnostics: list[str] = []
+    """Collect the declared transfer or snapshot the stopped agent for a fresh grader. What there
+    was of each output joins *diagnostics*."""
     snapshot = None
     outputs = b''
     if snapshots is None:
@@ -194,6 +197,7 @@ def run_agent(
         started = time.monotonic()
         acting_s = None
         phase = 'agent'
+        diagnostics: list[str] = []
         backend.policy_next()
         try:
             try:
@@ -202,12 +206,17 @@ def run_agent(
             except TimeoutError:
                 exit_code, output = None, ''
             acting_s = time.monotonic() - started
+            phase = 'collect'
+            run_hooks(backend, task, conditions, diagnostics)
+            phase = 'agent'
             if isolate_processes or snapshots is not None or conditions.process_context == 'vm':
                 backend.stop_agent()
             phase = 'snapshot' if snapshots is not None else 'archive'
             if snapshots is not None:
                 check_snapshot_workdir(backend)
-            submission = collect_submission(backend, artifacts, exit_code, conditions, snapshots)
+            submission = collect_submission(
+                backend, artifacts, exit_code, conditions, snapshots, diagnostics
+            )
             return submission._replace(output=output)
         except Exception as exc:
             if acting_s is None:
@@ -215,6 +224,7 @@ def run_agent(
             exhausted = ran_out_the_clock(exc, acting_s, time.monotonic() - opened)
             result = failure_result(exc, sandbox.id, exhausted=exhausted)
             result.metrics = failure_metrics(phase, exc)
+            result.stderr = '\n'.join(filter(None, (*diagnostics, result.stderr)))
             return answer_graded(with_conditions(result, conditions))
     finally:
         sandbox.delete()  # Never raises; a failed delete is logged, not traded for the run.

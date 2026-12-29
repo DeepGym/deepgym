@@ -37,6 +37,7 @@ from pydantic import (
 
 from deepgym.file_hashing import file_sha256
 from deepgym.folder_links import refuse_link_outside
+from deepgym.harbor.collect import CollectHook
 from deepgym.harbor.resources import ResourceTable
 from deepgym.models import DIFFICULTIES, Difficulty, fingerprinting, stays_inside
 from deepgym.sandboxes.protocol import SandboxResources
@@ -167,6 +168,7 @@ class _VerifierTable(_Table):
     environment: _EnvironmentTable | None = None
     environment_mode: VerifierMode | None = None
     env: dict[str, str] = Field(default_factory=dict)
+    collect: tuple[CollectHook, ...] = ()
 
     @field_validator('env')
     @classmethod
@@ -272,6 +274,9 @@ class HarborTask(BaseModel):
 
     verifier_env: dict[str, str] = Field(default_factory=dict)
     """Variables task.toml's ``[verifier].env`` gives tests/test.sh, on top of the basics."""
+
+    collect_hooks: tuple[CollectHook, ...] = ()
+    """Commands that ``[[verifier.collect]]`` runs in the agent's sandbox once the agent is done."""
 
     tests: dict[str, bytes]
     """Files under tests/ by relative path, uploaded to /tests only for grading."""
@@ -450,6 +455,7 @@ class HarborTask(BaseModel):
                 verifier_docker_image=verifier.docker_image if verifier else None,
                 verifier_workdir=verifier.workdir if verifier else None,
                 verifier_env=config.verifier.env,
+                collect_hooks=config.verifier.collect,
                 tests=_read_tree(path, 'tests'),
                 solution=_read_tree(path, 'solution'),
             )

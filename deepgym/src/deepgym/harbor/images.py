@@ -40,7 +40,8 @@ def _build(dg: DeepGym, task: HarborTask) -> tuple[str, str | None]:
 
 
 def agent_image(env: HarborEnvironment, dg: DeepGym) -> HarborEnvironment:
-    """Keep task overrides and already resolved images, including their user."""
+    """Keep task overrides and already resolved images, including their user. A collect hook
+    without a user gets the image's, as the agent does."""
     task = env.harbor_task
     image = env.image
     if not image:
@@ -53,18 +54,22 @@ def agent_image(env: HarborEnvironment, dg: DeepGym) -> HarborEnvironment:
         from deepgym.sandboxes.e2b.images import image_template
 
         image, default_user = image_template(image, task.resources)
-    elif task.agent_user is not None:
+    elif task.agent_user is not None and all(hook.user for hook in task.collect_hooks):
         return env
     else:
         from deepgym.sandboxes.registry import resolve_image
 
         image, _, default_user = resolve_image(image)
-    if dg.backend in ('e2b', 'modal') and task.agent_user is None and not dg.strict:
-        if default_user is None:
+    if dg.backend in ('e2b', 'modal') and not dg.strict:
+        if (user := default_user if task.agent_user is None else task.agent_user) is None:
             raise IncompatibleTaskError(
                 'Unknown image USER. Set [agent].user or use strict=True on E2B'
             )
-        task = task.model_copy(update={'agent_user': default_user})
+        hooks = tuple(
+            hook.model_copy(update={'user': hook.user or default_user})
+            for hook in task.collect_hooks
+        )
+        task = task.model_copy(update={'agent_user': user, 'collect_hooks': hooks})
     return env.model_copy(update={'image': image, 'harbor_task': task})
 
 

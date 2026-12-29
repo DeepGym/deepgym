@@ -135,7 +135,8 @@ sandbox boundary, `process_context` is `sandbox`. Both use the unprivileged
 account and keep the agent offline.
 
 When Harbor records a sandbox failure, `metrics['failure_phase']` identifies
-the operation (`agent`, `archive`, `snapshot`, `grader`, `grader_setup` or `reward`).
+the operation (`agent`, `collect` for the task's [collect hooks](importers.md#collect-hooks),
+`archive`, `snapshot`, `grader`, `grader_setup` or `reward`).
 `metrics['failure_kind']` names the cause, such as `OSError` or `HTTP 503`.
 Check `has_verdict` to distinguish a judged zero from a provider outage.
 

@@ -186,7 +186,7 @@ def test_capture_refuses_an_active_agent(service: StandIn, tmp_path: Path) -> No
         session.start()
         assert isinstance(session._backend, SandboxBackend)
         with pytest.raises(DeepGymError, match='active agent'):
-            collect_submission(session._backend, None, 0, session.trajectory.harbor, snapshots)
+            collect_submission(session._backend, None, 0, session.trajectory.harbor, snapshots, [])
 
 
 def test_supervisor_stops_remaining_children(monkeypatch: pytest.MonkeyPatch) -> None:

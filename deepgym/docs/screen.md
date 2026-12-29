@@ -223,7 +223,8 @@ null for a provider that sets none (see
 `verifier_network`, `agent_timeout_sec` (null when the task sets none) and
 `verifier_timeout_sec`, the `agent_network_set`, `verifier_network_set` and
 `verifier_timeout_set` flags (false where Harbor's default applies), `unknown_keys`,
-each ignored key with the closest known key or null, and `services_out_of_reach`, true when
+each ignored key with the closest known key or null, `unused`, what Harbor follows in the task
+and DeepGym doesn't, and `services_out_of_reach`, true when
 the tests name `localhost` and on E2B may not reach
 [a service they need](environments/importers.md#tests-that-need-a-service). Its
 `schema_version` is 4: version 3

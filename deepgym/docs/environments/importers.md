@@ -274,6 +274,9 @@ task did not declare `/logs/artifacts` and it can't be handed over, because it i
 large or does not fit for instance, the tests run without it, and `stderr` has a line
 that starts with `Not handed over to the tests`.
 
+What else the tests need, a [collect hook](#collect-hooks) of the task can write into a
+file.
+
 On E2B, a task with no artifact paths and no separate verifier environment uses
 a full VM snapshot, including memory and disk. This includes an explicit empty
 artifact list. DeepGym checks the working directory before capture. The fresh
@@ -403,6 +406,40 @@ preserves that reward, records the solve status in `metrics['agent_exit_code']`
 and sets `error_type` to `solution_error`. Such a run cannot establish clean
 zero-reward shortcut coverage.
 
+### Collect hooks
+
+A task can name commands that run once the agent is done and before its outputs are taken,
+Harbor's collect hooks. They write what else the tests need into files, such as the agent's
+changes as a patch, or what a database holds:
+
+```toml
+artifacts = ["/logs/artifacts/changes.patch"]
+
+[[verifier.collect]]
+command = "git diff HEAD > /logs/artifacts/changes.patch"
+timeout_sec = 30  # 60 if you don't set it
+user = "root"     # the image's USER if you don't set it
+```
+
+They run in their order, in the agent's work directory and with its network, each with a time
+limit of its own. They also run after an agent that failed or ran out of time. What a hook
+leaves running serves the ones after it and is stopped after the last.
+
+As in Harbor, the run goes on after a hook that fails, and the tests may then miss its file.
+`stderr` names each such hook before the outputs, with its exit code or its limit and the end
+of what it printed.
+
+A few things differ from Harbor:
+
+- DeepGym starts no compose services. A hook for another `service` than `main` does not run,
+  and `stderr` says so.
+- In a CLI session the hooks run when the CLI has ended with all that it started, so they can't
+  ask a server that it left running. After a script they can.
+- When the grader [resumes the agent's machine](#harbor-images-and-network) and the agent isn't
+  root, every hook runs as the agent's user.
+- An isolated agent, as in Docker, has an account that DeepGym makes. A hook that names no
+  `user` runs as root there.
+
 ### Tests that need a service
 
 On E2B, tests with `no-network` run in a network of their own when the grader resumes the
@@ -441,8 +478,8 @@ reference doesn't get full marks.
 
 `deepgym harbor import` prints, under each task that parses, the network and the timeout its
 agent and its verifier get, each marked `set` when task.toml sets it and `default` when
-Harbor's default applies. Warnings follow, one for each key DeepGym ignores, one when the
-agent's network is Harbor's default and one when the tests may not reach
+Harbor's default applies. Warnings follow, one for each key DeepGym ignores or doesn't use,
+one when the agent's network is Harbor's default and one when the tests may not reach
 [a service they need](#tests-that-need-a-service):
 
 ```text
@@ -460,9 +497,14 @@ header (see [Read the report](../screen.md#read-the-report)).
 
 - Harbor loads a task.toml without the keys it doesn't know, and its linter reports
   each one. DeepGym loads it the same way and names each such key in the top level,
-  `[environment]`, `[agent]`, `[verifier]`, `[verifier.environment]` and the artifact
-  tables, with the closest key Harbor knows when one is close. A misspelled key changes
-  nothing: `timout_sec` leaves the agent's timeout unset.
+  `[environment]`, `[agent]`, `[verifier]`, `[verifier.environment]`, the artifact
+  tables and the collect hooks, with the closest key Harbor knows when one is close. A
+  misspelled key changes nothing: `timout_sec` leaves the agent's timeout unset.
+- Some things that Harbor follows, DeepGym doesn't use. A warning names each one that a task
+  has, as its score can depend on it: `env`, `healthcheck`, `gpus`, `tpu` and `allowed_hosts`
+  in `[environment]` and `[verifier.environment]`, `mcp_servers` and `skills_dir` in
+  `[environment]`, `allowed_hosts` in `[agent]` and `[verifier]`, `user` in `[verifier]` (the
+  tests run as root), `env` in `[solution]`, and the file `environment/docker-compose.yaml`.
 - `difficulty` under `[metadata]` is the maker's word. DeepGym shows it if it is `easy`,
   `medium` or `hard`, and a registered task is in the [suite](built-ins.md#suites) of that
   name. It changes nothing of a run.

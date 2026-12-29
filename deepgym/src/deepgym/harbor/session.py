@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from deepgym.cli_runtime import CLI_EGRESS_HOSTS, CliExecution, CliRequest, EventObserver
 from deepgym.exceptions import DeepGymError, IncompatibleTaskError
 from deepgym.harbor.agent import agent_backend, collect_submission
+from deepgym.harbor.collect import run_hooks
 from deepgym.harbor.environment import HarborEnvironment
 from deepgym.harbor.outcomes import failure_metrics, with_conditions
 from deepgym.harbor.snapshot import check_snapshot_workdir
@@ -99,20 +100,26 @@ class HarborSession(Session):
         final = self.trajectory.final_observation
         metadata = final.metadata or {} if final else {}
         status = None if metadata.get('stop_reason') == 'time_budget' else metadata.get('exit_code')
+        task = self._grader.harbor_task
+        diagnostics: list[str] = []
+        phase = 'collect'
         with ExitStack() as snapshots:
             try:
+                run_hooks(self._backend, task, self._conditions, diagnostics)
+                phase = 'snapshot' if self._snapshot else 'archive'
                 if self._snapshot:
                     check_snapshot_workdir(self._backend)
                 agent = collect_submission(
                     self._backend,
-                    self._grader.harbor_task.resolved_artifacts(self._backend.workdir),
+                    task.resolved_artifacts(self._backend.workdir),
                     status,
                     self._conditions,
                     snapshots if self._snapshot else None,
+                    diagnostics,
                 )
-            except Exception as exc:
-                return self._grading_failure(exc, 'snapshot' if self._snapshot else 'archive')
-            try:
+                phase = 'grader'
                 return self._grader.grade_submission(self._dg, agent, started)
             except Exception as exc:
-                return self._grading_failure(exc, 'grader')
+                result = self._grading_failure(exc, phase)
+                result.stderr = '\n'.join(filter(None, (*diagnostics, result.stderr)))
+                return result

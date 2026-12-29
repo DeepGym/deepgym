@@ -13,6 +13,8 @@ from deepgym import process_output
 from deepgym.process_output import Printed, output_of
 from tests.test_left_processes import _ending_it, _leaves
 
+_LOOKS = pytest.mark.parametrize('look', [0, 0.1], ids=['nothing-read-before', 'read-as-it-comes'])
+
 
 def _started(*command: str, **variables: str) -> subprocess.Popen[str]:
     return subprocess.Popen(
@@ -26,7 +28,7 @@ def _started(*command: str, **variables: str) -> subprocess.Popen[str]:
     )
 
 
-@pytest.mark.parametrize('look', [0, 0.1], ids=['nothing-read-before', 'read-as-it-comes'])
+@_LOOKS
 def test_the_last_that_a_program_prints_counts(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, look: float
 ) -> None:
@@ -48,10 +50,12 @@ def test_a_program_that_ends_just_after_a_look_may_have_closed_its_output() -> N
     assert output_of(leader, 30) == ('out\n', 'err\n')
 
 
+@_LOOKS
 @pytest.mark.parametrize('lives_on', [False, True])
 def test_a_program_may_close_one_output_before_it_ends(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lives_on: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lives_on: bool, look: float
 ) -> None:
+    monkeypatch.setattr(process_output, '_LOOK_S', look)
     readers = []
     monkeypatch.setattr(threading.Thread, 'start', lambda reader: readers.append(reader))
     pid_file = tmp_path / 'pid'
@@ -61,7 +65,10 @@ def test_a_program_may_close_one_output_before_it_ends(
         program = _leaves(['sleep', '20'], prints, **options)
         leader = _started(sys.executable, '-c', program, PID_FILE=str(pid_file))
         assert output_of(leader, 30, lives_on=lives_on) == ('out', 'err')
-    assert len(readers) == lives_on  # for the other output
+    assert bool(readers) == lives_on
+    for reader in readers:  # the closed output has one too, if no look came before the end
+        reader.run()  # and it ends, as nothing holds an output any more
+    assert leader.stdout.closed and leader.stderr.closed
 
 
 async def test_the_loop_reads_what_is_printed_until_nothing_holds_the_pipe() -> None:

@@ -713,7 +713,9 @@ _JOB = JudgeJob.for_environment(Environment(task='t', verifier_code='return 1.0'
 
 
 def test_judge_fails_closed_when_it_cannot_go_offline() -> None:
-    box = FakeSandbox(network_blocked=False, answers=[('useradd', '0 999 987 /usr/bin/python3 0')])
+    box = FakeSandbox(
+        network_blocked=False, answers=[('useradd', '0 999 987 /usr/bin/python3 0 -cap_0')]
+    )
     with pytest.raises(SandboxError, match='network'):
         run_judge_in_sandbox(box, _JOB)
 
@@ -722,7 +724,7 @@ def test_judge_trusts_a_provider_that_blocks_the_network() -> None:
     box = FakeSandbox(
         network_blocked=True,
         answers=[
-            ('useradd', '0 999 987 /usr/bin/python3 0'),
+            ('useradd', '0 999 987 /usr/bin/python3 0 -cap_0'),
             ('DEEPGYM_LIMIT', '{"score": 1.0, "passed": true}'),
         ],
     )
@@ -730,11 +732,12 @@ def test_judge_trusts_a_provider_that_blocks_the_network() -> None:
 
 
 # agent and verifier uid/gid; 0 and '- -': no sudo, so no solver and no deepgym_solution
-# for verifiers; the setpriv, nsenter and sudo paths; then the work directory as realpath
-# prints it.
+# for verifiers; the setpriv, nsenter and sudo paths; the capabilities to take away, for a kernel
+# with two; then the work directory as realpath prints it.
 _USERS = (
     'useradd',
-    '997 997 996 996 0 - - /usr/bin/setpriv /usr/bin/nsenter /usr/bin/sudo\n/tmp/deepgym',
+    '997 997 996 996 0 - - /usr/bin/setpriv /usr/bin/nsenter /usr/bin/sudo -cap_0,-cap_1\n'
+    '/tmp/deepgym',
 )
 
 
@@ -1101,7 +1104,9 @@ def test_a_step_verifier_upload_the_provider_refuses_has_no_verdict(status: int)
 
 @pytest.mark.parametrize('ids', ['0 997 996 996', '997 997 996 0'], ids=['agent', 'group'])
 def test_session_refuses_root_ids_for_its_users(ids: str) -> None:
-    output = f'{ids} 0 - - /usr/bin/setpriv /usr/bin/nsenter /usr/bin/sudo\n/tmp/deepgym'
+    output = (
+        f'{ids} 0 - - /usr/bin/setpriv /usr/bin/nsenter /usr/bin/sudo -cap_0,-cap_1\n/tmp/deepgym'
+    )
     box = FakeSandbox(network_blocked=True, answers=[('useradd', output)])
     with pytest.raises(SandboxError, match='root'):
         SandboxBackend(box)
@@ -1161,14 +1166,14 @@ def test_session_solver_rule_is_checked_installed_whole_and_pinned() -> None:
     assert '> /etc/sudoers.d/deepgym' not in setup
     assert 'visudo -cqf' in setup and '/etc/sudoers.d/deepgym' in setup
     assert (
-        'NOPASSWD: %s --reuid=%s --regid=%s --clear-groups --inh-caps=-all '
-        '--bounding-set=-all --no-new-privs -- *' in setup
+        'NOPASSWD: %s --reuid=%s --regid=%s --clear-groups --inh-caps=%s '
+        '--bounding-set=%s --no-new-privs -- *' in setup
     )
     prefix = json.loads(backend._runtime_env['DEEPGYM_ISOLATION'])['prefix']
     assert prefix == [
         '/usr/bin/sudo', '-n', '-u', 'root', '--', '/usr/bin/setpriv', '--reuid=995',
-        '--regid=985', '--clear-groups', '--inh-caps=-all', '--bounding-set=-all',
-        '--no-new-privs', '--',
+        '--regid=985', '--clear-groups', '--inh-caps=-cap_0,-cap_1',
+        '--bounding-set=-cap_0,-cap_1', '--no-new-privs', '--',
     ]  # fmt: skip
 
 
@@ -1183,11 +1188,11 @@ def test_session_proves_the_trusted_path_sealed_once_at_setup() -> None:
     backend.verify('print(1)', timeout=5)
     checks = [i for i, c in enumerate(box.commands) if _SEALED_NEEDLE in c]
     handover = next(i for i, c in enumerate(box.commands) if 'chown -R dgagent:' in c)
-    as_agent = next(i for i, c in enumerate(box.commands) if '--reuid=997' in c)
-    assert len(checks) == 1 and handover < checks[0] < as_agent
+    agents_first = next(i for i, c in enumerate(box.commands) if 'chmod 777' in c)
+    assert len(checks) == 1 and handover < checks[0] == agents_first - 1
     folders = ' '.join(TRUSTED_PATH.split(':'))
-    assert shlex.split(box.commands[checks[0]])[-1] == (
-        f'python3 -I -c {shlex.quote(_SEALED_PATH_CHECK)} {folders}'
+    assert shlex.split(box.commands[checks[0]])[-1].endswith(
+        f'\npython3 -I -c {shlex.quote(_SEALED_PATH_CHECK)} {folders}'
     )
 
 
@@ -1220,7 +1225,7 @@ def test_session_refuses_the_sandbox_unless_the_check_passes_cleanly(
     with pytest.raises(SandboxError, match='Refusing the sandbox'):
         SandboxBackend(box)
     assert box.deleted
-    assert not any('--reuid=997' in c for c in box.commands)
+    assert _SEALED_NEEDLE in box.commands[-1]
 
 
 def test_session_closes_sandbox_when_setup_fails() -> None:
@@ -1238,7 +1243,7 @@ def test_async_daytona_judge_fails_closed_when_it_cannot_go_offline() -> None:
 
     class Process:
         async def exec(self, command: str, **kwargs: object) -> object:
-            return types.SimpleNamespace(exit_code=0, result='0 999 987 /usr/bin/python3 0')
+            return types.SimpleNamespace(exit_code=0, result='0 999 987 /usr/bin/python3 0 -cap_0')
 
     class Files:
         async def upload_file(self, content: bytes, path: str) -> None:
@@ -1254,7 +1259,9 @@ def test_async_daytona_judge_fails_closed_when_it_cannot_go_offline() -> None:
 def test_judge_refuses_to_run_as_the_solver(use_async: bool) -> None:
     """An image whose default user is already the solver account would hand the judge's
     private tree to the solution: no verdict, before the solution runs."""
-    as_solver = '999 999 987 /usr/bin/python3 1'  # judge uid, solver uid and gid, python, netns
+    as_solver = (
+        '999 999 987 /usr/bin/python3 1 -cap_0'  # judge uid, solver uid and gid, python, netns
+    )
     if use_async:
         from deepgym.async_core import AsyncDeepGym
 
@@ -1294,7 +1301,7 @@ def test_solver_can_read_its_solution_and_runtime_under_a_strict_umask(tmp_path:
     answer judged on its output would score 0. The judge's own files stay private."""
     root = _moved_in(_JOB, tmp_path)
     # The judge command as root runs it (true stands in for the verifier's Python).
-    command, _ = sandbox_judge(_JOB, '0 999 987 /usr/bin/true 1')
+    command, _ = sandbox_judge(_JOB, '0 999 987 /usr/bin/true 1 -cap_0')
     script = f'umask 077; {command.replace(SANDBOX_ROOT, str(root))}'
     subprocess.run(['/bin/sh', '-c', script], check=True)
 
@@ -1326,7 +1333,7 @@ def test_a_run_has_its_whole_limit_and_no_more(tmp_path: Path) -> None:
     verifier = prepare_verifier(_SAYS_WHAT_IT_HAS, 'script')
     job = JudgeJob(verifier=verifier, solution='', timeout=3, stretch=6)
     root = _moved_in(job, tmp_path)
-    command, _ = sandbox_judge(job, f'0 999 987 {sys.executable} 1')
+    command, _ = sandbox_judge(job, f'0 999 987 {sys.executable} 1 -cap_0')
 
     assert 2.5 < _has(f'umask 077; {command.replace(SANDBOX_ROOT, str(root))}') <= 3
 
@@ -1343,7 +1350,9 @@ def test_so_has_the_verifier_of_a_session(tmp_path: Path) -> None:
 
 
 def test_judge_killed_after_printing_a_pass_is_an_error() -> None:
-    box = FakeSandbox(network_blocked=True, answers=[('useradd', '0 999 987 /usr/bin/python3 0')])
+    box = FakeSandbox(
+        network_blocked=True, answers=[('useradd', '0 999 987 /usr/bin/python3 0 -cap_0')]
+    )
     answer = box.exec
 
     def exec_(command: str, **kwargs: object) -> ExecResult:
@@ -1358,7 +1367,7 @@ def test_judge_killed_after_printing_a_pass_is_an_error() -> None:
 
 
 # The judge's setup output: root judge, solver uid/gid, python, and whether netns works.
-_JUDGE_SETUP = ('useradd', '0 999 987 /usr/bin/python3 0')
+_JUDGE_SETUP = ('useradd', '0 999 987 /usr/bin/python3 0 -cap_0')
 _PASS = '{"score": 1.0, "passed": true}'
 _FAIL = '{"score": 0.0, "passed": false}'
 
@@ -1455,7 +1464,9 @@ def test_async_daytona_judge_parses_stdout_only(tmp_path: Path) -> None:
     class Process:
         async def exec(self, command: str, **kwargs: object) -> object:
             if 'useradd' in command:
-                return types.SimpleNamespace(exit_code=0, result='0 999 987 /usr/bin/python3 1')
+                return types.SimpleNamespace(
+                    exit_code=0, result='0 999 987 /usr/bin/python3 1 -cap_0'
+                )
             if 'id -u' in command:  # an image whose default user is root
                 return types.SimpleNamespace(exit_code=0, result='root')
             # Daytona runs no shell of its own and returns one stream.
@@ -1490,7 +1501,7 @@ def test_async_daytona_judge_provider_failure_is_a_sandbox_error() -> None:
         async def exec(self, command: str, **kwargs: object) -> object:
             if 'DEEPGYM_LIMIT' in command:
                 raise ConnectionError('Daytona API unreachable')
-            return types.SimpleNamespace(exit_code=0, result='0 999 987 /usr/bin/python3 1')
+            return types.SimpleNamespace(exit_code=0, result='0 999 987 /usr/bin/python3 1 -cap_0')
 
     client = AsyncDeepGym(mode='local')
     with pytest.raises(SandboxError, match='unreachable'):
@@ -1519,7 +1530,7 @@ _DEATHS = pytest.mark.parametrize(
 _UNDATED_DEATHS = pytest.mark.parametrize(
     'phase', ['useradd', 'DEEPGYM_LIMIT'], ids=['during_setup', 'during_the_verifier_run']
 )
-_SETUP_OUTPUT = '0 999 987 /usr/bin/python3 1'
+_SETUP_OUTPUT = '0 999 987 /usr/bin/python3 1 -cap_0'
 
 
 def _printed(announced: bool) -> str:
@@ -2110,7 +2121,8 @@ _STAGE = ('mktemp -d', '/tmp/tmp.stage')
 # 1 then the solver's uid and gid: sudo exists, so the verifier can start deepgym_solution.
 _DAYTONA_USERS = (
     'useradd',
-    '997 997 996 996 1 995 985 /usr/bin/setpriv /usr/bin/nsenter /usr/bin/sudo\n/tmp/deepgym',
+    '997 997 996 996 1 995 985 /usr/bin/setpriv /usr/bin/nsenter /usr/bin/sudo -cap_0,-cap_1\n'
+    '/tmp/deepgym',
 )
 
 

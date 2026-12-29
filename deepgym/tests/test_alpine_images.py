@@ -36,7 +36,7 @@ _NOTHING = (
 
 
 def test_a_judge_reads_its_setup_between_a_greeting_and_a_warning() -> None:
-    said = '0 999 987 /usr/bin/python3 1\n'
+    said = '0 999 987 /usr/bin/python3 1 -cap_0\n'
     assert sandbox_isolation(_GREETS + said + _WARNS) == sandbox_isolation(said)
 
 
@@ -50,7 +50,7 @@ def test_a_session_reads_its_setup_between_a_greeting_and_a_warning() -> None:
 @pytest.mark.parametrize(
     ('said', 'error'),
     [
-        ('0 999 987  1\n', 'The image has no python3, which runs the verifier'),
+        ('0 999 987  1 -cap_0\n', 'The image has no python3, which runs the verifier'),
         ('', f'The judge setup gave no users: {_WARNS}'),
     ],
     ids=['no python', 'cut off'],

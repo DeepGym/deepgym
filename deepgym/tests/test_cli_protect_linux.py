@@ -6,7 +6,6 @@ unshare, which CI's Ubuntu runners have."""
 import json
 import os
 import pwd
-import shlex
 import shutil
 import subprocess
 import sys
@@ -17,7 +16,7 @@ import pytest
 
 from deepgym import _cli_protect, _cli_worker
 from deepgym.sandboxes import sealed_path
-from deepgym.session import _drop_to
+from deepgym.sandboxes.setpriv import READ_CAPS, drop_to
 
 pytestmark = pytest.mark.xdist_group('cli-protect-root')
 
@@ -88,7 +87,9 @@ def _supervise(top: Path, command: str, provider: str) -> tuple[dict, str]:
     for source, name in [(_cli_worker, 'worker.py'), (_cli_protect, '_cli_protect.py'),
                          (sealed_path, 'sealed_path.py')]:  # fmt: skip
         _root('install', '-m', '600', source.__file__, str(run / name))
-    drop = shlex.split(_drop_to(shutil.which('setpriv'), str(agent.pw_uid), str(agent.pw_gid)))
+    caps = subprocess.run(['sh', '-c', f'{READ_CAPS}echo $no_caps'], capture_output=True, text=True)
+    ids = str(agent.pw_uid), str(agent.pw_gid)
+    drop = drop_to(shutil.which('setpriv'), *ids, caps.stdout.strip())
     unshare = ['/usr/bin/unshare', '--pid', '--fork', '--mount-proc', '--kill-child=KILL', '--']
     config = {
         'argv': [command, '-I', '-c', _CLI], 'env': {'PATH': f'{top}/bin:/usr/bin:/bin'},

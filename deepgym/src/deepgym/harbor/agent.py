@@ -90,6 +90,7 @@ def agent_backend(
         vm_user=conditions.agent_user if conditions.process_context == 'vm' else None,
         # A grader with this image unpacks the tests in it. For one of its own, Python packs here.
         packs=packs or not task.has_own_grader,
+        by_path=task.takes_from(workdir),
     )
     try:
         backend.output_dir = make_folder(backend, task.name)

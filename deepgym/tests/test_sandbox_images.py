@@ -27,9 +27,10 @@ def _recorded_opens(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
             answers=[
                 (
                     'realpath',
-                    '997 997 996 996 0 - - /usr/bin/setpriv /usr/bin/nsenter -\n/tmp/deepgym',
+                    '997 997 996 996 0 - - /usr/bin/setpriv /usr/bin/nsenter - -cap_0,-cap_1\n'
+                    '/tmp/deepgym',
                 ),
-                ('useradd', '0 999 987 /usr/bin/python3 0'),
+                ('useradd', '0 999 987 /usr/bin/python3 0 -cap_0'),
                 ('DEEPGYM_LIMIT', '{"score": 1.0, "passed": true}'),
             ],
         )

@@ -21,7 +21,7 @@ from deepgym.exceptions import SandboxError
 from deepgym.harbor.collect_runner import KEPT_BYTES, MARK
 from deepgym.models import HarborConditions
 from deepgym.sandboxes import ExecResult
-from deepgym.session import SandboxBackend, _drop_to, _standalone, _vm_account
+from deepgym.session import SandboxBackend, _standalone, _vm_account
 
 if TYPE_CHECKING:
     from deepgym.harbor.task import HarborTask
@@ -124,7 +124,7 @@ def _account(
     if uid == '0' and agent.uid:
         # Git trusts a repository of another user only if root names that user here.
         env = {**env, 'SUDO_UID': str(agent.uid)}
-    return _Account(_drop_to('setpriv', uid, gid, allow_sudo=True), int(uid), env)
+    return _Account(backend._drop_to(uid, gid, allow_sudo=True), int(uid), env)
 
 
 def _run(

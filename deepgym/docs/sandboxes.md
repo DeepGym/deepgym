@@ -299,7 +299,8 @@ env = Environment(task=..., verifier_code=..., image='python:3.11-slim')
 - The image must run as root and have python3, bash, useradd, util-linux (setpriv, unshare,
   nsenter, mount) and GNU coreutils. The official `python` images do; plain `debian` and
   `ubuntu` images lack python3. An Alpine image needs
-  `RUN apk add --no-cache bash coreutils python3 shadow util-linux`.
+  `RUN apk add --no-cache bash coreutils python3 shadow util-linux`. On Ubuntu 18.04, setpriv is
+  a package of its own, `setpriv`.
 - On Daytona the image's default user may instead be a passwordless sudoer, as on
   Daytona's own snapshots: `DeepGym` and `AsyncDeepGym` both run the judge as root
   through sudo. A judge that would run as the solution's own user ends the run without a

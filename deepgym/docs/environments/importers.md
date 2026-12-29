@@ -679,7 +679,11 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
 - The agent owns its work directory (`[environment].workdir`, else the image's WORKDIR).
   With an explicit artifact list it can work in the shared `/tmp` and submit individual
   paths there, such as `/tmp/answer.json`. Shared `/tmp` keeps its original ownership.
-  The root directory, root's home and system directories are reserved.
+  The root directory, root's home and system directories are reserved. If files are handed over
+  from the work directory, all of it or an output in it, every folder above it has to let all
+  users through, and in strict mode always. A home folder that `useradd -m` makes on Ubuntu
+  does not: for a work directory `/home/dev/app` the image needs `RUN chmod o+x /home/dev`.
+  Without it a run ends without a score and says so.
 - Every command DeepGym runs as root clears the whole image environment at the provider,
   so no image variable (`LD_PRELOAD`, `BASH_ENV`, `GCONV_PATH`, ...) can point root at a
   file the agent wrote. `test.sh` gets only PATH entries that resolve, in the sandbox,

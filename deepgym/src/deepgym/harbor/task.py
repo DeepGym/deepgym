@@ -380,6 +380,16 @@ class HarborTask(BaseModel):
             return ((check_workdir(workdir, HARNESS_PATHS), ()),)
         return None
 
+    def takes_from(self, workdir: str) -> bool:
+        """Whether files from *workdir* are handed over: all of it, or an output that lies in it or
+        holds it."""
+        outputs = self.resolved_artifacts(workdir)
+        folder = PurePosixPath(workdir)
+        sources = [PurePosixPath(source) for source, _ in outputs or ()]
+        return outputs is None or any(
+            source.is_relative_to(folder) or folder.is_relative_to(source) for source in sources
+        )
+
     @property
     def dockerfile(self) -> Path | None:
         """``environment/Dockerfile`` if the task has one."""

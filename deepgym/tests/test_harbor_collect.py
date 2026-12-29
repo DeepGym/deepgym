@@ -181,8 +181,10 @@ def test_beside_an_isolated_agent_each_runs_as_the_task_says(
     update = hooks({'command': 'x', 'user': hooks_user}, agent_user=agents, **OUTPUT)
     task = HarborTask.model_validate({**HarborTask.from_dir(HELLO).model_dump(), **update})
     graded(local_dg, monkeypatch, box, dict(task))
-    ran_as, env = account(calls(box)[0])
+    [call] = calls(box)
+    ran_as, env = account(call)
     assert (ran_as, env['HOME'], env.get('SUDO_UID')) == (uid, home, sudo_uid)
+    assert ('--no-new-privs' in call['argv']) is (uid == AGENT)  # the others are the image's own
     # The agent's user reads the outputs, and only another account of the image needs the folder.
     owned = [_inner(c) for c in box.commands if 'chown -hR' in _inner(c)]
     assert owned == ([] if uid == AGENT else [f'chown -hR {AGENT} {FOLDER} /out/dump.sql'])

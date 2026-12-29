@@ -36,7 +36,7 @@ from deepgym.session import _FREE, SandboxBackend
 from tests.test_harbor import BUILT, HELLO
 from tests.test_sandboxes import _SEALED_NEEDLE, FakeSandbox
 
-_IDS = '997 997 996 996 0 - - /usr/bin/setpriv /usr/bin/nsenter -'
+_IDS = '997 997 996 996 0 - - /usr/bin/setpriv /usr/bin/nsenter - -cap_0,-cap_1'
 _WORKSPACE = pack_files({'hello.txt': b'hello\n'})
 _ENCODED = ('base64 /opt', base64.b64encode(_WORKSPACE).decode())
 _PASS = ('for name in reward.json', 'reward.txt\n1\n')

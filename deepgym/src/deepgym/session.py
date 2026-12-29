@@ -110,6 +110,7 @@ from deepgym.sandboxes import (
 )
 from deepgym.sandboxes.desktop import DISPLAY
 from deepgym.sandboxes.image_steps import setup_failure
+from deepgym.sandboxes.setpriv import READ_CAPS, drop_to, must_start
 from deepgym.solution_runtime import MIN_FREE_BYTES, MIN_FREE_INODES
 from deepgym.tools import HttpTool, lost_response, redact, run_command
 from deepgym.verifier_template import guard_crashes
@@ -571,11 +572,10 @@ os.execvp('sleep', ['sleep', 'infinity'])
 # supplementary groups (sudo would otherwise restore an image group membership) and sets
 # no-new-privs and an empty bounding set before exec. The rule pins every setpriv argument
 # but the command, so it can only drop to the solver. A printf format: the %s are setpriv's
-# path and the solver's uid and gid, and it must match :func:`_drop_to` argument for argument.
+# path, the solver's uid and gid, and twice the capabilities, with a backslash before each comma,
+# which would otherwise end the command.
 _SUDOERS_RULE = (
-    f'{_VERIFIER_USER} ALL=(root) NOPASSWD: '
-    '%s --reuid=%s --regid=%s --clear-groups --inh-caps=-all '
-    '--bounding-set=-all --no-new-privs -- *\\n'
+    f'{_VERIFIER_USER} ALL=(root) NOPASSWD: {" ".join(drop_to("%s", "%s", "%s", "%s"))} *\\n'
 )
 
 # Dropping to a session user must grant that fresh account's rights and nobody else's.
@@ -593,15 +593,24 @@ _HARDEN_DIR = (
     'chown 0:0 "$1"; chmod "$2" "$1"; }'
 )
 
-# The two lines that a session's setup ends with: its users and tools, and where the work directory
-# really is. An image may greet in front of them. A sandbox may return stderr behind them, where
-# useradd warns of an image without /usr/sbin/nologin, such as Alpine's.
-_SETUP_SAID = re.compile(r'^((?:\d+ ){4}[01](?: \S+){5})\n(/.*)$', re.MULTILINE)
+# The two lines that a session's setup ends with: its users, its tools and what takes away the
+# kernel's capabilities, and where the work directory really is. An image may greet in front of
+# them. A sandbox may return stderr behind them, where useradd warns of an image without
+# /usr/sbin/nologin, such as Alpine's.
+_SETUP_SAID = re.compile(r'^((?:\d+ ){4}[01](?: \S+){6})\n(/.*)$', re.MULTILINE)
 
 # The line of a restore that names the places which are free in the clean image, as JSON. It is
 # read out of all that was printed, for the same reasons.
 _FREE = 'deepgym-free-places '
 _FREE_SAID = re.compile(rf'^{_FREE}(\[.*\])$', re.MULTILINE)
+
+# Enters the folder $1, or says which of the folders above it, $2 and on, is closed to this user.
+# DeepGym never opens one itself: its mode is the will of the image's author. If only $1 is closed,
+# that is no obstacle: it is the agent's own, who can open it.
+_ENTERS = (
+    'cd "$1" && exit; shift; for folder; do [ -x "$folder" ] || { echo "$folder is closed to it. '
+    'Open it in the image: RUN chmod o+x $folder"; exit 1; }; done'
+)
 
 # Some small images lack tar or gzip, and no agent may get a 0 for that, so setup packs the staging
 # directory, which is empty then.
@@ -696,6 +705,7 @@ class SandboxBackend:
     across steps while the internet and the host are not.
 
     With *packs*, setup also requires tar and gzip, with which Harbor's files are handed over.
+    With *by_path*, files are taken from the work directory, or put into it, by its path.
 
     The agent owns the work directory, *workdir* (``/tmp/deepgym`` unless given), and
     everything already in it. Every command root runs here resolves binaries through
@@ -723,6 +733,7 @@ class SandboxBackend:
         vm_user: str | None = None,
         reserved: Sequence[str] = (),
         packs: bool = False,
+        by_path: bool = False,
     ) -> None:
         self._sandbox = sandbox
         self.from_snapshot = False
@@ -745,7 +756,9 @@ class SandboxBackend:
             users = sandbox.exec(
                 trusted(
                     'set -eu\n'
-                    "command -v setpriv >/dev/null || { echo 'setpriv missing'; exit 1; }\n"
+                    "command -v setpriv >/dev/null || { echo 'the image has no setpriv. Install "
+                    "util-linux in it, or on Ubuntu 18.04 the package setpriv'; exit 1; }\n"
+                    f'{READ_CAPS}'
                     f'{_HARDEN_DIR}\n'
                     'harden /opt 755\n'
                     f'useradd --system --create-home --home-dir {_AGENT_HOME} '
@@ -764,8 +777,9 @@ class SandboxBackend:
                     # sudo skips names with a dot, so the rule counts only once visudo has
                     # passed it and a rename puts it in place whole, never through a link.
                     '  rule=$(mktemp /etc/sudoers.d/.deepgym.XXXXXX)\n'
-                    f'  printf {shlex.quote(_SUDOERS_RULE)} '
-                    '"$(command -v setpriv)" "$solver_uid" "$solver_gid" > "$rule"\n'
+                    "  caps=$(IFS=,; printf '%s\\\\,' $no_caps); caps=${caps%??}\n"
+                    f'  printf {shlex.quote(_SUDOERS_RULE)} "$(command -v setpriv)" '
+                    '"$solver_uid" "$solver_gid" "$caps" "$caps" > "$rule"\n'
                     '  chmod 440 "$rule"; visudo -cqf "$rule"\n'
                     '  mv -f "$rule" /etc/sudoers.d/deepgym\n'
                     f'  harden {_RUNTIME_DIR} 755\n'
@@ -783,7 +797,7 @@ class SandboxBackend:
                     f'$(id -u {_VERIFIER_USER}) $(id -g {_VERIFIER_USER}) '
                     '$solver $solver_uid $solver_gid '
                     '$(command -v setpriv) $(command -v nsenter || echo -) '
-                    '$(command -v sudo || echo -)"\n'
+                    '$(command -v sudo || echo -) $no_caps"\n'
                     f'realpath {quoted}\n'
                 ),
                 timeout=_TRANSFER_TIMEOUT_S,
@@ -795,7 +809,7 @@ class SandboxBackend:
             ids, real = found[-1].groups()
             self._task_limit = _task_limit(users.output[: found[-1].start()].splitlines())
             (agent_uid, agent_gid, verifier_uid, verifier_gid, solver, solver_uid, solver_gid,
-             setpriv, nsenter, sudo) = ids.split()  # fmt: skip
+             setpriv, nsenter, sudo, no_caps) = ids.split()  # fmt: skip
             # Setup proved them exclusive; this guards the parse before they reach setpriv.
             user_ids = [agent_uid, agent_gid, verifier_uid, verifier_gid]
             if solver == '1':
@@ -823,26 +837,21 @@ class SandboxBackend:
                 )
                 if owned.exit_code != 0:
                     raise SandboxError(f'Could not hand over {self._workdir}: {owned.output}')
-            # Root and verifiers run what TRUSTED_PATH finds, so only root may change any of
-            # it. Checked once the agent owns its work directory, which no folder on it may
-            # lead into; anything but a clean pass refuses the sandbox.
-            self._check_path()
-            self._as_agent = _drop_to(setpriv, agent_uid, agent_gid, allow_sudo=agent_uid == '0')
+            self._setpriv, self._no_caps = setpriv, no_caps
+            self._as_agent = self._drop_to(agent_uid, agent_gid, allow_sudo=agent_uid == '0')
             self._agent_drop = self._as_agent
             self._agent_namespace = ''
             self._as_agent_in_workdir = self._as_agent
             self._nsenter = nsenter
             self._agent_uid = int(agent_uid)
-            self._as_verifier = _drop_to(
-                setpriv, verifier_uid, verifier_gid, allow_sudo=solver == '1'
-            )
+            self._as_verifier = self._drop_to(verifier_uid, verifier_gid, allow_sudo=solver == '1')
             self._runtime_env: dict[str, str] = {}
             if solver == '1':
                 runtime = f'{_RUNTIME_DIR}/{RUNTIME_FILE}'
                 sandbox.upload(RUNTIME_SOURCE.encode('utf-8'), runtime)
                 # sudo runs setpriv as root so it can clear the solver's groups; the pinned
                 # rule allows only this exact drop, so the verifier can't stay root with it.
-                drop = shlex.split(_drop_to(setpriv, solver_uid, solver_gid))
+                drop = shlex.split(self._drop_to(solver_uid, solver_gid))
                 prefix = [sudo, '-n', '-u', 'root', '--', *drop]
                 self._runtime_env = {
                     'DEEPGYM_ISOLATION': json.dumps(
@@ -868,6 +877,11 @@ class SandboxBackend:
             self._chdir = f'/usr/bin/env --chdir={shlex.quote(self._workdir)}'
             if self._offline and not self.vm_context:
                 self._make_agent_namespace()
+            # An agent with a namespace of its own enters its work directory by the path each time.
+            by_path = by_path or bool(own_workdir and self._agent_namespace)
+            # The last command before the agent acts. The agent owns its work directory by now,
+            # which no folder on TRUSTED_PATH may lead into.
+            self._check_path(*self._starts(by_path=by_path and vm_user is None))
         except BaseException:
             self.close()
             raise
@@ -877,18 +891,42 @@ class SandboxBackend:
         """The work directory, as it really is in the sandbox (links resolved)."""
         return self._workdir
 
-    def _check_path(self) -> None:
-        sealed = self._sandbox.exec(
-            trusted(
-                f'{self.python} -I -c {shlex.quote(_SEALED_PATH_CHECK)} '
-                f'{shlex.join(TRUSTED_PATH.split(":"))}'
-            ),
-            cwd='/',
-            env=self._clear,
-            timeout=60,
+    def _drop_to(self, uid: str, gid: str, *, allow_sudo: bool = False) -> str:
+        """Command prefix that drops to *uid*/*gid* here (see :func:`drop_to`)."""
+        return shlex.join(drop_to(self._setpriv, uid, gid, self._no_caps, allow_sudo=allow_sudo))
+
+    def _starts(self, *, by_path: bool) -> list[str]:
+        """Shell that refuses the sandbox unless the agent and a verifier can start a program there,
+        with the prefix that their commands get. Once the agent acts, one that does not start
+        counts as a failure of the agent's, whatever the image lacks.
+
+        With *by_path*, the agent has to enter its work directory by the path too. Any other agent
+        starts in there, and can work below a folder that is closed to it.
+
+        The user for code that a verifier loads is not tried here. Few verifiers need it, Docker
+        blocks the sudo that starts it, and the runtime tries it before it runs any such code.
+        """
+        agent = self._as_agent
+        starts = []
+        if by_path:
+            above = map(str, reversed(PurePosixPath(self._workdir).parents))
+            enters = shlex.join(['bash', '-c', _ENTERS, 'bash', self._workdir, *above])
+            starts.append(must_start('agent', f'{self._offline}{agent} {enters}'))
+            agent = self._as_agent_in_workdir
+        for user, prefix in (('agent', agent), ('verifier', self._as_verifier)):
+            starts.append(must_start(user, f'{self._offline}{prefix} sh -c :'))
+        return starts
+
+    def _check_path(self, *first: str) -> None:
+        """Refuse the sandbox unless the lines of shell *first* pass, and only root may change
+        what TRUSTED_PATH finds, which root and verifiers run."""
+        checked = self.exec_trusted(
+            f'{"".join(first)}{self.python} -I -c {shlex.quote(_SEALED_PATH_CHECK)} '
+            f'{shlex.join(TRUSTED_PATH.split(":"))}',
+            60,
         )
-        if sealed.exit_code != 0 or sealed.output.strip() != sealed_path.SEALED:
-            raise SandboxError(f'Refusing the sandbox: {sealed.output}')
+        if checked.exit_code != 0 or checked.output.strip() != sealed_path.SEALED:
+            raise SandboxError(f'Refusing the sandbox: {checked.output}')
 
     def only_roots(self, folders: Sequence[str]) -> list[str]:
         """Those of *folders* whose programs nobody but root can change."""
@@ -1658,19 +1696,6 @@ def trusted(command: str, env: Mapping[str, str] | None = None) -> str:
 def _assignments(env: Mapping[str, str]) -> str:
     """*env* as arguments of env(1), quoted for a shell."""
     return shlex.join(f'{name}={value}' for name, value in env.items())
-
-
-def _drop_to(setpriv: str, uid: str, gid: str, *, allow_sudo: bool = False) -> str:
-    """Command prefix that drops to *uid*/*gid* with no capabilities, via *setpriv* by path.
-
-    It also sets no-new-privs and empties the bounding set so no setuid binary can
-    regain privileges, unless *allow_sudo*: sudo needs both, and its rules then decide.
-    """
-    lockdown = [] if allow_sudo else ['--bounding-set=-all', '--no-new-privs']
-    return shlex.join([
-        setpriv, f'--reuid={uid}', f'--regid={gid}', '--clear-groups', '--inh-caps=-all',
-        *lockdown, '--',
-    ])  # fmt: skip
 
 
 class Session:

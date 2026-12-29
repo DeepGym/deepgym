@@ -299,8 +299,8 @@ def _daytona(
         if 'DEEPGYM_LIMIT' in command:
             return verify(command, env or {}, timeout)
         as_root = root or command.startswith('/usr/bin/sudo -n -E ')
-        if 'useradd' in command:  # the judge's setup: its uid, the solver's ids, python, netns
-            output = f'{0 if as_root else 1000} 999 987 /usr/bin/python3 1'
+        if 'useradd' in command:  # the judge's setup: see deepgym.judge._SETUP_SAID
+            output = f'{0 if as_root else 1000} 999 987 /usr/bin/python3 1 -cap_0'
         else:  # the root probe; '' for root moving a staged upload into place
             output = ('root' if as_root else _STAGE) if 'id -u' in command else ''
         return types.SimpleNamespace(exit_code=0, result=output)

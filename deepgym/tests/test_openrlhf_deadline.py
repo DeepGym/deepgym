@@ -30,7 +30,7 @@ from tests.test_harbor_isolation import _ENCODED, _IDS, _PROBE
 from tests.test_sandboxes import FakeSandbox, provider_box
 
 _ENV = Environment(task='t', verifier_code='return 1.0\n')
-_JUDGE_USERS = ('useradd', '0 999 987 /usr/bin/python3 0')
+_JUDGE_USERS = ('useradd', '0 999 987 /usr/bin/python3 0 -cap_0')
 
 
 class E2B:

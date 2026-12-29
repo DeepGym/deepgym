@@ -1478,21 +1478,21 @@ def test_sharing_a_workdir_never_follows_symlinks(tmp_path) -> None:
 
 
 def test_sandbox_isolation_goes_offline_or_fails_closed() -> None:
-    offline = sandbox_isolation('0 999 987 /usr/bin/python3 1')[0]['prefix']
+    offline = sandbox_isolation('0 999 987 /usr/bin/python3 1 -cap_0')[0]['prefix']
     assert offline[:3] == ['unshare', '--net', '--']
     # Root brings loopback up from the solution's cwd: no cwd, site or env on its path.
     assert offline[3:7] == ['/usr/bin/python3', '-I', '-S', '-c']
     assert "{'PATH': '/usr/sbin:/usr/bin:/sbin:/bin'}" in offline[7]
-    assert '--bounding-set=-all' in offline
-    assert sandbox_isolation('0 999 987 /usr/bin/python3 0')[0]['prefix'][0] == 'setpriv'
+    assert '--bounding-set=-cap_0' in offline
+    assert sandbox_isolation('0 999 987 /usr/bin/python3 0 -cap_0')[0]['prefix'][0] == 'setpriv'
     with pytest.raises(SandboxError, match='network'):
-        sandbox_isolation('0 999 987 /usr/bin/python3 0', require_offline=True)
+        sandbox_isolation('0 999 987 /usr/bin/python3 0 -cap_0', require_offline=True)
 
 
 @pytest.mark.parametrize('ids', ['0 0', '999 0', '0 987', '-1 987', 'x 987'])
 def test_sandbox_isolation_never_runs_the_solution_as_root(ids: str) -> None:
     with pytest.raises(SandboxError, match='root or an unknown id'):
-        sandbox_isolation(f'0 {ids} /usr/bin/python3 1')
+        sandbox_isolation(f'0 {ids} /usr/bin/python3 1 -cap_0')
 
 
 # Stand-ins for the account tools the judge setup uses, over FAKE_PASSWD and FAKE_GROUP.
@@ -1545,6 +1545,7 @@ def test_judge_setup_runs_the_solution_only_as_an_account_of_its_own(
     tmp_path: Path, passwd: str, group: str, ok: bool
 ) -> None:
     from deepgym.judge import SANDBOX_SETUP
+    from deepgym.sandboxes.setpriv import READ_CAPS
 
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir()
@@ -1567,7 +1568,10 @@ def test_judge_setup_runs_the_solution_only_as_an_account_of_its_own(
 
     if ok:
         assert setup.returncode == 0, setup.stdout + setup.stderr
-        assert '--reuid=998' in sandbox_isolation(setup.stdout)[0]['prefix']
+        prefix = sandbox_isolation(setup.stdout)[0]['prefix']
+        assert '--reuid=998' in prefix
+        caps = subprocess.check_output(['bash', '-c', f'{READ_CAPS}echo "$no_caps"'], text=True)
+        assert f'--bounding-set={caps.strip()}' in prefix
     else:
         assert setup.returncode != 0
         assert 'dgsolver is root or shares an id or a group' in setup.stdout

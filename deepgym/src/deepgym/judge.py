@@ -52,6 +52,7 @@ from deepgym.local_reads import (
     system_trees,
 )
 from deepgym.models import Environment
+from deepgym.sandboxes.setpriv import READ_CAPS, drop_to
 from deepgym.solution_runtime import _NOT_ALONE, LOOPBACK_UP, lock_over_forks
 from deepgym.verifier_template import prepare_verifier, run_first
 
@@ -95,6 +96,7 @@ def ids_are_exclusive(*users: str) -> str:
 # A solver account the image already has is used only if its ids are its own.
 SANDBOX_SETUP = f"""
 set -e
+{READ_CAPS}
 if [ "$(id -u)" = 0 ]; then SUDO=; else SUDO="sudo -n"; fi
 id {SOLVER_USER} >/dev/null 2>&1 || \\
   $SUDO useradd --system --no-create-home --shell /usr/sbin/nologin {SOLVER_USER}
@@ -110,7 +112,7 @@ chmod 711 {SANDBOX_ROOT}/tmp
 # 1 if the solution can get its own (offline) network namespace here.
 netns=0
 command -v setpriv >/dev/null && $SUDO unshare --net true 2>/dev/null && netns=1
-echo "$(id -u) $(id -u {SOLVER_USER}) $(id -g {SOLVER_USER}) $(command -v python3) $netns"
+echo "$(id -u) $(id -u {SOLVER_USER}) $(id -g {SOLVER_USER}) $(command -v python3) $netns $no_caps"
 """
 
 
@@ -630,7 +632,7 @@ os.execvpe(sys.argv[1], sys.argv[1:], {{'PATH': '/usr/sbin:/usr/bin:/sbin:/bin'}
 
 # The line that SANDBOX_SETUP ends with. An image may greet in front of it. A sandbox may return
 # stderr behind it, where useradd warns of an image without /usr/sbin/nologin, such as Alpine's.
-_SETUP_SAID = re.compile(r'^(\d+) (\S+) (\S+) (\S*) ([01])$', re.MULTILINE)
+_SETUP_SAID = re.compile(r'^(\d+) (\S+) (\S+) (\S*) ([01]) (\S+)$', re.MULTILINE)
 
 
 def sandbox_isolation(setup_output: str, *, require_offline: bool = False) -> tuple[dict, str]:
@@ -648,7 +650,7 @@ def sandbox_isolation(setup_output: str, *, require_offline: bool = False) -> tu
     """
     if not (said := _SETUP_SAID.findall(setup_output)):
         raise SandboxError(f'The judge setup gave no users: {setup_output}')
-    judge_uid, uid, gid, python, netns = said[-1]
+    judge_uid, uid, gid, python, netns, no_caps = said[-1]
     if not python:
         raise SandboxError('The image has no python3, which runs the verifier')
     # SANDBOX_SETUP proved the ids exclusive; this guards the parse before it reaches setpriv.
@@ -662,8 +664,7 @@ def sandbox_isolation(setup_output: str, *, require_offline: bool = False) -> tu
             'Cannot cut the solution off the network here; the image needs util-linux '
             '(unshare, setpriv)'
         )
-    drop = ['setpriv', f'--reuid={uid}', f'--regid={gid}', '--clear-groups']
-    drop += ['--inh-caps=-all', '--bounding-set=-all', '--no-new-privs', '--']
+    drop = drop_to('setpriv', uid, gid, no_caps)
     offline: list[str] = []
     if netns == '1':
         offline = ['unshare', '--net', '--', python, '-I', '-S', '-c', _LOOPBACK_UP_THEN_EXEC]
@@ -737,7 +738,9 @@ def sandbox_judge_by_name(job: JudgeJob, workdir: str | None = None) -> tuple[st
     SANDBOX_SETUP itself, so its output isn't known here (an exported Harbor task).
 
     The solver is named rather than numbered (setpriv takes either) and gets no network
-    namespace of its own: the sandbox itself must be offline. *workdir* is as in
+    namespace of its own: the sandbox itself must be offline. Its prefix holds the name of the
+    setup's ``$no_caps`` in place of what the kernel there has. *workdir* is as in
     :func:`sandbox_judge`.
     """
-    return sandbox_judge(job, f'0 {SOLVER_USER} {SOLVER_USER} python3 0', workdir=workdir)
+    setup = f'0 {SOLVER_USER} {SOLVER_USER} python3 0 $no_caps'
+    return sandbox_judge(job, setup, workdir=workdir)

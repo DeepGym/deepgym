@@ -169,13 +169,13 @@ def test_an_exported_task_goes_by_the_clock() -> None:
 
 
 def test_the_judge_knows_whose_processes_a_sandbox_runs() -> None:
-    assert sandbox_isolation('0 999 987 /usr/bin/python3 1')[0]['uid'] == 999
+    assert sandbox_isolation('0 999 987 /usr/bin/python3 1 -cap_0')[0]['uid'] == 999
 
 
 def test_every_provider_gives_the_judge_the_whole_time_of_a_run() -> None:
     # Each runs the judge through one of these two, which says how long that may take.
     asked, passes = [], '{"score": 1.0, "passed": true}'
-    users = '0 999 987 /usr/bin/python3 1'
+    users = '0 999 987 /usr/bin/python3 1 -cap_0'
 
     class Box(FakeSandbox):
         def exec(self, command: str, **options: object) -> ExecResult:

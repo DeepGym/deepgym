@@ -132,6 +132,11 @@ _VERIFIER_USER = 'dgverifier'
 _ADD_USER = 'useradd --system --no-create-home --shell /usr/sbin/nologin'
 # Root-only directory where file writes are staged before the session user copies them.
 _STAGING_DIR = '/opt/deepgym-staging'
+# The longest command that goes on a command line, once a provider has quoted it. Linux takes
+# 128 KB in one argument, and Modal's client 64 KB in all.
+_MAX_COMMAND_LINE = 32 << 10
+# Runs the bash command on its stdin as if it were on the command line, with no input of its own.
+_COMMAND_ON_STDIN = '_command=$(/bin/cat) || exit; exec < /dev/null; eval "$_command"'
 # Verifier scripts: readable by the verifier user only.
 _VERIFIER_DIR = '/opt/deepgym-verifier'
 # What deepgym_solution notes of the code that it has at work: the verifier user's alone.
@@ -378,7 +383,9 @@ class LocalBackend:
         Raises:
             TimeoutError: If the command exceeds *timeout* seconds.
         """
-        return _joined(self._run(command, timeout, env))
+        if _fits_command_line(command):
+            return _joined(self._run(command, timeout, env))
+        return _joined(self._run(_COMMAND_ON_STDIN, timeout, env, command))
 
     def exec_input(self, command: str, data: str, timeout: float) -> ExecResult:
         """Run *command* as :meth:`exec` does, with *data* on its stdin.
@@ -1016,12 +1023,30 @@ class SandboxBackend:
         :data:`AGENT_TASKS`). The agent lowers its own limit, so neither the command nor
         anything it starts can raise it again.
 
+        One that can't go on a command line, such as a long one, comes on stdin, from a file that
+        only root can read and that is deleted before the command starts. If the sandbox doesn't
+        take that file, as on a full disk, the command fails with exit code 126, as one that can't
+        be started; only a failure of the provider is raised.
+
         Raises:
             TimeoutError: If the command exceeds *timeout* seconds.
         """
         prefix = self._offline if offline else ''
         if self.agent_tasks is not None:  # a cap that can't be set runs nothing
             command = f'ulimit -u {self.agent_tasks} || exit 125\n{command}'
+        if not _fits_command_line(command):
+            staged = f'{_STAGING_DIR}/{uuid4().hex}'
+            try:
+                self._sandbox.upload(command.encode(errors='replace'), staged)
+            except (SandboxDiedError, SandboxExpiredError):
+                raise
+            except Exception as exc:
+                short = self._out_of_room()
+                if is_infrastructure_failure(exc) and not short:
+                    raise
+                return ExecResult(126, f'Not run: {short or exc}')
+            prefix = f'exec < {staged}; /bin/rm -f {staged}; {prefix}'
+            command = _COMMAND_ON_STDIN
         variables = _assignments({**self._agent_env, **(env or {})})
         return self._sandbox.exec(
             f'{prefix}{self._as_agent_in_workdir} /usr/bin/env -- {variables} '
@@ -2679,6 +2704,15 @@ def failure_result(exc: BaseException, sandbox_id: str, *, exhausted: bool = Fal
     metrics = {'failure_kind': failure_kind(exc)}
     judged = {'error_type': kind, 'truncated': exhausted, 'metrics': metrics}
     return result.model_copy(update=judged)
+
+
+def _fits_command_line(command: str) -> bool:
+    """Whether *command* can go on a command line, whichever provider quotes it: it is short
+    enough, and has no null byte and no half of a character (a lone surrogate)."""
+    if re.search('[\0\ud800-\udfff]', command):
+        return False
+    # A command is quoted three times at most (by Daytona), which makes 53 characters of each '.
+    return len(command.encode()) + 52 * command.count("'") <= _MAX_COMMAND_LINE
 
 
 def _joined(output: VerifierOutput) -> ExecResult:

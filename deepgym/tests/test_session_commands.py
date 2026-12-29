@@ -13,6 +13,7 @@ from tests.local_box import DAYTONA, E2B, IMAGE, LocalBox, local_box_backend
 
 CALLS: dict[str, Callable[[SandboxBackend], object]] = {
     "the agent's": lambda b: b.exec('echo said', 30).output,
+    "the agent's long one": lambda b: b.exec(f'echo said; : {"x" * 40_000}', 30).output,
     "a tool's": lambda b: b.exec_input('cat', 'said\n', 30).output,
     "the task's": lambda b: b.exec_root('echo said', 30, offline=True, env={}).output,
     'our own': lambda b: b.exec_trusted('echo said', 30).output,

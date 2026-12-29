@@ -131,6 +131,20 @@ def test_a_session_command_prints_only_its_own_words(dg: DeepGym) -> None:
     assert seen == ['said\n', 'said\n']
 
 
+def test_session_takes_a_command_of_any_length(dg: DeepGym) -> None:
+    line = "it's $HOME: é\n"
+    whole = 'cat; ls -A; ls /opt/deepgym-staging; wc -c < big.txt; exit 3'
+    with dg.session(MultiTurnEnvironment(task='t', final_verifier_code='print(1)')) as session:
+        session.start()
+        for lines in (1, 20_000):  # 300 KB, and more once it is quoted
+            text = f"cat > big.txt <<'END'\n{line * lines}END\n{whole}"
+            seen = session.step(Action(action_type='bash', content=text)).observation
+
+            assert seen.metadata['exit_code'] == 3
+            assert 'big.txt\n' in seen.content and 'Permission denied' in seen.content
+            assert f'{len((line * lines).encode())}\n' in seen.content
+
+
 _PY311 = 'python:3.11-slim'  # not the 3.12 default, so the version shows which image ran
 # Online means an answer came back. A connection alone proves nothing: an E2B sandbox with
 # no network completes the handshake to any address, then passes no bytes either way.

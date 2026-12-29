@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from deepgym import _room, solution_runtime
-from deepgym.exceptions import VerifierError
+from deepgym.exceptions import SandboxDiedError, SandboxError, VerifierError
 from deepgym.models import Action, Environment, RunResult
 from deepgym.sandboxes import ExecResult
 from deepgym.session import SandboxBackend, Session, _standalone
@@ -20,6 +20,7 @@ from deepgym.session_env import as_session_env
 from tests.test_sandboxes import _USERS, FakeSandbox
 
 BASH = Action(action_type='bash', content='touch a')
+LONG = Action(action_type='bash', content=f'echo {"a" * 40_000}')  # it goes into a file first
 FULL = '/tmp: 0 bytes and 0 inodes free'
 
 
@@ -32,7 +33,7 @@ class _ProviderError(Exception):
 class _Box(FakeSandbox):
     """A stand-in sandbox whose root measures *room* left (see deepgym._room), or fails to
     if *room* is an error. Its verifier prints *verdict* and the wrapper's marker if given,
-    else nothing: it never ran. Its uploads to the verifier's folder fail with *upload*."""
+    else nothing: it never ran. Its uploads for a verifier or a command fail with *upload*."""
 
     def __init__(
         self, room: str | Exception | ExecResult, upload: Exception | None = None, verdict: str = ''
@@ -53,14 +54,18 @@ class _Box(FakeSandbox):
         return super().exec(command, **kwargs)
 
     def upload(self, content: bytes, path: str) -> None:
-        if self._upload and path.startswith('/opt/deepgym-verifier'):
+        if self._upload and path.startswith(('/opt/deepgym-verifier', '/opt/deepgym-staging')):
             raise self._upload
         super().upload(content, path)
 
 
-def _graded(box: FakeSandbox, actions: list[Action]) -> RunResult:
+def _session(box: FakeSandbox) -> Session:
     env = as_session_env(Environment(task='t', verifier_code='return True\n'))
-    with Session(env, SandboxBackend(box)) as session:
+    return Session(env, SandboxBackend(box))
+
+
+def _graded(box: FakeSandbox, actions: list[Action]) -> RunResult:
+    with _session(box) as session:
         session.start()
         for action in actions:
             session.step(action)
@@ -110,6 +115,39 @@ def test_a_verifier_that_ran_keeps_its_verdict_on_a_full_disk() -> None:
     result = _graded(box, [BASH])
 
     assert (result.has_verdict, result.score, box.room_checks) == (True, 1.0, 0)
+
+
+@pytest.mark.parametrize(
+    ('room', 'refused', 'said'),
+    [
+        (FULL, _ProviderError('envd: 500'), FULL),
+        ('', SandboxError('no process left'), 'no process'),
+    ],
+)
+def test_a_long_command_that_the_sandbox_cant_take_fails_alone(
+    room: str, refused: Exception, said: str
+) -> None:
+    with _session(_Box(room, refused)) as session:
+        session.start()
+        seen = session.step(LONG).observation
+        after = session.step(BASH).observation
+
+    assert (seen.metadata['exit_code'], after.metadata['exit_code']) == (126, 0)
+    assert said in seen.content
+
+
+@pytest.mark.parametrize(
+    ('lost', 'verdict'), [(_ProviderError('envd: 500'), False), (SandboxDiedError('stopped'), True)]
+)
+def test_a_long_command_ends_the_session_if_the_sandbox_is_lost(
+    lost: Exception, verdict: bool
+) -> None:
+    with _session(_Box('', lost)) as session:
+        session.start()
+        with pytest.raises(type(lost)):
+            session.step(LONG)
+
+        assert session.score().has_verdict is verdict
 
 
 def _disk(bfree: int, ffree: int, files: int = 1000) -> SimpleNamespace:

@@ -156,11 +156,10 @@ def _cannot_run(backend: LocalBackend, command: str, *args: object) -> None:
 @pytest.mark.parametrize(
     ('action', 'kind'),
     [
-        (Action(action_type='bash', content='echo a\0b'), 'ValueError'),
         (Action(action_type='write_file', path='a.txt', content='\ud800'), 'UnicodeEncodeError'),
         (_WRITES, 'OSError'),
     ],
-    ids=['a command it holds', 'a text it holds', 'a call into the sandbox'],
+    ids=['a text it holds', 'a call into the sandbox'],
 )
 def test_an_error_with_the_agents_work_in_hand_stays_its_0_and_is_named(
     monkeypatch: pytest.MonkeyPatch, action: Action, kind: str

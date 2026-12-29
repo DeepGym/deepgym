@@ -1,3 +1,0 @@
-### Changed
-
-- **An answer that raises an error or ends its process now gets a 0 in a process pool of the verifier too.** Until now such a run had no verdict, so training left it out. This holds for a `multiprocessing` pool and for a `ProcessPoolExecutor`, if the verifier doesn't handle the error. An answer that is too slow still has no verdict there, as the machine may be why. If it has to score 0 in your gym, call it in the verifier's own process. A `SolutionError` that your verifier raises itself also gives a 0 now, for instance because its own clock says that the answer is too slow. If a time limit or an alarm has cut the answer off in the pool before, the run still has no verdict. Export a gym to Harbor again to have this there too.

@@ -1,5 +1,0 @@
-### Fixed
-
-- **An image that prints a greeting runs on E2B.** E2B starts each command from a login shell, so what such an image prints there, in `/etc/profile` for example, came in front of the output of every command. Its Harbor tasks ended with an error such as `Work directory 'Welcome to /app' must be an absolute path`. Now nothing of it is in the output, on E2B as with Docker.
-- **On E2B, a sandbox reads the start files of root's login shell once, as it starts,** and every command gets the variables that they export. The tests of a Harbor task get only `PATH`, `LANG`, `LC_ALL` and `TERM` of them: a program in a folder that such a file alone puts on `PATH` was not found there, and a right answer could score 0. If `ENV` sets the same variable, its value counts, but `PATH` has the folders of both. A `umask` or `ulimit` in these files no longer counts, as with Docker.
-- In a Dockerfile, the line that adds a greeting has to be below every other `RUN` line and every `WORKDIR` line. In E2B's own build, a `RUN` line below it still gets the greeting in front of the value of each `ENV` line in between, and a `WORKDIR` line there can end the build.

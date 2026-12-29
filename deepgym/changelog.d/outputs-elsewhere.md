@@ -1,4 +1,0 @@
-### Fixed
-
-- **A right answer could score 0 if a Harbor task has an output outside the work directory,** such as `/out/answer.txt`. That was so in every version until now, if the tests' image lacks that folder or has it as root's. You find such results by `Failed to restore` and `Permission denied` in the `output`. DeepGym now puts an output in place wherever that image has nothing. What the image has there itself stays as protected as before, and the `output` says what to declare instead ([where an output can lie](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/importers.md#harbor-tasks)). Grade such answers again.
-- **Tests that run git in such an output could stop with `detected dubious ownership`,** for instance in a repository at `/tmp/repo`. The output belongs to root now, as one in the work directory does. Grade such answers again.

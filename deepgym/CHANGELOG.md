@@ -2,6 +2,76 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.28 (2026-12-29)
+
+**In many Harbor tasks, in SWE-bench Pro and in other repo tasks with an image, a right answer could score 0.** Look for your case in the tables before you train on old scores or compare them.
+
+**Does this concern your gyms?**
+
+- **Harbor tasks:** if a row of the first table fits the task or its image.
+- **SWE-bench Pro and other repo tasks with an image, such as MiMo's or CyberGym's:** if a row of the second table fits.
+- **Gyms with a `verifier.py` of your own:** if a row of the third table fits the verifier, or if its image is an older one, as in the first table.
+- **The gyms and templates that come with DeepGym, and the HumanEval, EvalPlus, MBPP and BigCodeBench sets that its scripts import:** nothing to do, unless you gave them an image of your own.
+
+Approvals stay valid (QA rules version 9). Only a Harbor task with a collect hook has to be approved again: its hooks did not run in the old check, and `deepgym check` can't notice that. Programs that read traces need no change (schema 1.7).
+
+**Scores to grade again.** [A short program](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/traces.md#grade-saved-answers-again) grades saved answers of one turn again. An agent's session has to run again. Most of what the tables name was so in every version until now.
+
+| Your Harbor task | What went wrong | How to find it |
+|---|---|---|
+| **has a collect hook,** `[[verifier.collect]]` in its `task.toml` | The hook never ran, so the tests missed the files that it makes | `grep -rl --include=task.toml 'verifier.collect' YOUR_TASKS` |
+| **has an image that sets variables with `ENV`,** such as `PYTHONPATH` or a `PATH` of its own | The tests got only `PATH`, the language and `TERM`, and the answer `TZ` as well. On E2B neither got any, and a `PATH` from a start file such as `/etc/profile` didn't reach tests that ran on the agent's own machine | Look for zeros of right answers in tasks with such an image |
+| **has an image of Ubuntu 20.04 or Debian 10** | Its `setpriv` did not start the programs of a run, so every answer got a 0 or no score | `setpriv: libcap-ng is too old for "all" caps` in the `output` |
+| **has declared outputs, and Python 3.7 or 3.8 in its image** | Every answer got a 0 | `TypeError: 'ABCMeta' object is not subscriptable` in the `output` |
+| **has an output outside the work directory,** such as `/out/answer.txt` | It could not be put in place for the tests | `Failed to restore` and `Permission denied` in the `output` |
+| **works in a folder that not every user can enter,** such as a home folder that `useradd -m` made on Ubuntu 22.04 or 24.04 | Every answer got a 0 in Docker and in strict mode. Now such a run ends at its start and names the line that your image needs | `Failed to restore` or `Failed to archive`, and `Permission denied`, in the `output`. In strict mode nothing said why |
+
+| Your repo task with an image | What went wrong | How to find it |
+|---|---|---|
+| **has a patch that names a binary file,** such as a `.db` or `.pyc` that a test run left behind | `git apply` refused the whole patch. Now DeepGym leaves such files out, and the `output` names them | `without full index line` in the `output` |
+| **has a patch that also holds what an install made,** such as a file in `node_modules` or the `.egg-info` folder of `pip install -e .` | A right patch got a 0. Now DeepGym leaves these files out, and the `output` names them | `test_infra_tampering` as the `error_type`, with `node_modules` or `.egg-info` in the `output` |
+| **has a patch that ends in blank lines** | DeepGym cut them off, and `git apply` refused the patch | `corrupt patch` in the `output` |
+| **has a patch whose last file is binary** | It was mostly graded without that file, so its score could be too low or too high | `GIT binary patch` in the last file of the patch, also with full marks |
+| **has a test command that begins with an `if`,** as JavaScript and TypeScript tasks of SWE-bench Pro do, in an image without the program that it runs, such as `npm` | Every answer got a 0. Now such a run has no verdict, and the `output` names what is missing | `npm: not found` or `npm: command not found` in the `error` of a case |
+| **has a wrong patch with a file name that isn't UTF-8** | It got no verdict. Now it gets its 0 | `UnicodeDecodeError` in the `output` |
+
+| Your verifier or session | What went wrong | How to find it |
+|---|---|---|
+| **leaves a process running, in local mode,** such as a `ProcessPoolExecutor` that isn't shut down, or `joblib` or scikit-learn with `n_jobs=2` | DeepGym waited for that process until the time was over, and a right answer got a 0 | `solution_timeout` as the `error_type` |
+| **starts new processes on the way,** as with a `Process` for each case | On a machine with far more work than CPUs, a late one found the time of the run over | `solution_timeout` as the `error_type` |
+| **asks the answer in a process pool** | An answer that failed there got no verdict, so a training left it out. Now it gets its 0 | Runs without a verdict |
+| **stops the agent before it grades** (`stop_agent_before_grading=True`), with Python 3.8 in the image | Every answer got a 0 | `TypeError: 'type' object is not subscriptable` in the `output` |
+
+### Changed
+
+- **An image that can't run a task is refused before the agent's first command,** without a score and with the reason. DeepGym starts a program there as the agent and one as a verifier. It also asks for the image's Python: 3.8 or later, or 3.7 or later for a Harbor task. A Harbor task with declared outputs or a collect hook needs Python's whole standard library, which Debian's `python3-minimal` lacks. In strict mode on E2B it doesn't notice yet that only root can open the image's Python, such as one in `/root`: a right answer still gets a 0 there if the task declares outputs.
+- **An answer that raises an error or ends its process in a process pool of your verifier gets a 0.** One that is too slow there still has no verdict, as the machine may be why. If it has to score 0, call it in the verifier's own process. Export a gym to Harbor again to have this there too.
+- **SWE-bench Pro and CyberGym take no binary file from a patch any more.** In other repo tasks DeepGym still applies what `git diff --binary` wrote.
+- **The tests of a Harbor task go without a variable of the image that leads to where the agent could write,** and without `BASH_ENV`. If your tests need it, set it in `[verifier.env]`, which can set `PATH` too now. The run's `stderr` names it. [What the tests get of the image](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/importers.md#what-the-tests-get-of-the-image).
+- **On E2B, the first run of each Harbor task builds its template once more.** That took 9 seconds for `python:3.12-slim`. A template that you built yourself needs [one more step](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/sandboxes.md#per-environment-images) before its commands get the image's variables.
+- One Ctrl-C ends `deepgym console` and `deepgym serve` with the runs that are going on, and the exit code is 130, as for the other commands. Until now both waited until those runs were over.
+
+### Added
+
+- DeepGym runs the collect hooks of a Harbor task when the agent is done, as Harbor does. [How they run](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/environments/importers.md#collect-hooks).
+- `deepgym harbor import`, `deepgym run`, `deepgym qa` and `deepgym screen` warn when a Harbor task has something that Harbor follows and DeepGym doesn't, such as a `healthcheck`, `env` or `gpus` under `[environment]`, or a compose file. A score can depend on it.
+- DeepGym's tests pass on Python 3.13, 3.14 and 3.15 too, and PyPI lists these versions now.
+
+### Fixed
+
+- The cases in the tables above.
+- **On E2B, a Harbor task's Dockerfile is built with the `PATH` and the variables of its image.** `RUN go build` ended with `exit status 127`, and a variable in an `ENV`, `ARG`, `WORKDIR`, `USER` or `COPY` line was mostly read as empty.
+- **On E2B, several processes can start at once with the same new image.** All but one of them ended with an error. This needs the `e2b` package 2.65 or newer (`pip install -U e2b`), which needs Python 3.11 or newer.
+- **An image that prints a greeting in root's login shell runs on E2B.** Its Harbor tasks ended with an error. The agent's commands and the collect hooks get what the start files of this shell export, and the tests get `PATH`, `LANG`, `LC_ALL` and `TERM` of it. In the Dockerfile, the line that adds the greeting has to be below every other `RUN` line, every `WORKDIR` line and every `ENV` line that sets `PATH`.
+- With every provider but E2B, no session and no Harbor task could run if the image's `LC_ALL` names a locale that it doesn't have and its `/bin/sh` is bash, as in Fedora with `LC_ALL=en_US.UTF-8`.
+- Tests of a Harbor task that run git in an output outside the work directory could stop with `detected dubious ownership`. Grade such answers again.
+- **An answer, an action or a grade with half a character is graded and stored like any other,** such as half an emoji. `�` (U+FFFD) takes its place before the answer is graded or the action runs. Until now such a run mostly ended with `surrogates not allowed` and no verdict, `record_episode` stored nothing, and `deepgym serve` answered 500. One case stays: an agent's run still ends at a reply whose own text holds half a character or an emoji cut in two, and is graded as it is then. Grade the answers of the other cases again, and run their episodes again.
+- A local session could hang for good when its verifier or a command reached the time limit, if one of these had started a detached process (`setsid`) that kept the output open.
+- `DeepGym.run` raised a `UnicodeDecodeError` in local mode if the verifier printed something that isn't UTF-8.
+- On Python 3.14 and later, a tool call or a line of an agent CLI's output that is JSON nested tens of thousands of levels deep could end a run in a `RecursionError`. On every Python, a judge model's reply, a rubric or a row from the Hub did, if it is nested too deep to read.
+- **A gym that you exported to Harbor may hold a cut solution,** if its `reference_solution.diff` ends in blank lines or in a binary file and its verifier runs `git apply`. The task's own solution scores 0 then. Export the gym again, into a new folder.
+- A run that a Ctrl-C cuts off before its verifier has looked at the answer says `The command was interrupted`, and no longer `Verifier did not produce valid JSON`.
+
 ## 0.8.27 (2026-12-29)
 
 **If a verifier of yours calls the answer inside `map()` or `filter()`, please upgrade before you grade or train again.** An answer that fails there could pass, in every version so far. If a verifier sets an alarm of its own, an answer could lose cases that it had right.

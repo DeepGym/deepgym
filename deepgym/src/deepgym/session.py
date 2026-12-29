@@ -85,6 +85,7 @@ from deepgym.models import (
     is_verdict,
 )
 from deepgym.process_groups import Held, kill_group, still_ours
+from deepgym.process_output import output_of
 from deepgym.sandbox import (
     FAILED_AFTER_READING,
     ExecutionResult,
@@ -442,10 +443,13 @@ class LocalBackend:
             self._commands.add(proc)
             held.release(proc.pid)
             try:
-                stdout, stderr = proc.communicate(data, timeout=timeout)
+                if fds:  # a verifier: its verdict counts once it has ended, whatever it left
+                    stdout, stderr = output_of(proc, timeout, _extract_json_line, lives_on=True)
+                else:
+                    stdout, stderr = proc.communicate(data, timeout=timeout)
             except subprocess.TimeoutExpired as exc:
                 kill_group(proc.pid)
-                stdout, _ = proc.communicate()
+                stdout, _ = output_of(proc, math.inf)
                 raise SandboxTimeoutError(f'Command exceeded {timeout}s timeout', stdout) from exc
             finally:
                 self._forget_ended()

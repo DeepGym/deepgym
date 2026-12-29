@@ -41,6 +41,7 @@ from deepgym.judge import (
 )
 from deepgym.models import RunResult, VerifierResult, checked_score
 from deepgym.process_groups import Held, kill_group
+from deepgym.process_output import Printed, as_text, async_output_of, output_of
 from deepgym.sandboxes import TRUSTED_PATH, Sandbox, SandboxDiedError, SandboxTimeoutError
 from deepgym.sandboxes.image_steps import setup_failure
 
@@ -344,13 +345,6 @@ def judge_timeout(job: JudgeJob, exc: SandboxTimeoutError) -> ExecutionResult:
     raise TimeoutError(f'Verifier exceeded {job.timeout}s') from exc
 
 
-def _printed(output: bytes | str | None) -> str:
-    """What a stopped command printed, as text."""
-    if isinstance(output, bytes):
-        return output.decode('utf-8', 'replace')
-    return output or ''
-
-
 def run_judge_in_sandbox(sandbox: Sandbox, job: JudgeJob) -> ExecutionResult:
     """Run *job*'s verifier in *sandbox*.
 
@@ -484,6 +478,7 @@ class LocalExecutor:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                errors='replace',
                 cwd=cwd,
                 env=env,
                 start_new_session=True,
@@ -491,14 +486,14 @@ class LocalExecutor:
             )
             try:
                 held.release(proc.pid)
-                stdout, stderr = proc.communicate(timeout=job.host_timeout)
+                stdout, stderr = output_of(proc, job.host_timeout, _extract_json_line)
             except BaseException as exc:
                 kill_group(proc.pid)
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     proc.wait(timeout=DEADLINE_GRACE_S)
                 if not isinstance(exc, subprocess.TimeoutExpired):
                     raise
-                if job.consulted_mark in _printed(exc.stdout):
+                if job.consulted_mark in as_text(exc.stdout):
                     return answer_graded(solution_timeout(job.timeout))
                 raise TimeoutError(f'Local verifier exceeded {job.timeout}s') from exc
             kill_group(proc.pid)
@@ -524,45 +519,41 @@ class AsyncLocalExecutor:
             VerifierError: If the verifier prints no protocol JSON.
         """
         _validate_env_vars(job.env_vars)
-        with local_judge(job) as (argv, env, cwd), Held(argv) as held:
+        with (
+            local_judge(job) as (argv, env, cwd),
+            Held(argv) as held,
+            Printed() as out,
+            Printed() as err,
+        ):
             proc = await asyncio.create_subprocess_exec(
                 *held.argv,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+                stdout=out.end,
+                stderr=err.end,
                 cwd=cwd,
                 env=env,
                 start_new_session=True,
                 pass_fds=held.pass_fds,
             )
-            # Read as it comes, so what the judge printed is at hand if it times out.
-            stdout, stderr = bytearray(), bytearray()
-
-            async def read(stream: asyncio.StreamReader, into: bytearray) -> None:
-                while chunk := await stream.read(65536):
-                    into += chunk
-
             try:
+                out.end.close()
+                err.end.close()
                 held.release(proc.pid)
-                reads = read(proc.stdout, stdout), read(proc.stderr, stderr)
-                await asyncio.wait_for(
-                    asyncio.gather(*reads, proc.wait()), timeout=job.host_timeout
+                stdout, stderr = await async_output_of(
+                    proc, out, err, job.host_timeout, _extract_json_line
                 )
             except BaseException as exc:
-                # The whole group: a child still holding the verifier's output pipes would
-                # keep the reads pending. One that left the group can still hold them, so
-                # the wait is bounded; the verifier itself is reaped as soon as it dies.
                 kill_group(proc.pid)
                 with contextlib.suppress(asyncio.TimeoutError):
                     await asyncio.wait_for(proc.wait(), DEADLINE_GRACE_S)
                 if not isinstance(exc, asyncio.TimeoutError):
                     raise
-                if job.consulted_mark in _printed(bytes(stdout)):
+                if job.consulted_mark in out.text():
                     return solution_timeout(job.timeout)
                 raise TimeoutError(f'Async local verifier exceeded {job.timeout}s') from exc
             kill_group(proc.pid)
         return judge_verdict(
-            stdout.decode('utf-8', errors='replace'),
-            stderr.decode('utf-8', errors='replace').strip(),
+            stdout,
+            stderr.strip(),
             proc.returncode if proc.returncode is not None else -1,
             job.consulted_mark,
         )

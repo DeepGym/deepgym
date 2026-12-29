@@ -2,11 +2,12 @@
 
 Each starts in its own process group, so one kill takes it and everything it started.
 :class:`Held` starts it held until :func:`watch_group` has it, which kills the group if
-this process dies first.
+this process dies first. :mod:`deepgym.process_output` reads what it prints.
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import os
 import signal
@@ -45,13 +46,23 @@ def kill_group(group: int) -> None:
         os.killpg(group, signal.SIGKILL)
 
 
+def ask_to_end(group: int) -> None:
+    """SIGTERM process group *group*, which :func:`kill_group` would give no time to clean up.
+
+    Python's ``multiprocessing`` needs that time. A helper of its own, which ignores SIGTERM, waits
+    until the rest has ended and then deletes their semaphores and shared memory.
+    """
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(group, signal.SIGTERM)
+
+
 def kill_running() -> None:
     """Kill each group that :class:`Held` released and whose block goes on, as Ctrl-C asks for."""
     for group in tuple(_running):
         kill_group(group)
 
 
-def still_ours(leader: subprocess.Popen) -> bool:
+def still_ours(leader: subprocess.Popen | asyncio.subprocess.Process) -> bool:
     """Whether the process group that *leader* began still has a process.
 
     The system gives out no number that a process, a group or a session has. So if a process has

@@ -29,6 +29,7 @@ from deepgym.harbor import HarborTask
 from deepgym.harbor.agent import run_agent
 from deepgym.integrations import openrlhf
 from deepgym.models import Environment, VerifierResult
+from deepgym.process_output import output_of
 from deepgym.sandbox import ExecutionResult
 from deepgym.sandboxes import ExecResult
 from tests.e2b_clock import Clock
@@ -224,20 +225,19 @@ def test_a_grade_on_this_machine_is_there_before_the_clean_up(
     monkeypatch: pytest.MonkeyPatch, verifier: str, ends: bool, score: float
 ) -> None:
     clock, seen, remove = AnswerClock(), [], shutil.rmtree
-    communicate = subprocess.Popen.communicate
 
     def removed(path: str, **options: object) -> None:
         seen.append(clock.grade(time.monotonic()))
         remove(path, **options)
 
-    def judged(process: subprocess.Popen, *given: object, **options: object) -> tuple:
-        printed = communicate(process, *given, **options)
-        if not ends and process.args[-1].endswith('solution.py'):
-            raise subprocess.TimeoutExpired('the judge', 1, output=printed[0])
+    def judged(*given: object) -> tuple[str, str]:
+        printed = output_of(*given)
+        if not ends:
+            raise subprocess.TimeoutExpired('the judge', 1, output=printed[0].encode())
         return printed
 
     monkeypatch.setattr('deepgym.judge.shutil.rmtree', removed)
-    monkeypatch.setattr(subprocess.Popen, 'communicate', judged)
+    monkeypatch.setattr('deepgym.sandbox.output_of', judged)
     env = Environment(task='t', verifier_code=verifier, timeout=2)
     with clocked(clock):
         result = DeepGym(mode='local').run(env, 'import time\ntime.sleep(60)\n')

@@ -64,8 +64,16 @@ def test_a_build_argument_counts_below_its_line_and_is_not_the_images() -> None:
 
     written = written_out(dockerfile, _BASE)
 
-    assert written.text == 'ARG V=3\nFROM base\nENV A=""\nARG V W="3"\nENV B="33"\n'
+    assert written.text == 'ARG V=3\nFROM base\nENV A=""\nARG V="3" W="3"\nENV B="33"\n'
     assert written.build_args == ['V', 'W']
+
+
+def test_an_argument_without_a_value_has_the_one_that_docker_gives_it() -> None:
+    written = _written('ENV V=1\nARG V LANG TARGETARCH TARGETPLATFORM OTHER\nRUN make $V')
+
+    line = 'ARG V="1" LANG="C.UTF-8" TARGETARCH="amd64" TARGETPLATFORM="linux/amd64" OTHER'
+    assert written.text == f'ENV V=1\n{line}\nRUN make $V'
+    assert written.build_args == ['OTHER', 'TARGETARCH', 'TARGETPLATFORM']
 
 
 def test_a_container_has_envs_value_and_a_later_line_the_build_arguments() -> None:

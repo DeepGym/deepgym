@@ -15,6 +15,17 @@ from deepgym.sandboxes.protocol import TRUSTED_PATH
 
 _TAKE_VARIABLES = frozenset({'ADD', 'ARG', 'COPY', 'ENV', 'USER', 'WORKDIR'})
 _VARIABLE = re.compile(r'\$[{\w]')
+_PLATFORM = {
+    'BUILDPLATFORM': 'linux/amd64',
+    'BUILDOS': 'linux',
+    'BUILDARCH': 'amd64',
+    'BUILDVARIANT': '',
+    'TARGETPLATFORM': 'linux/amd64',
+    'TARGETOS': 'linux',
+    'TARGETARCH': 'amd64',
+    'TARGETVARIANT': '',
+}
+"""The arguments that Docker itself sets above FROM, as they are at E2B."""
 
 
 class Dockerfile(NamedTuple):
@@ -39,7 +50,7 @@ class _Stage:
             self.env.setdefault('PATH', TRUSTED_PATH)
         self.build_args: set[str] = set()
         # What a name says, whether ENV or ARG set it last.
-        self._values: dict[str, str] = {}
+        self._values = dict(_PLATFORM)
         self._before_from: dict[str, str] = {}
 
     def begin(self) -> None:
@@ -71,10 +82,11 @@ class _Stage:
         self.build_args.add(name)
         if given:
             self._values[name] = self._read(value)
-            return self._assigned({name: self._values[name]})
-        if name in self._before_from:
+        elif name in self._before_from:
             self._values[name] = self._before_from[name]
-        return word
+        if name not in self._values:
+            return word
+        return self._assigned({name: self._values[name]})
 
     def _read(self, text: str, **raw: bool) -> str:
         unset_stays = not self._base_known
@@ -116,7 +128,9 @@ def written_out(dockerfile: str, base: Iterable[str] | None) -> Dockerfile:
             keep_path = keep_path or not set(path) <= set(TRUSTED_PATH.split(':'))
         elif said.name in _TAKE_VARIABLES:
             text = stage.follow(said)
-            if '$' not in said.original:
+            # The SDK takes an argument without a value for empty.
+            no_value = said.name == 'ARG' and any('=' not in word for word in said.args)
+            if '$' not in said.original and not no_value:
                 continue
             written += [*lines[done : said.start_line - 1], text]
             done = said.end_line - sum(doc.content.count('\n') + 1 for doc in said.heredocs)

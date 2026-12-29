@@ -15,7 +15,7 @@ def double(error, number):
 """
 
 _VERIFIER = """
-import builtins, functools, itertools
+import asyncio, builtins, functools, itertools
 from multiprocessing.pool import ThreadPool
 from deepgym_solution import load_solution
 
@@ -23,6 +23,21 @@ ERRORS = [
     name for name, kind in vars(builtins).items()
     if isinstance(kind, type) and issubclass(kind, Exception)
 ]
+
+class Each:
+    def __init__(self, get):
+        self.get = get
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if (got := self.get()) is None:
+            raise StopAsyncIteration
+        return got
+
+async def awaited(get):
+    return [got async for got in Each(get)]
 
 def verify(solution_path, test_cases_path=None):
     solution = load_solution(solution_path)
@@ -55,6 +70,7 @@ def verify(solution_path, test_cases_path=None):
         'all(itertools.starmap(equal, cases))',
         'not list(itertools.filterfalse(right, cases))',
         'all(iter(next_right, None))',
+        'all(asyncio.run(awaited(next_right)))',
         'all(ThreadPool(2).map(right, cases))',
     ],
 )

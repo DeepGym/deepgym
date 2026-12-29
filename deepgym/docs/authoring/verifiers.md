@@ -210,6 +210,12 @@ in `bool()`), or a NaN, infinite or out-of-range score is never reward: it is a 
 error (exit 2), or a judged 0 (`solution_error`) once the solution's output is in play.
 `from __future__` imports are fine in any mode.
 
+Give full marks only for as many right results as you have inputs, as in
+`sum(ok is True for ok in results) == len(inputs)`. Don't compare with `len(results)`, and don't
+just look for wrong ones: if a call fails in a thread, or in `__getitem__` or a property of a
+class of your own, your verifier may see no error, only fewer results. And let nothing stand in
+for a missing result: no default, as in `get(case, True)`, and no `True` from before the call.
+
 Shared helper code goes in `support_files` (name to content). These files sit next to the
 verifier, are importable by it, and are hidden from the solution. In a registry env, list
 paths in `metadata.json`, for example `"support_files": ["../_shared/scoring.py", "repo"]`.

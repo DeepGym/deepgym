@@ -14,13 +14,19 @@ import ast
 import importlib
 import importlib.util
 import inspect
+import json
 import os
 import re
 import sys
+import threading
+from contextlib import nullcontext
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+from deepgym.exceptions import SandboxError
 
 SRC = Path(__file__).resolve().parents[1] / 'src' / 'deepgym'
 # The packages behind DeepGym's optional extras (pyproject.toml).
@@ -75,6 +81,13 @@ def _imported() -> dict[str, set[str]]:
 
 
 IMPORTED = _imported()
+_OURS, _ANOTHERS = (f'{0:08}-0000-0000-0000-{n:012}' for n in (1, 2))  # ids of builds
+
+
+def _require(sdk: str) -> None:
+    if importlib.util.find_spec(sdk) is None:
+        assert not os.environ.get('DEEPGYM_REQUIRE_SDKS'), f'{sdk} is not installed'
+        pytest.skip(f'{sdk} is not installed')
 
 
 def _has(module: object, parent: str, name: str) -> bool:
@@ -98,10 +111,7 @@ def test_the_scan_covers_the_anthropic_client() -> None:
 
 @pytest.mark.parametrize('module', sorted(IMPORTED))
 def test_the_installed_sdk_has_what_deepgym_imports(module: str) -> None:
-    root = module.split('.')[0]
-    if importlib.util.find_spec(root) is None:
-        assert not os.environ.get('DEEPGYM_REQUIRE_SDKS'), f'{root} is not installed'
-        pytest.skip(f'{root} is not installed')
+    _require(module.split('.')[0])
     imported = importlib.import_module(module)
 
     missing = sorted(name for name in IMPORTED[module] if not _has(imported, module, name))
@@ -136,9 +146,7 @@ def test_the_installed_sdk_takes_the_network_options_deepgym_passes(
     monkeypatch: pytest.MonkeyPatch, provider: str
 ) -> None:
     """These options are all that keeps a sandbox offline, and the scan above can't see them."""
-    if importlib.util.find_spec(provider) is None:
-        assert not os.environ.get('DEEPGYM_REQUIRE_SDKS'), f'{provider} is not installed'
-        pytest.skip(f'{provider} is not installed')
+    _require(provider)
     sdk = importlib.import_module(provider)
     accepted = _parameters(sdk.Sandbox.create)
     passed: set[str] = set()
@@ -167,3 +175,62 @@ def test_the_installed_sdk_takes_the_network_options_deepgym_passes(
         cls(egress=('api.example.com',))
 
     assert passed and passed <= accepted, f'{provider} no longer takes {sorted(passed - accepted)}'
+
+
+class _BuildApi(BaseHTTPRequestHandler):
+    """E2B's answers about a template without a build, whose first one, OURS, ends at once. The
+    server's *newest* is then its newest build."""
+
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers['Content-Length']))
+        if self.path != '/v3/templates':  # the start of the build
+            return self._answer(400, {'code': 400, 'message': 'the build is over'})
+        self.server.asked = True
+        nothing = {'public': False, 'names': [], 'tags': [], 'aliases': []}
+        self._answer(202, {'templateID': 'one', 'buildID': _OURS, **nothing})
+
+    def do_GET(self) -> None:
+        if not self.server.asked:
+            return self._answer(404, {'code': 404, 'message': 'no such template'})
+        if '/aliases/' in self.path:  # is there one?
+            return self._answer(200, {'templateID': 'one', 'public': False})
+        now = '2026-01-01T00:00:00Z'
+        build = {'buildID': self.server.newest, 'status': 'building', 'tags': []}
+        size = {'cpuCount': 2, 'memoryMB': 512}
+        self._answer(200, [{**build, **size, 'createdAt': now, 'updatedAt': now}])
+
+    def _answer(self, status: int, said: object) -> None:
+        body = json.dumps(said).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+@pytest.mark.parametrize('newest', [_OURS, _ANOTHERS])
+def test_the_installed_e2b_sdk_tells_our_build_from_a_newer_one(
+    monkeypatch: pytest.MonkeyPatch, newest: str
+) -> None:
+    """It names a build of its own only in a line that it logs."""
+    _require('e2b')
+    from e2b import Template
+
+    if not hasattr(Template, 'list_builds'):
+        pytest.skip('e2b before 2.65, as on Python 3.10, cannot tell')
+    from deepgym.sandboxes import SandboxResources
+    from deepgym.sandboxes.e2b.images import _build_now
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), _BuildApi) as server:
+        server.asked, server.newest = False, newest
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setenv('E2B_API_URL', f'http://127.0.0.1:{server.server_port}')
+        monkeypatch.setenv('E2B_API_KEY', f'e2b_{0:040}')
+        template, size = Template().from_image('debian'), SandboxResources()
+        ours = newest == _OURS
+        with pytest.raises(SandboxError, match='the build is over') if ours else nullcontext():
+            assert not _build_now(template, 'one', size, size)
+        server.shutdown()

@@ -14,8 +14,9 @@ from tests.e2b_image_support import Template, stub_registry  # noqa: F401
 
 class _E2B:
     """E2B, as one of these processes sees it. *newest* holds the newest build at the start and
-    after each of ours: whose it is ('ours', 'other', or 'old' for one from before), then its
-    states, one a second, of which the last stays. A 'rebuilt' one has a ready one before it."""
+    after each of ours: whose it is ('ours', 'other', 'first' for another's that has ours refused,
+    or 'old' for one from before), then its states, one a second, of which the last stays. A
+    'rebuilt' one has a ready one before it, and the template of a 'gone' one was deleted."""
 
     def __init__(self, newest: list[str]) -> None:
         self._newest = [build.split() for build in newest]
@@ -35,9 +36,10 @@ class _E2B:
         assert self.now < 9999, 'waits for ever'
 
     def exists(self, name: str) -> bool:
-        return bool(self._newest[self.builds])
+        return self._newest[self.builds] not in ([], ['ours', 'gone'])
 
     def list_builds(self, name: str, limit: int) -> SimpleNamespace:
+        assert self.exists(name), 'the SDK raises'
         return SimpleNamespace(next_items=lambda: [SimpleNamespace(build_id=self._id())])
 
     def get_info(self, name: str) -> SimpleNamespace:
@@ -47,7 +49,8 @@ class _E2B:
     def build(self, template: Template, name: str, **options: object) -> None:
         self.builds += 1
         self._second = 0
-        options['on_build_logs'](SimpleNamespace(message=f'Build ID: ours-{self.builds}'))
+        if self._newest[self.builds][:1] in (['ours'], ['other']):  # else none was asked for
+            options['on_build_logs'](SimpleNamespace(message=f'Build ID: ours-{self.builds}'))
         if self._newest[self.builds] != ['ours', 'ready']:
             raise sys.modules['e2b'].BuildException('what E2B says')
 
@@ -73,6 +76,7 @@ def e2b(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, registr
         pytest.param(['old waiting', 'ours ready'], 1, 0, id='left before its start'),
         pytest.param(['', 'other waiting building ready'], 1, 2, id='newer'),
         pytest.param(['', 'other ready'], 1, 0, id='newer, ready already'),
+        pytest.param(['', 'first building ready'], 1, 1, id='newer, and ours refused'),
         pytest.param(['', 'other building error', 'ours ready'], 2, 1, id='newer, fails'),
         pytest.param(['', 'other error', 'ours ready'], 2, 0, id='newer, failed already'),
         pytest.param(['', 'other waiting', 'ours ready'], 2, 300, id='newer, never starts'),
@@ -97,6 +101,7 @@ def test_a_template_that_another_process_builds_is_used(
         pytest.param(['', 'ours waiting'], 1, 'what E2B says', id='its files never arrived'),
         pytest.param(['', ''], 1, 'what E2B says', id='refused'),
         pytest.param(['old error', 'old error'], 1, 'what E2B says', id='refused, one before'),
+        pytest.param(['', 'ours gone'], 1, 'what E2B says', id='its template was deleted'),
         pytest.param(['', 'other error', 'other error'], 2, 'not get ready either', id='newer'),
     ],
     indirect=['e2b'],
@@ -119,4 +124,15 @@ def test_an_sdk_that_cannot_tell_does_not_wait(e2b: _E2B, monkeypatch: pytest.Mo
     monkeypatch.delattr(Template, 'list_builds')
     with pytest.raises(SandboxError, match='what E2B says'):
         image_template('python:stable')
+    assert (e2b.builds, e2b.now) == (1, 0)
+
+
+@pytest.mark.parametrize('e2b', [['other building', 'ours ready']], indirect=True)
+def test_a_recorded_build_never_waits(e2b: _E2B) -> None:
+    from deepgym.sandboxes.e2b.images import image_template, record_builds
+
+    built, kept, logs = [], [], []
+    with record_builds(built, kept, logs):
+        name = image_template('python:stable')[0]
+    assert (built, kept, logs) == ([name], [], ['Build ID: ours-1'])
     assert (e2b.builds, e2b.now) == (1, 0)

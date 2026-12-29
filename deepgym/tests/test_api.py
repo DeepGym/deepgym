@@ -938,7 +938,9 @@ class TestJobs:
         release.set()
         _finished_job(served, first)
         assert _eventually(lambda: routes._job_bytes == 0)
-        assert served.post('/v1/jobs/run', json=RUN_BODY).status_code == 202
+        last = served.post('/v1/jobs/run', json=RUN_BODY)
+        assert last.status_code == 202
+        _finished_job(served, last.json()['id'])  # Else it could run in the next test.
 
     def test_a_cancelled_queued_job_lets_go_of_its_request(
         self, served: TestClient, monkeypatch: pytest.MonkeyPatch

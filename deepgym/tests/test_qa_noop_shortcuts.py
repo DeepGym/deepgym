@@ -138,6 +138,10 @@ def _unordered_env(tmp_path: Path, control: str) -> Path:
     """A repo-patch env whose unfixed code returns the right digits in an order that changes
     from run to run (a set of strings), so two runs of its starting state never agree."""
     env = scaffold('example', 'repo-patch', tmp_path)
+    # Nine digits each. Two have only two orders, so by chance every run of the starting state
+    # can show the one, and every run of the control the other.
+    amounts = ['0', '9,081,726.35', '-7,604,152.38']
+    (env / 'variants.py').write_text(f'def generate(seed, count):\n    return {amounts}\n')
     (env / 'repo/amounts.py').write_text(
         '"""Digit helpers."""\n\n\n'
         'def to_cents(amount: str) -> list[int]:\n'

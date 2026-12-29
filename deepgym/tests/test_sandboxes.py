@@ -72,6 +72,8 @@ _CONTAINED_AGENT_PREFIX = (
 class FakeSandbox:
     """Records commands; answers from a script of (substring, result) pairs."""
 
+    cleared: Mapping[str, str] = {}
+
     def __init__(self, network_blocked: bool, answers: list[tuple[str, str]]) -> None:
         self.id = 'fake'
         self.network_blocked = network_blocked

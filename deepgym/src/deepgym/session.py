@@ -807,6 +807,11 @@ class SandboxBackend:
                 self._workdir = check_workdir(real.strip(), reserved, allow_tmp=allow_tmp)
             except ValueError as exc:
                 raise SandboxError(f'{workdir!r} leads to {real.strip()!r}: {exc}') from exc
+            # Every image variable, cleared at the provider so the first binary of each
+            # root command (sh, setpriv, ...) never loads what the image's env names, and no
+            # bash warns, after an answer read below, of a locale that the image lacks.
+            self._image = _image_env(sandbox)
+            self._clear = sandbox.cleared = dict.fromkeys(self._image, '')
             home, owner = _AGENT_HOME, _AGENT_USER + ':'
             if vm_user is not None:
                 agent_uid, agent_gid, home = _vm_account(sandbox, vm_user)
@@ -847,10 +852,6 @@ class SandboxBackend:
                     'DEEPGYM_PYTHON': self.python,
                     'DEEPGYM_NOTES': _NOTES_DIR,
                 }
-            # Every image variable, cleared at the provider so the first binary of each
-            # root command (sh, setpriv, ...) never loads what the image's env names.
-            self._image = _image_env(sandbox)
-            self._clear = sandbox.cleared = dict.fromkeys(self._image, '')
             self._offline = ''
             # A public Harbor phase runs with its provider's network throughout.
             # CLI supervision and snapshot transfers still need their namespaces.
@@ -883,6 +884,7 @@ class SandboxBackend:
                 f'{shlex.join(TRUSTED_PATH.split(":"))}'
             ),
             cwd='/',
+            env=self._clear,
             timeout=60,
         )
         if sealed.exit_code != 0 or sealed.output.strip() != sealed_path.SEALED:
@@ -1563,7 +1565,7 @@ def _vm_account(sandbox: Sandbox, user: str) -> tuple[str, str, str]:
         '*) gid=$group ;; esac\n'
         'printf "%s:%s:%s" "$uid" "$gid" "$home"'
     )
-    found = sandbox.exec(lookup, timeout=30)
+    found = sandbox.exec(lookup, env=sandbox.cleared, timeout=30)
     uid, _, rest = found.output.partition(':')
     gid, _, home = rest.partition(':')
     if found.exit_code or not uid.isdecimal() or not gid.isdecimal() or not home.startswith('/'):

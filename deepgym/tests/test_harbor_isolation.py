@@ -100,8 +100,9 @@ def test_agent_runs_unprivileged_and_hands_over_only_its_work_directory() -> Non
 
 def test_agent_workdir_defaults_to_the_image_workdir_and_refuses_root() -> None:
     task = HarborTask.from_dir(BUILT)
-    box = _box(('pwd', '/srv/app'), _ENCODED, workdir='/srv/app')
+    box = _box(('pwd', '/srv/app\nsh: warning\n'), _ENCODED, workdir='/srv/app')
     assert run_agent(box, task, '').workdir == '/srv/app'
+    assert not any('warning' in command for command in box.commands)
 
     for workdir in ('/', '/root', '/tmp'):
         box = _box(('pwd', workdir))
@@ -362,6 +363,26 @@ def test_backend_clears_the_whole_image_env_for_root_commands() -> None:
     ]  # fmt: skip
 
 
+def test_a_warning_of_the_images_shell_does_not_join_what_setup_reads() -> None:
+    """Where sh is bash, it warns after a command's output of a locale that the image names but does
+    not have, unless the command clears it."""
+
+    class Warns(_EnvBox):
+        def exec(
+            self, command: str, *, env: dict[str, str] | None = None, **kwargs: object
+        ) -> ExecResult:
+            said = super().exec(command, env=env, **kwargs)
+            quiet = env is not None and env.get('LC_ALL') == ''
+            return said if quiet else ExecResult(said.exit_code, f'{said.output}\nsh: warning')
+
+    answers = [('useradd', f'{_IDS}\n/app'), ('/usr/bin/env -0', 'LC_ALL=en_US.UTF-8\0')]
+    box = Warns(network_blocked=True, answers=[*answers, ('getent passwd', '1000:1000:/home/app')])
+
+    backend = SandboxBackend(box, '/app', vm_user='app')
+
+    assert backend._agent_env['HOME'] == '/home/app'
+
+
 def test_backend_owns_where_the_workdir_really_leads() -> None:
     linked = _box(workdir='/usr/bin')
     with pytest.raises(SandboxError, match="'/app' leads to '/usr/bin'"):
@@ -565,7 +586,7 @@ def test_registry_only_backends_refuse_builds(tmp_path: Path) -> None:
 def test_backend_takes_over_a_given_workdir_and_refuses_its_own_paths() -> None:
     box = _box(workdir='/srv/my app')
     SandboxBackend(box, '/srv/my app').exec('ls', timeout=5)
-    assert _inner(box.commands[1]) == "chown -R dgagent: '/srv/my app'"
+    assert _inner(box.commands[2]) == "chown -R dgagent: '/srv/my app'"
 
     for workdir in ('/', '/opt', '/usr/local/bin', '/root'):
         refused = _box()

@@ -241,7 +241,8 @@ def _image_workdir(sandbox: Sandbox, name: str, *, allow_tmp: bool = False) -> s
         found = sandbox.exec('pwd', timeout=30)
         if found.exit_code != 0:
             raise SandboxError(f'{name}: {setup_failure(found.output)}')
-        return check_workdir(found.output.strip(), HARNESS_PATHS, allow_tmp=allow_tmp)
+        folder = found.output.partition('\n')[0]  # a warning of the shell's comes after it
+        return check_workdir(folder, HARNESS_PATHS, allow_tmp=allow_tmp)
     except ValueError as exc:
         sandbox.delete()
         raise DeepGymError(f'{name}: {exc}; set [environment].workdir') from exc

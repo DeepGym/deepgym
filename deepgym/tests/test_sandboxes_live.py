@@ -49,6 +49,9 @@ from tests.test_isolation_live import (  # noqa: F401
 from tests.test_left_behind import (  # noqa: F401
     test_nothing_of_an_answer_goes_on_when_it_has_ended,
 )
+from tests.test_session_programs import (  # noqa: F401
+    test_an_answer_keeps_to_its_limits_in_a_program_of_the_check,
+)
 
 # One xdist worker runs these: the leak check sees every deepgym- container.
 pytestmark = pytest.mark.xdist_group('live-containers')

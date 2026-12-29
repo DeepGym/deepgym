@@ -18,7 +18,7 @@ import threading
 import time
 import types
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import httpx
 import pytest
@@ -1131,10 +1131,22 @@ def test_session_hardens_its_directories_against_symlinks_and_stale_modes() -> N
 def test_session_verifier_has_a_folder_of_its_own_for_notes() -> None:
     """By them the end of one process of the agent's code spares the others at work."""
     box = FakeSandbox(network_blocked=True, answers=[('useradd', _DAYTONA_USERS[1])])
-    notes = SandboxBackend(box)._runtime_env['DEEPGYM_NOTES']
+    env = SandboxBackend(box)._runtime_env
+    notes = env['DEEPGYM_NOTES']
     setup = next(c for c in box.commands if 'useradd' in c)
     assert f'harden {notes} 700; chown dgverifier {notes}\n' in setup
+    assert f': > {notes}/.told; chown dgverifier {notes}/.told\n' in setup
+    # Only root can write the folder that a verifier loads deepgym_solution from.
+    assert f'ln -sfn {notes}/.told {PurePosixPath(env["DEEPGYM_RUNTIME"]).parent}/.told\n' in setup
     assert setup.index('harden /opt/deepgym-verifier 750') < setup.index(f'harden {notes} ')
+
+
+def test_session_verifiers_load_the_runtime_from_a_folder_that_only_root_writes() -> None:
+    box = FakeSandbox(network_blocked=True, answers=[('useradd', _DAYTONA_USERS[1])])
+    folder = PurePosixPath(SandboxBackend(box)._runtime_env['DEEPGYM_RUNTIME']).parent
+    setup = next(c for c in box.commands if 'useradd' in c)
+    assert f'harden {folder} 755\n' in setup
+    assert not re.search(rf'ch(own|grp|mod) [^;\n]*{folder}', setup)
 
 
 def test_session_solver_rule_is_checked_installed_whole_and_pinned() -> None:

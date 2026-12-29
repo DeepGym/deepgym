@@ -194,7 +194,8 @@ import traceback as _dg_traceback
 
 # The run's limit starts here. What a busy machine took to start this process is not its time. It
 # is taken out, as a child that multiprocessing spawns runs these lines again: it has what is left.
-if "DEEPGYM_LIMIT" in _dg_os.environ:
+_dg_first = "DEEPGYM_LIMIT" in _dg_os.environ
+if _dg_first:
     _dg_limit, _dg_began = float(_dg_os.environ.pop("DEEPGYM_LIMIT")), _dg_time.time()
     _dg_os.environ["DEEPGYM_BEGAN"] = str(_dg_began)
     _dg_os.environ["DEEPGYM_DEADLINE"] = str(_dg_began + _dg_limit)
@@ -202,6 +203,20 @@ if "DEEPGYM_LIMIT" in _dg_os.environ:
 # What this run is told, for deepgym_solution too: the verifier may clear its environment before it
 # loads that.
 _dg_told = {k: v for k, v in _dg_os.environ.items() if k == "PATH" or k.startswith("DEEPGYM_")}
+
+# Each process that the verifier starts is told the same, by a note beside the run's
+# deepgym_solution. It is written once, before there is any of them. The mark is not in it: it would
+# be printed into what the verifier reads of that process.
+_dg_notes = _dg_told.get("DEEPGYM_NOTES")
+if _dg_first and _dg_notes and any(
+    _dg_os.path.exists(f"{_dg_notes}/{name}") for name in ("deepgym_solution.py", ".told")
+):
+    _dg_file = open(f"{_dg_notes}/.told", "w", encoding="utf-8")
+    try:
+        with _dg_file:
+            _dg_json.dump({k: v for k, v in _dg_told.items() if k != "DEEPGYM_CONSULTED"}, _dg_file)
+    except OSError:
+        pass  # The disk is full, so no answer starts. With an empty note none does so later either.
 
 # Where the policy's output lives (the solution, a session's work directory, the file with
 # an agent's final reply): opening a file there, listing a folder there or starting a

@@ -106,6 +106,20 @@ def test_case_timeout_carries_over(local_dg: DeepGym, first: str) -> None:
     assert result.error_type == 'solution_timeout'
 
 
+def test_case_timeout_holds_in_a_program_of_the_verifier(local_dg: DeepGym) -> None:
+    program = 'import sys; from deepgym_solution import load_solution as l; l(sys.argv[1]).slow()'
+    verifier = f"""
+import os, subprocess, sys
+own = {{'PYTHONPATH': os.pathsep.join(sys.path)}}
+done = subprocess.run([sys.executable, '-c', {program!r}, solution_path], env=own)
+return done.returncode == 0
+"""
+    env = as_session_env(Environment(task='t', verifier_code=verifier, case_timeout=1))
+    slow, quick = (f'import time\n\n\ndef slow():\n    time.sleep({s})\n' for s in (3, 0))
+
+    assert [episode(env, _write(each), local_dg).passed for each in (slow, quick)] == [False, True]
+
+
 def test_run_settings_carry_over(sorting_env: Environment) -> None:
     update = {'timeout': 7, 'image': 'python:3.12-slim', 'snapshot': 'deps'}
     env = as_session_env(sorting_env.model_copy(update=update))

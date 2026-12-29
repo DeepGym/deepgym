@@ -237,17 +237,27 @@ def _decode(data: Any, resolve: Callable[[dict], Any]) -> Any:
 # ---------------------------------------------------------------------------
 
 
-_TOLD = {
-    name: value
-    for name, value in os.environ.items()
-    if name == 'PATH' or name.startswith('DEEPGYM_')
-} | getattr(sys.modules['__main__'], '_dg_told', {})
-"""What this judge was told as it began: how to start a solution, within which limits, and where the
-programs for that are. The verifier may clear or change its own environment, and its solutions run
-as before. It may do so before it loads this file, so what its crash guard has noted comes first
-(see deepgym.verifier_template). The environment counts where no guard has noted anything: in a
-program without one, and for the limit of a gym that runs as a session (see deepgym.session_env).
-Two of these the verifier may set for itself: the limit of a call (:func:`_call_timeout`) and the
+def _told() -> dict[str, str]:
+    """What this judge was told as it began: how to start a solution, within which limits, and where
+    the programs for that are. The verifier may clear or change its own environment, and its
+    solutions run as before. It may do so before it loads this file, so what its crash guard has
+    noted comes first (see deepgym.verifier_template). The environment counts in a program without
+    one. Each process that the verifier starts is told the same, by the guard's note beside this
+    file."""
+    told = {
+        name: value
+        for name, value in os.environ.items()
+        if name == 'PATH' or name.startswith('DEEPGYM_')
+    } | getattr(sys.modules['__main__'], '_dg_told', {})
+    if 'DEEPGYM_ISOLATION' not in told:
+        folder = os.path.dirname(os.path.abspath(__file__))
+        with contextlib.suppress(OSError), open(f'{folder}/.told', encoding='utf-8') as note:
+            told |= json.load(note)  # An error if it is empty, since the disk was full then.
+    return told
+
+
+_TOLD = _told()
+"""Two of these the verifier may set for itself: the limit of a call (:func:`_call_timeout`) and the
 Python for its solutions (:func:`_python`)."""
 
 

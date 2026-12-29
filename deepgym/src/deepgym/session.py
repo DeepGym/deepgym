@@ -139,7 +139,8 @@ _MAX_COMMAND_LINE = 32 << 10
 _COMMAND_ON_STDIN = '_command=$(/bin/cat) || exit; exec < /dev/null; eval "$_command"'
 # Verifier scripts: readable by the verifier user only.
 _VERIFIER_DIR = '/opt/deepgym-verifier'
-# What deepgym_solution notes of the code that it has at work: the verifier user's alone.
+# What deepgym_solution notes of the code that it has at work, and the crash guard of what a
+# verifier is told: the verifier user's alone. Nothing is loaded from here.
 _NOTES_DIR = f'{_VERIFIER_DIR}/notes'
 # deepgym_solution for verifiers, readable by the solver user it starts code as.
 _RUNTIME_DIR = '/opt/deepgym-runtime'
@@ -373,6 +374,8 @@ class LocalBackend:
         self._commands: set[subprocess.Popen] = set()  # each with a process that may still run
         # deepgym_solution for verifiers, outside the work directory the agent writes to.
         runtime = Path(tempfile.mkdtemp(prefix='deepgym_runtime_')).resolve()
+        # What a verifier is told: empty until the first one writes it, but there from the start.
+        (runtime / '.told').touch()
         self._runtime = runtime / RUNTIME_FILE
         self._runtime.write_text(RUNTIME_SOURCE, encoding='utf-8')
         _open_here.add(self)
@@ -477,6 +480,7 @@ class LocalBackend:
             'DEEPGYM_ISOLATION': json.dumps(isolation),
             'DEEPGYM_RUNTIME': str(self._runtime),
             'DEEPGYM_PYTHON': sandbox_python(),
+            'DEEPGYM_NOTES': str(self._runtime.parent),
             'DEEPGYM_LIMIT': str(timeout),
             'DEEPGYM_POLICY_DIR': str(self._dir),
         }
@@ -758,6 +762,10 @@ class SandboxBackend:
                     '  mv -f "$rule" /etc/sudoers.d/deepgym\n'
                     f'  harden {_RUNTIME_DIR} 755\n'
                     f'  harden {_NOTES_DIR} 700; chown {_VERIFIER_USER} {_NOTES_DIR}\n'
+                    # As in a local session: what a verifier is told, there from the start and
+                    # found beside deepgym_solution, in a folder that only root can write.
+                    f'  : > {_NOTES_DIR}/.told; chown {_VERIFIER_USER} {_NOTES_DIR}/.told\n'
+                    f'  ln -sfn {_NOTES_DIR}/.told {_RUNTIME_DIR}/.told\n'
                     '  solver=1\n'
                     'fi\n'
                     f'mkdir -p {quoted}\n'
@@ -2540,7 +2548,9 @@ class Session:
         if self._reached:
             self._policy_next()
         try:
-            exit_code, stdout, stderr = self._backend.verify(_guarded(code, mark), timeout, env)
+            exit_code, stdout, stderr = self._backend.verify(
+                _guarded(code, mark), timeout, _call_limit(code) | (env or {})
+            )
         except SandboxTimeoutError as exc:
             if (acted or replied) and consulted in exc.output:
                 return _reported(solution_timeout(timeout)), True
@@ -2763,6 +2773,14 @@ def _guarded(code: str, mark: str) -> str:
     except Exception as exc:
         said = f'{type(exc).__name__}: {error_text(exc)}'
         raise VerifierError(f'Could not prepare the verifier: {said}') from exc
+
+
+def _call_limit(code: str) -> dict[str, str]:
+    """The limit for a call that a single-answer gym brings into a session in its verifier's *code*
+    (see :mod:`deepgym.session_env`). The verifier is told it from the start, as in a single run."""
+    line = r'^_dg_os\.environ\["DEEPGYM_CASE_TIMEOUT"\] = \'(.+)\'$'
+    limit = re.search(line, code, re.MULTILINE)
+    return {'DEEPGYM_CASE_TIMEOUT': limit[1]} if limit else {}
 
 
 def _launch_failed(stdout: str) -> bool:

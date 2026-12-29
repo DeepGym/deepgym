@@ -189,6 +189,51 @@ return {{"score": 1.0, "details": json.dumps(started)}}
     assert 'DEEPGYM_ISOLATION' in as_before and after == first == as_before
 
 
+_LOOKS = """
+import json, sys
+from deepgym_solution import load_solution
+
+def look(path):
+    answer = load_solution(path)
+    seen = [answer.reads(__file__), answer.place()]
+    try:
+        answer.wait(60)
+    except TimeoutError as error:
+        return [*seen, str(error)]
+
+if __name__ == '__main__':
+    print(json.dumps(look(sys.argv[1])))
+"""
+_POOL = """
+os.environ.clear()
+with multiprocessing.get_context('{}').Pool(1) as pool:
+    said = pool.apply(looks.look, (path,))
+"""
+_PROGRAM = """
+program = [sys.executable, looks.__file__, path]
+own = {'cwd': '/', 'env': {'PATH': '/nowhere'}}
+said = json.loads(subprocess.run(program, **own, stdout=subprocess.PIPE, check=True).stdout)
+"""
+
+
+@needs_sandbox
+@pytest.mark.parametrize(
+    'starts',
+    [_POOL.format('spawn'), _POOL.format('forkserver'), _PROGRAM],
+    ids=['spawn', 'forkserver', 'program'],
+)
+def test_an_answer_runs_alike_in_a_process_that_the_verifier_starts(
+    local_dg: DeepGym, starts: str
+) -> None:
+    lines = f'{starts}\nreturn {{"score": 1.0, "details": json.dumps(said)}}'
+    code = f'import looks, multiprocessing, sys\n{_VERIFIER}{textwrap.indent(lines, "    ")}'
+    env = Environment(
+        task='t', verifier_code=code, support_files={'looks.py': _LOOKS}, case_timeout=1
+    )
+    reads, folder, said = json.loads(local_dg.run(env, _ANSWER).output)
+    assert (reads, said) == (False, 'solution call exceeded 1.0s') and not os.path.exists(folder)
+
+
 def test_a_program_of_the_verifier_notes_what_it_is_told_itself() -> None:
     """No crash guard has done so there."""
     program = 'import json, os; from deepgym import solution_runtime as runtime; os.environ.clear()'

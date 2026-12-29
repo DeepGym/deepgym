@@ -111,9 +111,9 @@ class SolutionError(Exception):
     """Raise when the solution failed: it raised, exited, hung, died or broke the protocol.
 
     Every failure that comes from the solution process is one, so a verifier can tell it
-    from its own failures and the sandbox's. A builtin exception the solution raised keeps
-    its type too (``except ValueError`` still works), as does a timeout (``TimeoutError``,
-    or ``subprocess.TimeoutExpired`` from :func:`run_solution`).
+    from its own failures and the sandbox's. A builtin exception the solution raised nearly
+    always keeps its type too (``except ValueError`` still works), as does a timeout
+    (``TimeoutError``, or ``subprocess.TimeoutExpired`` from :func:`run_solution`).
     """
 
 
@@ -3418,10 +3418,12 @@ def _end_modules() -> None:
 
 def _remote_exception(name: str, message: str) -> SolutionError:
     """Rebuild a builtin exception type by name, as a SolutionError too; anything else (or
-    a type that can't be rebuilt from a message) becomes a plain SolutionError."""
+    a type that can't be rebuilt from a message) becomes a plain SolutionError. So does one that
+    only means the end of a loop: it would end the verifier's own ``map``."""
     kind = getattr(builtins, name, None)
     rebuilt = None
-    if isinstance(kind, type) and issubclass(kind, Exception):
+    ends_a_loop = kind in (StopIteration, StopAsyncIteration)
+    if isinstance(kind, type) and issubclass(kind, Exception) and not ends_a_loop:
         rebuilt = _ask(lambda: _marked(kind)(message))
     return rebuilt or SolutionError(f'{name}: {message}')
 

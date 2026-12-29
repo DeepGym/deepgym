@@ -74,11 +74,11 @@ runs as the same user as the answer, so an answer that is loaded can read it, an
 keep them in its data.
 
 Whatever a `load_solution` call does (raise, exit, hang, die, return garbage) reaches the
-verifier as a `deepgym_solution.SolutionError`, still of the builtin type the solution raised, so
-`except ValueError` keeps working. If the verifier doesn't handle it, the run is a judged
-0 (`solution_error`, or `solution_timeout` for a hang past the time limit), not a verifier
-error, so a solution can't dodge its score by breaking the verifier. Load test data before
-starting the solution: a verifier that crashes after that scores 0 too.
+verifier as a `deepgym_solution.SolutionError`, nearly always also of the builtin type the
+solution raised, so `except ValueError` keeps working. If the verifier doesn't handle it, the
+run is a judged 0 (`solution_error`, or `solution_timeout` for a hang past the time limit), not
+a verifier error, so a solution can't dodge its score by breaking the verifier. Load test data
+before starting the solution: a verifier that crashes after that scores 0 too.
 
 When the verifier itself can't judge (a fixture it needs is missing, a service it checks
 against is down), it must raise, never return 0. Raised before it starts the solution, the

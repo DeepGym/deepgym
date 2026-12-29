@@ -94,8 +94,10 @@ def test_every_verifier_shape_grades_the_answer_file(local_dg: DeepGym, source: 
     assert wrong.has_verdict and wrong.passed is False
 
 
-def test_case_timeout_carries_over(local_dg: DeepGym) -> None:
-    verifier = SCRIPT_VERIFIER.replace('answer()', 'slow()')
+@pytest.mark.parametrize('first', ['', 'import os; os.environ.clear(); '], ids=['', 'cleared'])
+def test_case_timeout_carries_over(local_dg: DeepGym, first: str) -> None:
+    """Also if the verifier clears its environment."""
+    verifier = SCRIPT_VERIFIER.replace('answer()', 'slow()').replace('ok = ', f'{first}ok = ')
     env = as_session_env(Environment(task='t', verifier_code=verifier, case_timeout=1))
     slow = 'import time\n\n\ndef slow():\n    time.sleep(3)\n    return 42\n'
 

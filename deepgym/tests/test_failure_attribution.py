@@ -72,8 +72,8 @@ _DISK_ALREADY_FULL = (
 )
 # The verifier's own isolation launcher can't be found, or can't start code.
 _LAUNCHER = (
-    'import json, os\n'
-    'os.environ["DEEPGYM_ISOLATION"] = json.dumps({{"kind": "user", "prefix": ["{0}"]}})\n'
+    'import json, deepgym_solution as runtime\n'
+    'runtime._TOLD["DEEPGYM_ISOLATION"] = json.dumps({{"kind": "user", "prefix": ["{0}"]}})\n'
 )
 
 ZERO = 'judged_zero:solution_error'

@@ -231,6 +231,7 @@ def verifier_folder(
     }
     if workdir is not None:
         del files['tests/deepgym/solution/solution.py']  # the folder is all there is to grade
+        del judge_env['DEEPGYM_CASE_TIMEOUT']  # left to the verifier's code, as in a session
     files['tests/judge_setup.sh'] = SANDBOX_SETUP
     del judge_env['DEEPGYM_CONSULTED']  # test.sh generates this at grading time
     del judge_env['DEEPGYM_STRETCH']  # there all goes by the clock

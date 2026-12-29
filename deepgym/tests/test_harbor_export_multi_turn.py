@@ -162,6 +162,8 @@ def test_exported_multi_turn_scripts_are_valid_bash_and_grade_the_work_directory
     # reading that folder as consulting the agent's work.
     command = "cd /app && DEEPGYM_LIMIT=30 exec python3 /opt/deepgym/judge/verifier.py'\n"
     assert judge_sh.endswith(command) and ' DEEPGYM_POLICY_DIR=/app ' in judge_sh
+    # A gym with one answer that runs as a session sets the limit of its calls by itself.
+    assert 'DEEPGYM_CASE_TIMEOUT' not in judge_sh
     judge = 'bash /tests/judge.sh > /opt/deepgym/verdict.out'
     assert 'setpriv' in test_sh and '--reuid=dgsolver' in test_sh
     # Root takes the folder over before the verifier reads it, and the verifier runs only

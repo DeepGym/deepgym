@@ -3,8 +3,11 @@ within their limits, and in folders that go with the run."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
@@ -73,12 +76,16 @@ def test_an_answer_stays_in_its_sandbox(
 
 
 @needs_sandbox
+@pytest.mark.parametrize('change', _CHANGES.values(), ids=_CHANGES)
 @pytest.mark.parametrize('reads', _READS.values(), ids=_READS)
-def test_it_does_so_if_that_comes_before_the_imports(local_dg: DeepGym, reads: str) -> None:
+def test_it_does_so_if_that_comes_before_the_imports(
+    local_dg: DeepGym, reads: str, change: str
+) -> None:
     lines = f'return {{"score": 1.0, "details": str({reads})}}'
-    assert _graded(local_dg, lines, 'import os\nos.environ.clear()\n').output == 'False'
+    assert _graded(local_dg, lines, f'import os\n{change}\n').output == 'False'
 
 
+@pytest.mark.parametrize('early', [False, True], ids=['after-the-imports', 'before-them'])
 @pytest.mark.parametrize(
     ('change', 'limit'),
     [
@@ -89,11 +96,14 @@ def test_it_does_so_if_that_comes_before_the_imports(local_dg: DeepGym, reads: s
     ids=['cleared', 'no-number', 'a-number'],
 )
 def test_a_call_has_the_gyms_limit_or_the_verifiers(
-    local_dg: DeepGym, change: str, limit: float
+    local_dg: DeepGym, change: str, limit: float, early: bool
 ) -> None:
-    lines = f'os.environ.{change}\ntry:\n    load_solution(path).wait(60)\n'
+    change = f'os.environ.{change}\n'
+    before, after = (f'import os\n{change}', '') if early else ('', change)
+    lines = f'{after}try:\n    load_solution(path).wait(60)\n'
     lines += 'except SolutionError as error:\n    return {"score": 0.5, "details": str(error)}'
-    assert _graded(local_dg, lines, case_timeout=1).output == f'solution call exceeded {limit}s'
+    result = _graded(local_dg, lines, before, case_timeout=1)
+    assert result.output == f'solution call exceeded {limit}s'
 
 
 def test_a_run_keeps_its_limit(local_dg: DeepGym) -> None:
@@ -177,6 +187,16 @@ return {{"score": 1.0, "details": json.dumps(started)}}
         for change, before in (('pass', ''), (clears, ''), ('pass', f'import os\n{clears}\n'))
     )
     assert 'DEEPGYM_ISOLATION' in as_before and after == first == as_before
+
+
+def test_a_program_of_the_verifier_notes_what_it_is_told_itself() -> None:
+    """No crash guard has done so there."""
+    program = 'import json, os; from deepgym import solution_runtime as runtime; os.environ.clear()'
+    program += '; print(json.dumps(runtime._TOLD))'
+    told = {'PATH': '/told', 'DEEPGYM_CASE_TIMEOUT': '3'}
+    env = told | {'PYTHONPATH': os.pathsep.join(sys.path)}
+    done = subprocess.run([sys.executable, '-c', program], env=env, capture_output=True, check=True)
+    assert json.loads(done.stdout) == told
 
 
 def test_the_runtime_notes_all_that_it_is_told() -> None:

@@ -236,16 +236,18 @@ def test_an_unknown_cost_stops_new_attempts_only_under_a_spend_limit(
 def test_a_screen_that_fails_or_is_interrupted_starts_no_further_attempt(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failure: BaseException
 ) -> None:
+    """A failure waits for the attempt that still runs. Ctrl-C does not."""
     calls: list[tuple[str, int]] = []
-    running = threading.Event()
+    running, over = threading.Event(), threading.Event()
     spend = Spend()
     closed = closing(spend, monkeypatch)
+    waits = isinstance(failure, Exception)
 
     def attempt(env: Environment, model: str, number: int) -> ScreenAttempt:
         calls.append((env.task, number))
         if env.task == 'second':
             running.set()
-            assert closed.wait(WAIT)  # still running when the screen fails: left to finish
+            assert (closed if waits else over).wait(WAIT)
         return recorded(env, model, number)
 
     def record(row: dict) -> None:
@@ -257,7 +259,9 @@ def test_a_screen_that_fails_or_is_interrupted_starts_no_further_attempt(
 
     assert calls == [('first', 1), ('first', 2), ('second', 1)]
     assert spend.summary()['not_run'] == 0  # the stop left the last one out, not a spend limit
-    assert 'attempts still running will finish first' in caplog.text  # told why it waits
+    assert spend.summary()['unknown_cost_attempts'] == 3  # one that still runs costs too
+    assert ('attempts still running will finish first' in caplog.text) is waits
+    over.set()
 
 
 def test_an_attempt_that_fails_stops_the_screen_at_once_at_an_unknown_cost(

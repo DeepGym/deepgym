@@ -3,7 +3,6 @@ workspace, run the agent's CLI in it, and check the gym that it leaves."""
 
 from __future__ import annotations
 
-import signal
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
@@ -11,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from deepgym.factory.build_ending import ending, unchecked
-from deepgym.factory.build_record import EXIT_INTERRUPTED, BadGymError, BuildRecord, NoGymError
+from deepgym.factory.build_record import BadGymError, BuildRecord, NoGymError
 from deepgym.factory.build_store import BuildLog, builds_dir, new_build_id, remove_left_folders
 from deepgym.factory.builder_credentials import (
     HostCredential,
@@ -33,14 +32,13 @@ from deepgym.factory.builder_sandbox import AgentName, sandbox_args
 from deepgym.factory.builder_session import Session
 from deepgym.factory.builder_temp import claude_temp
 from deepgym.factory.builder_workspace import new_workspace
+from deepgym.process_groups import INTERRUPTED_EXITS
 from deepgym.qa import QAReport, format_table, write_report
 from deepgym.redaction import Scrub
 from deepgym.registry import load_environment_dir
 from deepgym.traces.schema import environment_sha256
 
 _GUIDE = Path(__file__).with_name('authoring.md')
-# How an agent CLI ends when it is interrupted: killed by SIGINT, or exiting for one itself.
-_INTERRUPTED_EXITS = (-signal.SIGINT, EXIT_INTERRUPTED)
 
 
 @dataclass(frozen=True)
@@ -172,7 +170,7 @@ def run_agent(
         )
     if session:
         session.store(result, started, words, build.source, build.guide)
-    if result.returncode in _INTERRUPTED_EXITS:
+    if result.returncode in INTERRUPTED_EXITS:
         # Ctrl-C in an interactive build reaches only the CLI, which has the terminal,
         # so its ending on an interrupt is the build being stopped.
         raise KeyboardInterrupt

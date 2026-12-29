@@ -9,6 +9,7 @@ Use a sandbox provider (Daytona or E2B for Linux desktops) for untrusted agents.
 
 from __future__ import annotations
 
+import atexit
 import base64
 import errno
 import functools
@@ -83,7 +84,7 @@ from deepgym.models import (
     checked_score,
     is_verdict,
 )
-from deepgym.process_groups import Held, kill_group
+from deepgym.process_groups import Held, kill_group, still_ours
 from deepgym.sandbox import (
     FAILED_AFTER_READING,
     ExecutionResult,
@@ -104,11 +105,12 @@ from deepgym.sandboxes import (
     Sandbox,
     SandboxImage,
     SandboxTimeoutError,
+    open_now,
     sealed_path,
 )
 from deepgym.sandboxes.desktop import DISPLAY
 from deepgym.sandboxes.image_steps import setup_failure
-from deepgym.solution_runtime import MIN_FREE_BYTES, MIN_FREE_INODES, _group_exists
+from deepgym.solution_runtime import MIN_FREE_BYTES, MIN_FREE_INODES
 from deepgym.tools import HttpTool, lost_response, redact, run_command
 from deepgym.verifier_template import guard_crashes
 from deepgym.workdir_unpack import LIMIT_EXIT, SETUP_EXIT
@@ -363,11 +365,12 @@ class LocalBackend:
         # By their real paths, wherever TMPDIR leads: the verifier finds itself in the real one,
         # and the local sandbox on Linux has a folder only at the path that it is given.
         self._dir = Path(tempfile.mkdtemp(prefix='deepgym_session_')).resolve()
-        self._groups: set[int] = set()
+        self._commands: set[subprocess.Popen] = set()  # each with a process that may still run
         # deepgym_solution for verifiers, outside the work directory the agent writes to.
         runtime = Path(tempfile.mkdtemp(prefix='deepgym_runtime_')).resolve()
         self._runtime = runtime / RUNTIME_FILE
         self._runtime.write_text(RUNTIME_SOURCE, encoding='utf-8')
+        _open_here.add(self)
 
     def exec(self, command: str, timeout: int, env: dict[str, str] | None = None) -> ExecResult:
         """Run *command* with bash in the temp directory; output is stdout, then stderr.
@@ -400,6 +403,7 @@ class LocalBackend:
             SandboxTimeoutError: If the command exceeds *timeout* seconds, with its stdout.
         """
         proc_env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin', **(env or {})}
+        self._forget_ended()  # What was stopped just before, say: this one may run for long.
         # Own process group, so background children die with the command, the session or
         # this process.
         with Held(['bash', '-c', command]) as held:
@@ -415,24 +419,24 @@ class LocalBackend:
                 start_new_session=True,
                 pass_fds=(*held.pass_fds, *fds),
             )
-            self._groups.add(proc.pid)
+            self._commands.add(proc)
             held.release(proc.pid)
-        try:
-            stdout, stderr = proc.communicate(data, timeout=timeout)
-        except subprocess.TimeoutExpired as exc:
-            kill_group(proc.pid)
-            stdout, _ = proc.communicate()
-            raise SandboxTimeoutError(f'Command exceeded {timeout}s timeout', stdout) from exc
-        finally:
-            self._forget_ended()
+            try:
+                stdout, stderr = proc.communicate(data, timeout=timeout)
+            except subprocess.TimeoutExpired as exc:
+                kill_group(proc.pid)
+                stdout, _ = proc.communicate()
+                raise SandboxTimeoutError(f'Command exceeded {timeout}s timeout', stdout) from exc
+            finally:
+                self._forget_ended()
         return VerifierOutput(proc.returncode, stdout, stderr)
 
     def _forget_ended(self) -> None:
-        """Drop each group with no process left, since the system can give its number to another
+        """Drop each command with no process left, since the system can give its number to another
         program, which :meth:`close` would then kill."""
-        for group in list(self._groups):  # A copy, since commands can run at once, in threads.
-            if not _group_exists(group):
-                self._groups.discard(group)
+        for command in list(self._commands):  # A copy: commands can run at once, in threads.
+            if not still_ours(command):
+                self._commands.discard(command)
 
     def write_file(self, path: str, content: bytes) -> None:
         """Write *content* to *path* inside the temp directory.
@@ -513,14 +517,28 @@ class LocalBackend:
         """Kill the process group of every command that still runs or has left something
         running, such as the agent's background processes. One that left its group (setsid)
         survives: nothing is isolated here."""
-        for group in list(self._groups):
-            kill_group(group)
+        self._forget_ended()
+        for command in list(self._commands):
+            kill_group(command.pid)
 
     def close(self) -> None:
         """Kill leftover background processes and delete the temp directory."""
         self.stop_agent_processes()
         delete_folder(self._dir)
         delete_folder(self._runtime.parent)
+        _open_here.discard(self)
+
+
+_open_here: set[LocalBackend] = set()
+if hasattr(os, 'register_at_fork'):  # Those of its parent are not a child's to close.
+    os.register_at_fork(after_in_child=_open_here.clear)
+
+
+@atexit.register
+def _close_open_here() -> None:
+    """Python can end with a session open: Ctrl-C doesn't wait for a model that is thinking."""
+    for backend in tuple(_open_here):
+        backend.close()
 
 
 # Runs as root inside a fresh network namespace: bring loopback up (it starts down and
@@ -2072,7 +2090,9 @@ class Session:
                 its own; no verdict (see :func:`failure_result`).
         """
         with self._lock:
-            return self._stamped(self._score())
+            result = self._stamped(self._score())
+        open_now.check_not_interrupted()
+        return result
 
     def _score(self) -> RunResult:
         """:meth:`score`, under its lock."""
@@ -2625,7 +2645,7 @@ def failure_result(exc: BaseException, sandbox_id: str, *, exhausted: bool = Fal
     * the provider retiring the sandbox at the end of its lifetime
       (:class:`~deepgym.exceptions.SandboxExpiredError`), unless *exhausted*: the agent's
       own actions ran the clock out (see :meth:`Session._ran_out_the_clock`);
-    * an interrupt.
+    * an interrupt, and whatever failed after a command's (its sandboxes are deleted then).
 
     Anything else follows from the agent's actions (its sandbox died, its files blocked a
     harness write, a write failed on a disk it fills or a path it controls, a command that
@@ -2637,6 +2657,10 @@ def failure_result(exc: BaseException, sandbox_id: str, *, exhausted: bool = Fal
     """
     if not isinstance(exc, Exception):
         return error_result(exc, sandbox_id)
+    try:
+        open_now.check_not_interrupted()
+    except SandboxError as interrupted:
+        return error_result(interrupted, sandbox_id)
     try:
         ours = isinstance(exc, VerifierError | SandboxExpiredError) and not exhausted
         ours = ours or isinstance(exc, GraderSetupError) or is_infrastructure_failure(exc)

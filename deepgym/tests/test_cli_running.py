@@ -110,6 +110,14 @@ def test_a_terminal_that_cannot_go_back_in_a_line_gets_lines(
         assert re.fullmatch('Running a since .* UTC\n', terminal.getvalue())
 
 
+def test_the_line_stays_as_it_is_once_the_command_ends(terminal: _Terminal) -> None:
+    running = Running(terminal)
+    with running('a'):
+        running.end()
+
+    assert terminal.row() == 'Running a (0:00:00)'
+
+
 def test_a_closed_output_gets_nothing() -> None:
     """Python has None for it, as where a scheduler starts a command without one."""
     with Running(None)('a') as entered:

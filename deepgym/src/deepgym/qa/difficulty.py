@@ -7,7 +7,6 @@ import os
 import random
 import statistics
 import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
@@ -21,6 +20,7 @@ from deepgym.models import SCORE_TOLERANCE, Environment
 from deepgym.passk import default_ks, pass_at_k, pass_hat_k, task_difficulty
 from deepgym.qa.checks import case_score_check, solved
 from deepgym.qa.report import DIFFICULTY_CHECK, QACheck
+from deepgym.worker_pool import WorkerPool
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -81,7 +81,7 @@ def difficulty_check(env: Environment, dg: DeepGym, client: ZaiChatClient, sampl
     Raises:
         ProviderUnavailableError: If the endpoint refuses a request outright (a bad key or model).
     """
-    with ThreadPoolExecutor(max_workers=min(samples, _IN_FLIGHT)) as pool:
+    with WorkerPool(max_workers=min(samples, _IN_FLIGHT)) as pool:
         completions = list(pool.map(lambda _: _complete(client, env.task), range(samples)))
     if missing := [error for error in completions if isinstance(error, Exception)]:
         details = (

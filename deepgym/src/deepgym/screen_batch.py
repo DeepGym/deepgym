@@ -7,7 +7,7 @@ import math
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
-from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from concurrent.futures import Future
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -18,6 +18,7 @@ from deepgym.screen import (
     screen_task,
     validate_screen_config,
 )
+from deepgym.worker_pool import WorkerPool, as_done, result_of
 
 if TYPE_CHECKING:
     from deepgym.screen_start import StartState
@@ -44,6 +45,7 @@ class Spend:
         self._max_usd = max_usd
         self._known: list[float] = []
         self._unknown = 0
+        self._running = 0
         self._why_unknown: set[str] = set()
         self._not_run = 0
         self._reached_at: float | None = None
@@ -73,6 +75,7 @@ class Spend:
                 if self._reached_at is None and not self._unknown:
                     self._reached_at = math.fsum(self._known)
                 return None
+            self._running += 1
         cost = why = None  # unknown until the attempt reports one: one that fails spent too
         try:
             attempt = run_attempt(env, model, number)
@@ -80,6 +83,7 @@ class Spend:
             return attempt
         finally:
             with self._lock:
+                self._running -= 1
                 if cost is None:
                     self._unknown += 1
                     if why:
@@ -111,11 +115,12 @@ class Spend:
         """
         with self._lock:
             known = math.fsum(self._known)
+            unknown = self._unknown + self._running  # Ctrl-C leaves some that still run
             return {
-                'attempts': len(self._known) + self._unknown,
-                'cost_usd': None if self._unknown else known,
+                'attempts': len(self._known) + unknown,
+                'cost_usd': None if unknown else known,
                 'known_cost_usd': known,
-                'unknown_cost_attempts': self._unknown,
+                'unknown_cost_attempts': unknown,
                 'unknown_cost_reasons': sorted(self._why_unknown),
                 'not_run': self._not_run,
                 'limit_reached_at_usd': self._reached_at,
@@ -130,7 +135,7 @@ def _as_tasks_finish(started: Mapping[str, list[Future[ScreenAttempt | None]]]) 
     """
     task_of = {attempt: name for name, attempts in started.items() for attempt in attempts}
     unfinished = Counter(task_of.values())
-    for attempt in as_completed(task_of):
+    for attempt in as_done(task_of):
         attempt.result()  # a failed attempt fails the screen now, not once its task is read
         name = task_of[attempt]
         unfinished[name] -= 1
@@ -159,8 +164,8 @@ def screen_batch(
     task it stops is recorded with no attempt. Attempts start in task order. A task that is
     not gated starts all its attempts as workers come free. A gated task runs one attempt
     at a time, since each verdict decides whether it has another, so gated tasks run side
-    by side. A failure or an interrupt stops the screen: once it is seen no further start
-    state is graded and no further attempt starts, and the ones running are left to finish.
+    by side. A failure stops the screen: once it is seen no further start state is graded and
+    no further attempt starts, and the ones running are left to finish. Ctrl-C waits for none.
 
     Args:
         tasks: The tasks by name.
@@ -217,17 +222,17 @@ def screen_batch(
         return attempt
 
     gradings: dict[str, Future[StartState]] = {}
-    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+    with WorkerPool(max_workers=concurrency) as pool:
         try:
             if grade_start is not None:
                 gradings = {name: pool.submit(graded_start, grade_start, name) for name in tasks}
             for name, grading in gradings.items():
-                states[name] = state = grading.result()
+                states[name] = state = result_of(grading)
                 if state.stopped:
                     record(screen(name, start))  # with no attempt: none is started
             going = [name for name, graded in states.items() if not (graded and graded.stopped)]
             if gate:
-                for row in as_completed([pool.submit(screen, name, start) for name in going]):
+                for row in as_done([pool.submit(screen, name, start) for name in going]):
                     record(row.result())
             else:
                 numbers = range(1, attempts + 1)
@@ -238,7 +243,7 @@ def screen_batch(
                 for name in _as_tasks_finish(started):
                     outcomes = started[name]  # read in attempt order to make the record
                     record(screen(name, lambda _env, _model, n: outcomes[n - 1].result()))
-        except BaseException:
+        except Exception:
             logger.warning('Screen stopped early: attempts still running will finish first.')
             raise
         finally:

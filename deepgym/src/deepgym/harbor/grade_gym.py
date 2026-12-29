@@ -12,6 +12,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ConfigDict
 
+from deepgym.cli_interrupt import say_while
 from deepgym.core import DeepGym
 from deepgym.error_text import error_text
 from deepgym.exceptions import DeepGymError
@@ -137,8 +138,12 @@ class GradeGym(DeepGym):
         with self._lock:
             self._stopped = True
             boxes = list(self._sandboxes)
-        for box in boxes:
-            box.delete()
+
+        def delete() -> None:
+            for box in boxes:
+                box.delete()
+
+        say_while('\nStopped. Deleting what this made.', delete)
 
     def clean_up(self) -> Cleanup:
         """Delete every sandbox, then every snapshot and built template, whether its run

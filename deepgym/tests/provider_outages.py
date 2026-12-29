@@ -6,7 +6,6 @@ from __future__ import annotations
 import sys
 import types
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -15,6 +14,7 @@ import pytest
 from deepgym.core import DeepGym
 from deepgym.exceptions import ProviderUnavailableError, SandboxUnreachableError
 from deepgym.sandboxes.availability import provider_api
+from deepgym.worker_pool import WorkerPool
 from tests.test_factory import _cli
 
 SAID = 'nothing answers at this address'
@@ -134,9 +134,7 @@ def provider_fixture(monkeypatch: pytest.MonkeyPatch) -> Provider:
     provider = Provider()
     monkeypatch.setattr('deepgym.qa.outage._PAUSE_S', 0)
     # A batch has one run after the other, so that they ask the provider in their order.
-    monkeypatch.setattr(
-        'deepgym.core.ThreadPoolExecutor', lambda max_workers: ThreadPoolExecutor(1)
-    )
+    monkeypatch.setattr('deepgym.core.WorkerPool', lambda max_workers: WorkerPool(1))
     for name in ('run', 'session'):
         real = getattr(DeepGym, name)
 

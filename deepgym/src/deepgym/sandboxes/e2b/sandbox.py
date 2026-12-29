@@ -27,6 +27,7 @@ from deepgym.exceptions import (
     SandboxUnreachableError,
     SandboxUnresponsiveError,
 )
+from deepgym.sandboxes import open_now
 from deepgym.sandboxes.availability import provider_api, try_plain
 from deepgym.sandboxes.e2b import leftovers
 from deepgym.sandboxes.e2b.contact import REQUEST_S, UNREACHABLE_S, Contact, daemon_in
@@ -373,4 +374,5 @@ class E2BSandbox:
         except Exception:
             logger.warning('Failed to delete e2b sandbox %s', self.id)
             return False
+        open_now.discard(self)
         return True

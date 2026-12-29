@@ -1,0 +1,103 @@
+"""A run that Ctrl-C cuts off has no score. Its judge or its sandbox is ended from here, and that
+looks as if its answer had done it, which is a judged 0."""
+
+from __future__ import annotations
+
+import os
+import signal
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from deepgym import DeepGym
+from deepgym.exceptions import SandboxDiedError, SandboxError
+from deepgym.models import Action, Environment, MultiTurnEnvironment
+from deepgym.process_groups import kill_running
+from deepgym.sandboxes import open_now
+from deepgym.sandboxes.protocol import ExecResult
+from deepgym.session import LocalBackend, Session
+from deepgym.traces import load_trace
+from tests.test_ctrl_c import _DEEPGYM, _LONG_S, _running, _until
+
+_ANSWER = 'def f(n): return n'
+_AT_WORK = """def verify(path, test_cases_path=None):
+    import time
+    from pathlib import Path
+    from deepgym_solution import load_solution
+    load_solution(path).f(1)
+    Path({at_work!r}).touch()
+    time.sleep(600)
+"""
+_SCREEN = f"""
+from deepgym import cli_interrupt, screen_runner
+from deepgym.agents.completion import Reply
+cli_interrupt._OWN_S = {_LONG_S}
+screen_runner.lacking = lambda *_, **__: (None, None)
+screen_runner._anthropic_maximum = lambda *_, **__: ('model', 'high', 1000)
+screen_runner.anthropic_reply = lambda *_, **__: Reply(
+    response={{'model': 'model'}}, text={_ANSWER!r}, stop_reason='end_turn', termination='completed'
+)
+"""
+
+
+def _env(at_work: Path) -> Environment:
+    """One whose verifier has run the answer and goes on for ten minutes."""
+    code = _AT_WORK.format(at_work=str(at_work))
+    return Environment(task='t', verifier_code=code, verifier_mode='verify_function', timeout=600)
+
+
+def test_a_run_whose_judge_is_ended_has_none(local_dg: DeepGym, tmp_path: Path) -> None:
+    with ThreadPoolExecutor(1) as pool:
+        run = pool.submit(local_dg.run, _env(tmp_path / 'at work'), _ANSWER)
+        _until((tmp_path / 'at work').exists)
+        with open_now.none_starts():
+            kill_running()
+            with pytest.raises(SandboxError, match='interrupted'):
+                run.result()
+
+
+def test_a_command_of_a_local_session_is_ended_too() -> None:
+    """Its thread then deletes the session's folders. If it went on, they would stay."""
+    with ThreadPoolExecutor(1) as pool, closing(LocalBackend()) as session:
+        run = pool.submit(session.exec, 'touch started; sleep 600', 600)
+        _until((session._dir / 'started').exists)
+        kill_running()
+        assert run.result(_LONG_S).exit_code == -signal.SIGKILL
+
+
+def test_a_session_whose_sandbox_is_deleted_has_none() -> None:
+    class Deleted(LocalBackend):
+        def exec(self, *args: object, **options: object) -> ExecResult:
+            raise SandboxDiedError('It is gone')
+
+    env = MultiTurnEnvironment(task='t', final_verifier_code='return 1.0')
+    with Session(env, Deleted()) as session, open_now.none_starts():
+        session.start()
+        with pytest.raises(SandboxDiedError):
+            session.step(Action(action_type='bash', content='true'))
+        assert session.failed_result is not None and not session.failed_result.has_verdict
+        with pytest.raises(SandboxError, match='interrupted'):
+            session.score()
+
+
+def test_the_trace_of_an_attempt_says_so_and_keeps_the_answer(tmp_path: Path) -> None:
+    """The model's answer was paid for."""
+    env = _env(tmp_path / 'at work')
+    (tmp_path / 'gym.py').write_text(
+        f'from deepgym.models import Environment\nenv = Environment(**{env.model_dump()!r})\n'
+    )
+    args = ['gym.py:env', '--agent', 'anthropic-completion', '--model', 'model', '--attempts', '1']
+    args += ['--mode', 'local', '--allow-local-exec', '--skip-start-state']
+
+    with _running(tmp_path, _SCREEN + _DEEPGYM, 'screen', *args) as process:
+        _until(lambda: (tmp_path / 'at work').exists() or process.poll() is not None)
+        os.killpg(process.pid, signal.SIGINT)
+        _, said = process.communicate(timeout=_LONG_S)
+
+    assert process.returncode == 130, said
+    [trace] = map(load_trace, (tmp_path / '.deepgym/traces').glob('*.jsonl'))
+    assert trace.result is not None and not trace.result.has_verdict
+    assert trace.result.output == 'The command was interrupted'
+    assert trace.steps[0].action.content == _ANSWER

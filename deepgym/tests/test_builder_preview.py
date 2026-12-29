@@ -1,13 +1,16 @@
 """Check the headless preview channel with an in-process QA backend stand-in."""
 
 import os
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
 from deepgym.factory.builder_preview import preview_channel, request_preview
 from deepgym.qa import QACheck, QAReport
+from tests.build_records import WAIT_SECONDS
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='QA preview uses POSIX directory fds')
 
@@ -81,6 +84,24 @@ def test_preview_rejects_linked_inputs_and_replaced_parent(tmp_path: Path, gym: 
         gym.mkdir(parents=True)
         with pytest.raises(ValueError, match='replaced'):
             request_preview(channel, gym, 'docker')
+
+
+def test_ctrl_c_does_not_wait_for_a_gym_that_is_being_checked(tmp_path: Path, gym: Path) -> None:
+    checks, test_is_over = threading.Event(), threading.Event()
+    waited = []
+
+    def grade(*_: object, **__: object) -> QAReport:
+        checks.set()
+        waited.append(not test_is_over.wait(WAIT_SECONDS))
+        return QAReport(environment=gym.name)
+
+    with pytest.raises(KeyboardInterrupt), preview_channel(tmp_path, 'docker', gate=grade) as at:
+        (Path(at) / 'request').symlink_to(f'{uuid4().hex}/docker/{gym.name}')
+        assert checks.wait(WAIT_SECONDS)
+        raise KeyboardInterrupt
+
+    assert not waited
+    test_is_over.set()
 
 
 def test_preview_never_writes_a_replaced_reply(tmp_path: Path, gym: Path) -> None:

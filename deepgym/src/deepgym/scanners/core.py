@@ -13,7 +13,6 @@ traces.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from typing import Literal, Protocol
 from uuid import uuid4
 
@@ -34,6 +33,7 @@ from deepgym.labels import (
 )
 from deepgym.rubric_calibration import Confusion
 from deepgym.traces.schema import Trace, check_unique_ids
+from deepgym.worker_pool import WorkerPool
 
 Severity = Literal['low', 'medium', 'high']
 ScannerSource = Literal['verifier', 'judge']
@@ -248,7 +248,7 @@ def scan_traces(
     if verdicts := [name for name in names if is_verdict(name)]:
         raise ValueError(f'scanner names {verdicts} are verdict names; findings are marks')
     jobs = [(trace, scanner) for trace in traces for scanner in scanners]
-    with ThreadPoolExecutor(max_workers=max_parallel) as pool:
+    with WorkerPool(max_workers=max_parallel) as pool:
         outcomes = list(pool.map(lambda job: _scan_one(*job), jobs))
     return ScanReport(
         scanners={

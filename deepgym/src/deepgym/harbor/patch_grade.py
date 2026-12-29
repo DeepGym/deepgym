@@ -24,6 +24,7 @@ from deepgym.glossary import no_verdict_reason
 from deepgym.harbor.agent import DEFAULT_AGENT_TIMEOUT_S, AgentRun
 from deepgym.models import SCORE_TOLERANCE, RunResult
 from deepgym.sandbox import error_result
+from deepgym.worker_pool import result_of
 
 if TYPE_CHECKING:
     from deepgym.harbor.environment import HarborEnvironment
@@ -140,12 +141,12 @@ def grade_patches(
     grades: list[PatchGrade] = []
     try:
         if reference is not None:
-            right = pool.submit(_grade_answer, gym, phases, *reference).result()
+            right = result_of(pool.submit(_grade_answer, gym, phases, *reference))
             grades.append(right.model_copy(update={'reference': True}))
             if not right.full_marks:
                 return grades + [_not_graded(patch, None, _AFTER_REFERENCE) for patch, _ in diffs]
         futures = [pool.submit(_grade_answer, gym, phases, *each) for each in diffs]
-        return grades + [future.result() for future in futures]
+        return grades + [result_of(future) for future in futures]
     except BaseException:
         gym.stop()
         raise

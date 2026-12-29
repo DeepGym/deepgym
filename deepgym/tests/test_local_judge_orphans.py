@@ -14,12 +14,10 @@ from pathlib import Path
 import pytest
 
 import deepgym
-from deepgym import session, solution_runtime
+from deepgym import cli_interrupt, solution_runtime
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, JudgeJob
-from deepgym.process_groups import Held
+from deepgym.process_groups import Held, kill_group
 from deepgym.sandbox import AsyncLocalExecutor, LocalExecutor
-from deepgym.sandboxes import SandboxTimeoutError
-from deepgym.session import LocalBackend
 
 # Starts a child in its own process group, writes both pids to $PID_FILE, then hangs.
 _HANGS = (
@@ -141,6 +139,41 @@ def test_a_held_command_runs_only_once_its_group_is_watched(tmp_path: Path, rele
     assert mark.exists() == released
 
 
+def test_a_command_finds_an_empty_input_if_its_host_has_closed_its_own(tmp_path: Path) -> None:
+    """It has the pipe then that held it back, which must not stay open while it runs."""
+    read = tmp_path / 'read'
+    source = str(Path(deepgym.__file__).parents[1])
+    env = {**os.environ, 'PID_FILE': str(read), 'PYTHONPATH': source}
+    host = f'import os\nos.close(0)\n{_HOST}'
+    command = 'cat && touch "$PID_FILE"'
+
+    subprocess.run([sys.executable, '-c', host, 'session', command], env=env, timeout=60)
+
+    assert read.exists()
+
+
+def test_ctrl_c_kills_each_group_that_still_runs_and_no_other() -> None:
+    """The number of one that is over may be somebody else's by now, as *other* stands for."""
+
+    def start(held: Held) -> subprocess.Popen[bytes]:
+        proc = subprocess.Popen(held.argv, pass_fds=held.pass_fds, start_new_session=True)
+        held.release(proc.pid)
+        return proc
+
+    with Held(['sleep', '600']) as over:
+        other = start(over)
+    try:
+        with Held(['sleep', '600']) as held:
+            runs = start(held)
+            with pytest.raises(SystemExit):
+                cli_interrupt.end()
+            assert runs.wait(timeout=30) == -signal.SIGKILL
+        assert other.poll() is None
+    finally:
+        kill_group(other.pid)
+        other.wait(timeout=30)
+
+
 def test_a_watcher_ends_with_the_judge_that_it_watches() -> None:
     """Also with one that was killed, and has told it of nothing."""
     judge = subprocess.Popen(
@@ -245,47 +278,3 @@ def test_a_check_before_the_first_start_that_is_cut_off_leaves_nothing_behind(
     with pytest.raises(subprocess.TimeoutExpired):
         solution_runtime._preflight()
     _assert_gone(_pids(pid_file, within=0))
-
-
-def test_a_session_kills_only_what_it_still_runs(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The number of a command that has ended can be another program's by then."""
-    backend = LocalBackend()
-    try:
-        backend.exec('true', timeout=30)
-        with pytest.raises(SandboxTimeoutError):
-            backend.exec('sleep 600', timeout=1)
-        at_work = int(backend.exec('sleep 600 > /dev/null 2>&1 & echo $$', timeout=30).output)
-        killed = []
-        with monkeypatch.context() as patch:
-            patch.setattr(session, 'kill_group', killed.append)
-            backend.stop_agent_processes()
-        assert killed == [at_work]
-    finally:
-        backend.close()
-
-
-def test_a_session_ends_all_that_it_runs_when_commands_run_at_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Each start and each end changes what it has noted, also while it goes through that."""
-    for name in ('_group_exists', 'kill_group'):
-        real = getattr(session, name)
-
-        def slow(group: int, real=real) -> bool | None:
-            time.sleep(0.01)  # In here the other commands start and end.
-            return real(group)
-
-        monkeypatch.setattr(session, name, slow)
-    backend = LocalBackend()
-    with ThreadPoolExecutor(8) as threads:
-        leaves_one = 'sleep 600 > /dev/null 2>&1 & echo $!'
-        ran = threads.map(lambda _: backend.exec(leaves_one, timeout=60), range(24))
-        left = [int(result.output) for result in ran]
-        assert _alive(left) == left
-        running = [threads.submit(backend.exec, 'sleep 30', timeout=60) for _ in range(8)]
-        deadline = time.monotonic() + 30
-        while len(backend._groups) < len(left) + len(running) and time.monotonic() < deadline:
-            time.sleep(0.01)
-        backend.close()
-        assert {command.result().exit_code for command in running} == {-signal.SIGKILL}
-    _assert_gone(left)

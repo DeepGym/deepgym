@@ -20,6 +20,7 @@ from deepgym import (
     cli_build,
     cli_compare,
     cli_freeze,
+    cli_interrupt,
     cli_list,
     cli_mode,
     cli_new,
@@ -35,6 +36,7 @@ from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandbox
 from deepgym.models import DIFFICULTIES, Environment, RunResult
 from deepgym.open_files import allow_many_open_files
 from deepgym.text_reading import read_text
+from deepgym.worker_pool import in_thread
 
 if TYPE_CHECKING:
     from deepgym.dataset import DatasetSpec
@@ -723,7 +725,7 @@ def _cmd_run(args: argparse.Namespace) -> None:
             cli_mode.warn_of_agents_graders(dg, [target])
         given = {'timeout': args.timeout, 'snapshot': args.snapshot}
         env = env.model_copy(update={k: v for k, v in given.items() if v is not None})
-        result = dg.run(env, solution)
+        result = in_thread(dg.run, env, solution)
     except Exception as exc:
         # Nothing was judged, so this is an error and exit 2, never exit 1 like a FAIL.
         result = error_result(exc)
@@ -957,6 +959,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         watch=running,
     )
     with contextlib.ExitStack() as stack:
+        stack.callback(running.end)
         folder = targets[0]
         named = targets
         if args.approve:
@@ -1833,11 +1836,13 @@ def main() -> None:
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(errors='backslashreplace')
     try:
-        handler(args)
+        try:
+            handler(args)
+        except Exception as exc:
+            if cli_interrupt.caused(exc):
+                raise KeyboardInterrupt from exc
+            print(f'Error: {error_text(exc)}', file=sys.stderr)
+            # Nothing was judged. A 1 says that the gym is bad, but of a server only that it ended.
+            sys.exit(1 if handler in (_cmd_console, _cmd_serve) else 2)
     except KeyboardInterrupt:
-        print('\nInterrupted.', file=sys.stderr)
-        sys.exit(130)
-    except Exception as exc:
-        print(f'Error: {error_text(exc)}', file=sys.stderr)
-        # Nothing was judged. A 1 says that the gym is bad, but of a server only that it ended.
-        sys.exit(1 if handler in (_cmd_console, _cmd_serve) else 2)
+        cli_interrupt.end()

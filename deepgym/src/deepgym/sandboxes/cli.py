@@ -29,6 +29,8 @@ from deepgym.exceptions import (
     SandboxError,
     SandboxUnreachableError,
 )
+from deepgym.process_groups import INTERRUPTED_EXITS
+from deepgym.sandboxes import open_now
 from deepgym.sandboxes.protocol import (
     TIMEOUT_EXIT_CODES,
     TRUSTED_PATH,
@@ -45,6 +47,9 @@ _TOO_MANY_CPUS = re.compile(r'range of CPUs is from [\d.]+ to ([\d.]+)', re.IGNO
 """How Docker refuses more CPUs than its machine has, up to 26 with a capital letter. The group is
 how many it has."""
 _START_TIMEOUT_S = 300
+_LATE_S = 0.5
+"""How long after a start was cut off to look for its container again. The daemon goes on for a
+moment: with Docker, ten at once were there 0.06 s after their CLIs had ended."""
 _BUILD_TIMEOUT_S = 1800
 _NO_REGISTRY = re.compile(
     # Docker's words, which are Go's
@@ -137,16 +142,27 @@ class CliContainer:
 
     def _start(self) -> subprocess.CompletedProcess:
         try:
-            return self._cli(
+            started = self._cli(
                 'run', '--detach', '--rm', '--name', self.id, '--label', 'deepgym=1',
                 '--cpus', self.cpus, '--memory', self.memory, *self.run_flags,
                 self.image, 'sleep', 'infinity',
                 timeout=_START_TIMEOUT_S, interruptible=True,
             )  # fmt: skip
         except subprocess.TimeoutExpired as exc:
-            # The container may still come up after we stop waiting; don't leak it.
-            self.delete()
+            self._delete_cut_off()
             raise SandboxError(f'Container did not start within {_START_TIMEOUT_S}s') from exc
+        except KeyboardInterrupt:
+            self._delete_cut_off()
+            raise
+        if started.returncode in INTERRUPTED_EXITS:
+            self._delete_cut_off()
+        return started
+
+    def _delete_cut_off(self) -> None:
+        """Delete the container of a CLI that was cut off: it may come up all the same."""
+        self.delete()
+        time.sleep(_LATE_S)
+        self.delete()
 
     @classmethod
     def build(cls, context: Path) -> str:
@@ -323,9 +339,11 @@ class CliContainer:
         except SandboxError as exc:
             with contextlib.suppress(SandboxError):
                 if all(box.id != self.id for box in self.running()):
+                    open_now.discard(self)
                     return True  # Gone already: --rm, or killed from the console.
             logger.warning('Failed to remove container %s: %s', self.id, error_text(exc))
             return False
+        open_now.discard(self)
         return True
 
     @classmethod

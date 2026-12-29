@@ -6,9 +6,9 @@ import logging
 import os
 import time
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime, timezone
+from functools import partial
 from typing import TYPE_CHECKING, overload
 
 from pydantic import TypeAdapter, ValidationError
@@ -54,6 +54,7 @@ from deepgym.sandboxes import (
     Sandbox,
     check_mode,
     check_provider,
+    open_now,
     open_sandbox,
     sandbox_class,
 )
@@ -68,6 +69,7 @@ from deepgym.session import LocalBackend, SandboxBackend, Session, run_episode
 from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, TracedSession
 from deepgym.traces.checkout import deepgym_checkout
 from deepgym.windows_session import WindowsBackend
+from deepgym.worker_pool import WorkerPool, as_done
 
 logger = logging.getLogger(__name__)
 
@@ -200,11 +202,13 @@ class DeepGym:
             )
         env = route_single_run(env, kwargs)
         if hasattr(env, 'run_with_deepgym'):
-            return env.run_with_deepgym(self, model_output, **kwargs)  # type: ignore[return-value]
-
-        if self._local_executor is not None:
-            return self._run_local(env, model_output)
-        return self._run_in(self.open_sandbox(env), env, model_output)
+            result = env.run_with_deepgym(self, model_output, **kwargs)
+        elif self._local_executor is not None:
+            result = self._run_local(env, model_output)
+        else:
+            result = self._run_in(self.open_sandbox(env), env, model_output)
+        open_now.check_not_interrupted()
+        return result  # type: ignore[return-value]
 
     def open_sandbox(self, env: Environment, *, internet: bool = False) -> Sandbox:
         """Start a fresh sandbox for *env* on this client's provider or Daytona.
@@ -249,7 +253,7 @@ class DeepGym:
         if self._provider not in ('apple', 'docker') or env.image is None:
             # E2B's lives for two minutes, which also ends the wait for one that E2B lost.
             short = {'lifetime_s': 120} if self._provider == 'e2b' else {}
-            return try_plain(lambda: plain(**short))
+            return try_plain(lambda: open_now.opened(partial(plain, **short)))
         if why := plain.problem():
             raise SandboxUnreachableError(why)
 
@@ -499,9 +503,9 @@ class DeepGym:
             with watch(outputs[i]):
                 return self.run(request.env, request.output, **request.kwargs)
 
-        with ThreadPoolExecutor(max_workers=max_parallel) as pool:
+        with WorkerPool(max_workers=max_parallel) as pool:
             futures = {pool.submit(run, i): i for i in range(len(run_requests))}
-            for future in as_completed(futures):
+            for future in as_done(futures):
                 idx = futures[future]
                 try:
                     results[idx] = future.result()
@@ -543,15 +547,14 @@ class DeepGym:
                 f'Suite {suite!r} needs an agent: use dg.run_episode() per env'
             )
         names = [_infer_environment_name(env) for env in envs]
-        with ThreadPoolExecutor(max_workers=max_parallel) as pool:
+        with WorkerPool(max_workers=max_parallel) as pool:
             futures = [
                 pool.submit(self.run, env, model_outputs[name]) if name in model_outputs else None
                 for env, name in zip(envs, names)
             ]
-            outcomes = [
-                None if future is None else future.exception() or future.result()
-                for future in futures
-            ]
+        outcomes = [
+            None if future is None else future.exception() or future.result() for future in futures
+        ]
         return build_eval_result(suite, 'unknown', names, outcomes)
 
 

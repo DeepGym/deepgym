@@ -11,18 +11,17 @@ from typing import Literal, get_args
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from deepgym import cli_interrupt
 from deepgym.factory.builder_gate import GateNotRunError
 from deepgym.factory.builder_sandbox import AgentName
 from deepgym.json_redaction import redact_json
 from deepgym.json_walk import KeyPath
+from deepgym.process_groups import EXIT_INTERRUPTED
 from deepgym.qa.report import QAReport, QAStatus
 from deepgym.redaction import Scrub
 
 BUILD_ID_PATTERN = r'^[0-9a-f]{32}$'
 """What a build's id is: 32 lowercase hex digits. It names the build's files."""
-
-EXIT_INTERRUPTED = 130
-"""What ``deepgym`` exits with when Ctrl-C stops it."""
 
 BuildStatus = Literal[
     'running',
@@ -173,7 +172,7 @@ class BuildRecord(BaseModel):
         A record the gate already ended keeps the gate's status and report; only its exit
         code and error change.
         """
-        if isinstance(error, KeyboardInterrupt):
+        if cli_interrupt.caused(error):
             ending = {'status': 'interrupted', 'exit_code': EXIT_INTERRUPTED}
         else:
             ending = {

@@ -31,6 +31,7 @@ from deepgym.judge import local_isolation_kind
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.qa.evidence import printable
 from deepgym.qa.mutants import judge_stays_offline
+from deepgym.worker_pool import in_thread
 
 _PLAIN = MultiTurnEnvironment(task='')
 """An environment that asks nothing of a sandbox of its own."""
@@ -91,7 +92,7 @@ def check_ready(agent: AgentName, mode: str, image: str | None = None) -> str:
         if mode != 'local':
             loads = ' The first time it loads an image.' if mode in ('docker', 'apple') else ''
             print(f'Trying {mode}, where the gym will be checked.{loads}', flush=True)
-            client.try_provider(_PLAIN.model_copy(update={'image': image}))
+            in_thread(client.try_provider, _PLAIN.model_copy(update={'image': image}))
             if image:
                 _try_image(client, image)
     except Exception as exc:
@@ -115,7 +116,8 @@ def _try_image(client: DeepGym, image: str) -> None:
         ValueError: If that gets no verdict.
     """
     print(f'Trying the image {image}.', flush=True)
-    run = client.run(Environment(task='', verifier_code='return 1.0', image=image), '')
+    env = Environment(task='', verifier_code='return 1.0', image=image)
+    run = in_thread(client.run, env, '')
     if not run.has_verdict:
         raise ValueError(f'nothing can be graded in the image {image}: {run.output.strip()}')
 

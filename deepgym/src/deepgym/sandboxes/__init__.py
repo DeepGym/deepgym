@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 from typing import Literal, get_args
 
@@ -21,6 +22,7 @@ from deepgym.exceptions import (
     SandboxDiedError,
 )
 from deepgym.key_check import check_key
+from deepgym.sandboxes import open_now
 from deepgym.sandboxes.protocol import (
     TRUSTED_PATH,
     ExecResult,
@@ -113,13 +115,16 @@ def open_sandbox(
     """
     if internet and (egress or provider not in ('modal', 'e2b')):
         raise IncompatibleTaskError('Public internet needs E2B or Modal without an allowlist')
+    start = sandbox_class(provider)
     if provider == 'modal' and resources != SandboxResources():
-        return sandbox_class(provider)(image, egress, internet=internet, resources=resources)
-    if internet:
-        return sandbox_class(provider)(image, internet=True)
-    if egress and provider in ('modal', 'e2b'):
-        return sandbox_class(provider)(image, egress)
-    return sandbox_class(provider)(image)
+        start = partial(start, image, egress, internet=internet, resources=resources)
+    elif internet:
+        start = partial(start, image, internet=True)
+    elif egress and provider in ('modal', 'e2b'):
+        start = partial(start, image, egress)
+    else:
+        start = partial(start, image)
+    return open_now.opened(start)
 
 
 def build_image(

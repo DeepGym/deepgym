@@ -24,6 +24,7 @@ from uuid import uuid4
 from deepgym.error_text import error_text
 from deepgym.exceptions import SandboxDiedError, SandboxError
 from deepgym.models import Environment, MultiTurnEnvironment
+from deepgym.sandboxes import open_now
 from deepgym.sandboxes.availability import provider_error
 from deepgym.sandboxes.protocol import (
     TIMEOUT_EXIT_CODES,
@@ -380,15 +381,17 @@ class DaytonaSandbox:
         for attempt in (1, 2):
             # A label lets us find and delete the sandbox if create() fails after allocating it.
             label = {'deepgym_sandbox': uuid4().hex}
-            try:
-                self._sandbox = daytona.create(
-                    params.model_copy(update={'labels': label}),
-                    timeout=env.setup_timeout if self._session else 60,
-                )
-            except Exception as exc:
-                _clean_up_failed_create(daytona, label)
-                raise _not_created(exc) from exc
-            self.id = str(getattr(self._sandbox, 'id', 'unknown'))
+            with open_now.starting():
+                try:
+                    self._sandbox = daytona.create(
+                        params.model_copy(update={'labels': label}),
+                        timeout=env.setup_timeout if self._session else 60,
+                    )
+                except Exception as exc:
+                    _clean_up_failed_create(daytona, label)
+                    raise _not_created(exc) from exc
+                self.id = str(getattr(self._sandbox, 'id', 'unknown'))
+                open_now.add(self)
             self._sudo = ''
             self._stage = ''
             try:
@@ -516,4 +519,7 @@ class DaytonaSandbox:
     def delete(self) -> bool:
         """Delete the sandbox; errors are logged. Return False if Daytona reported a failure."""
         self._closed.set()
-        return cleanup_sandbox(self._sandbox, self._daytona, wait=self._session)
+        gone = cleanup_sandbox(self._sandbox, self._daytona, wait=self._session)
+        if gone:
+            open_now.discard(self)
+        return gone

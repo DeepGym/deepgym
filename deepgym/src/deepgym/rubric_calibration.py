@@ -21,7 +21,6 @@ import json
 import math
 from collections import Counter
 from collections.abc import Hashable, Iterable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from itertools import chain, combinations
 from typing import Literal, TypeVar
@@ -33,6 +32,7 @@ from deepgym.labels import PASS_MARK
 from deepgym.models import RunResult
 from deepgym.rubric import RUBRIC_PROMPT_VERSION, Rubric, RubricReward
 from deepgym.traces.schema import sha256_text
+from deepgym.worker_pool import WorkerPool
 
 Marks = Mapping[str, bool]
 """One score source's verdicts on one target by name: ``passed`` and check ids, True for a
@@ -785,7 +785,7 @@ def calibrate(
     ]:
         raise ValueError(f'expert labels for checks the rubric does not have: {unknown}')
     texts = [answer.answer for answer in answers for _ in range(runs)]
-    with ThreadPoolExecutor(max_workers=reward_fn.max_parallel) as pool:
+    with WorkerPool(max_workers=reward_fn.max_parallel) as pool:
         results = [_judge_run(result) for result in pool.map(reward_fn.grade, texts)]
     rows = tuple(
         AnswerRow(

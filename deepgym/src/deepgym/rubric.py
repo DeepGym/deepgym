@@ -25,7 +25,6 @@ import math
 import os
 import time
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Literal, cast
 
 import httpx
@@ -41,6 +40,7 @@ from deepgym.integrations.reward import Completion, MaskedRate, _answer_text, re
 from deepgym.integrations.zai import Completion as ChatCompletion
 from deepgym.integrations.zai import ZaiChatClient
 from deepgym.models import BatchResult, RunResult
+from deepgym.worker_pool import WorkerPool
 
 RUBRIC_PROMPT_VERSION = 'rubric-judge/1'
 """Version of :data:`RUBRIC_PROMPT`, kept in every result's ``metrics``."""
@@ -318,7 +318,7 @@ class RubricReward:
     def call_with_details(self, outputs: Sequence[Completion]) -> BatchResult:
         """Grade each output's last assistant turn (see :meth:`grade`), judge calls in parallel."""
         start = time.perf_counter()
-        with ThreadPoolExecutor(max_workers=self.max_parallel) as pool:
+        with WorkerPool(max_workers=self.max_parallel) as pool:
             results = list(pool.map(self.grade, map(_answer_text, outputs)))
         batch = build_batch_result(results, (time.perf_counter() - start) * 1000)
         self._masked.record_batch(batch, outputs)

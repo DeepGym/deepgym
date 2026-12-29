@@ -56,6 +56,7 @@ _MODULES = {
         'from deepgym import solution_runtime',
         'solution_runtime._clock._lock',
     ),
+    'the open sandboxes': ('from deepgym.sandboxes import open_now', 'open_now._changed'),
 }
 _IMAGES = {
     'a registry': (

@@ -15,6 +15,7 @@ from deepgym.models import Action, Environment, MultiTurnEnvironment, Observatio
 from deepgym.qa.evidence import SANDBOX_ERRORS, first_line, lost_run, verifier_broke
 from deepgym.qa.report import Outage, QACheck, QAReport
 from deepgym.sandbox import error_result
+from deepgym.worker_pool import in_thread
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -126,7 +127,7 @@ class QAClient:
 
         def attempt(_: Sequence[None]) -> list[RunResult]:
             try:
-                ended.append(make())
+                ended.append(in_thread(make))
             except Exception as exc:
                 ended.append(exc)
                 return [lost_run(exc)]
@@ -174,7 +175,7 @@ class QAClient:
         until = time.monotonic() + _PAUSE_S
         while True:
             try:
-                self._dg.try_provider(env)
+                in_thread(self._dg.try_provider, env)
             except ProviderUnavailableError:  # the registry of our own image, not each gym's
                 return False
             except Exception as exc:

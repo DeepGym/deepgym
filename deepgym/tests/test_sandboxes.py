@@ -851,7 +851,7 @@ def test_open_sandbox_gives_egress_only_to_providers_that_allowlist(
     opened: list[tuple] = []
     monkeypatch.setattr(
         'deepgym.sandboxes.sandbox_class',
-        lambda provider: lambda *args: opened.append((provider, *args)),
+        lambda provider: lambda *args: opened.append((provider, *args)) or FakeSandbox(True, []),
     )
 
     for provider in ('docker', 'apple', 'modal', 'e2b'):

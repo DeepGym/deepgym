@@ -19,6 +19,7 @@ from deepgym.harbor.task import pack_files
 from deepgym.qa.checks import harbor_constant_checks
 from deepgym.qa.outage import QAClient
 from deepgym.qa.report import read_report
+from tests.e2b_clock import Clock
 from tests.provider_outages import (  # noqa: F401
     DOWN,
     Provider,
@@ -82,13 +83,15 @@ def test_a_provider_that_fails_at_once_is_asked_again(
 ) -> None:
     """A network that is gone for a moment ends no run over many gyms."""
     asked: list[float] = []
+    clock = Clock()  # The pause counts from before the first ask, which a thread makes.
 
     def try_provider(dg: DeepGym, env: object) -> None:
-        asked.append(time.monotonic())
+        asked.append(clock.monotonic())
         if len(asked) <= gone_for:
             raise DOWN
 
     monkeypatch.setattr(DeepGym, 'try_provider', try_provider)
+    monkeypatch.setattr('deepgym.qa.outage.time', clock)
     monkeypatch.setattr('deepgym.qa.outage._PAUSE_S', 0.3)
     provider.loses = {1}
 

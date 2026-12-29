@@ -50,6 +50,11 @@ class Running:
                 if self._terminal:  # Before the command prints anything else.
                     self._show()
 
+    def end(self) -> None:
+        """Write nothing more. What Ctrl-C ends would go on renewing the line."""
+        with self._lock:
+            self._out = None
+
     def _renew(self) -> None:
         """Renew the line each second until nothing runs."""
         while True:

@@ -18,6 +18,7 @@ from uuid import uuid4
 import modal
 
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
+from deepgym.sandboxes import open_now
 from deepgym.sandboxes.availability import provider_api
 from deepgym.sandboxes.protocol import MODAL_LIFETIME_S as LIFETIME_S
 from deepgym.sandboxes.protocol import (
@@ -196,4 +197,5 @@ class ModalSandbox:
         except modal.exception.Error:
             logger.warning('Failed to delete modal sandbox %s', self.id)
             return False
+        open_now.discard(self)
         return True

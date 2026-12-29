@@ -50,6 +50,12 @@ def test_a_gate_report_ends_the_build_with_its_status_and_exit_code(
     assert stored.error is None and stored.finished_at >= stored.started_at
 
 
+def _after_ctrl_c(error: Exception) -> Exception:
+    """*error*, as a ``finally`` raises it whose print nobody reads: Ctrl-C ended a tee too."""
+    error.__context__ = KeyboardInterrupt()
+    return error
+
+
 @pytest.mark.parametrize(
     ('gym', 'error', 'status', 'code'),
     [
@@ -58,6 +64,7 @@ def test_a_gate_report_ends_the_build_with_its_status_and_exit_code(
         ('ledger', GateNotRunError("No module named 'modal'"), 'gate_not_run', 2),
         (None, KeyboardInterrupt(), 'interrupted', 130),
         ('ledger', KeyboardInterrupt(), 'interrupted', 130),
+        ('ledger', _after_ctrl_c(BrokenPipeError()), 'interrupted', 130),
     ],
 )
 def test_an_error_ends_the_build_by_what_the_agent_had_left(

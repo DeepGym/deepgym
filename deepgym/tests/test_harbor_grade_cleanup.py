@@ -5,9 +5,12 @@ deleted and what it could not."""
 from __future__ import annotations
 
 import json
+import os
+import signal
 import sys
 import threading
 import time
+import types
 from pathlib import Path
 
 import pytest
@@ -137,12 +140,18 @@ def test_no_concurrency_is_refused_before_anything_starts(
     assert not Template.builds and not e2b.deleted_templates and not e2b.boxes
 
 
+@pytest.mark.parametrize('read', [True, False], ids=['read', 'read by nobody'])
 def test_ctrl_c_while_grading_deletes_the_live_sandboxes_and_the_template(
-    e2b: E2B, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    e2b: E2B,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    read: bool,
 ) -> None:
     """Ctrl-C reaches the command while it waits for the first patch, and the second
     patch's agent still works: its sandbox is deleted at once, which ends the command in
-    it, as E2B does, so the command need not wait out the agent's timeout."""
+    it, as E2B does, so the command need not wait out the agent's timeout. Nor does it need
+    anybody who reads what it says: the same Ctrl-C ends a ``| tee``."""
     working = threading.Event()
     waited: list[bool] = []
     killed: list[bool] = []
@@ -150,6 +159,10 @@ def test_ctrl_c_while_grading_deletes_the_live_sandboxes_and_the_template(
     def act(box: FakeSandbox, diff: bytes) -> None:
         if diff == FIX:
             waited.append(working.wait(10))
+            if not read:
+                reader, writer = os.pipe()
+                os.close(reader)
+                monkeypatch.setattr(sys, 'stderr', open(writer, 'w'))
             raise KeyboardInterrupt
         working.set()
         deadline = time.monotonic() + 10
@@ -164,10 +177,34 @@ def test_ctrl_c_while_grading_deletes_the_live_sandboxes_and_the_template(
 
     assert waited == [True]  # the two agents worked at once
     assert killed == [True] and len(e2b.boxes) == 2 and all(box.deleted for box in e2b.boxes)
-    err = capsys.readouterr().err
     (template,) = e2b.deleted_templates
-    assert f'Deleted templates: {template}' in err and not Template.builds
+    assert not Template.builds
+    if not read:
+        return
+    err = capsys.readouterr().err
+    assert '\nStopped. Deleting what this made.\n' in err.partition('Deleted sandboxes: ')[0]
+    assert f'Deleted templates: {template}' in err
     assert 'Deleted sandboxes: ' in err and all(box.id in err for box in e2b.boxes)
+
+
+@pytest.mark.parametrize('reference', [None, ('reference.diff', FIX)])
+def test_a_ctrl_c_that_another_thread_is_told_of_stops_the_grading_too(
+    reference: tuple[str, bytes] | None, monkeypatch: pytest.MonkeyPatch, heeds_ctrl_c: None
+) -> None:
+    """The system may choose any, and that ends no wait of the main thread."""
+    stopped, in_time = threading.Event(), []
+
+    def grade(*_: object) -> None:
+        time.sleep(0.2)
+        signal.pthread_kill(threading.get_ident(), signal.SIGINT)
+        in_time.append(stopped.wait(10))
+
+    monkeypatch.setattr('deepgym.harbor.patch_grade._grade_answer', grade)
+    gym = types.SimpleNamespace(build=lambda env: (), stop=stopped.set)
+    with pytest.raises(KeyboardInterrupt):
+        grade_patches(None, [('a.diff', FIX)], gym, 1, reference)
+
+    assert in_time == [True]
 
 
 def test_after_a_stop_no_sandbox_starts_and_one_starting_is_deleted(

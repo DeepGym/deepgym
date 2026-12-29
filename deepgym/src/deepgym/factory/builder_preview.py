@@ -25,6 +25,7 @@ from deepgym.judge import local_runs_root
 from deepgym.qa import QAReport
 from deepgym.qa.failed_cases import failed_cases
 from deepgym.sandboxes import PROVIDERS
+from deepgym.worker_pool import WorkerPool
 
 PREVIEW_DIR = '.deepgym-preview'
 """The folder at the top of a headless build's workspace that carries QA preview requests."""
@@ -165,13 +166,14 @@ def preview_channel(
             finally:
                 fcntl.flock(live, fcntl.LOCK_UN)
 
-        worker = threading.Thread(target=serve)
-        worker.start()
         try:
-            yield str(channel)
+            with WorkerPool(1) as pool:
+                pool.submit(serve)
+                try:
+                    yield str(channel)
+                finally:
+                    stop.set()
         finally:
-            stop.set()
-            worker.join()
             reply.truncate(0)
             with contextlib.suppress(FileNotFoundError, IsADirectoryError):
                 os.unlink('request', dir_fd=directory)

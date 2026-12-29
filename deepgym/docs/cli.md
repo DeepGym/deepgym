@@ -159,19 +159,24 @@ that no answer got a verdict, that no task could be compared, or that a scanner 
 A gym with broken files, such as a `metadata.json` that can't be read, is a bad gym: `check` and
 `qa` exit 1. A folder with nothing of a gym in it is a wrong call, 2.
 
-All other commands exit 0 when they did what you asked, and 2 when they could not. Ctrl-C ends a
-command with 130.
+All other commands exit 0 when they did what you asked, and 2 when they could not.
 
-After a Ctrl-C, some commands wait first. `screen` says so, and waits for the attempts that are
-running. `check`, `qa`, `run-batch` and `eval` say nothing, and also grade the answers that are
-still in their queue. Containers and sandboxes can stay behind even so, above all if you press it
-again. Look for them once no run is going on. `docker ps -a --filter label=deepgym=1` lists those in
-Docker, and `docker rm -f ID` ends one. The page Sandboxes of the [DeepGym UI](console.md) does the
-same for containers that are running. A cloud sandbox can run on for up to a day and cost money: end
-it in your provider's own list.
+**One Ctrl-C ends a command** and the runs that it had started, within a second or two. The exit
+code is 130. If it has sandboxes to delete, it says how many, and that can take a little longer. A
+second Ctrl-C does not wait for that: the command ends at once and names those that may still run.
+One that has no name yet is `one that was starting`. In Docker,
+`docker ps -a --filter label=deepgym=1` lists all containers of DeepGym, also those of other
+commands that are running, and `docker rm -f ID` ends one. The page Sandboxes of the
+[DeepGym UI](console.md) does the same for containers that run. A cloud sandbox can run on for up to
+a day and cost money: end it in your provider's own list.
 
-The two servers, `serve` and `console`, run until you stop them. Ctrl-C ends them with 0. Any other
-number says that they could not start, for example because their port is taken.
+While Claude Code has your terminal, in a `build` without `--headless`,
+[it gets the Ctrl-C](authoring/build-with-an-agent.md).
 
-This holds from DeepGym 0.8.24 on. Before that, a wrong name was a 1 in most commands, and `build`
-had two more codes, 3 and 64.
+The two servers, `serve` and `console`, run until you stop them. Ctrl-C ends them with 0, as soon as
+the runs that are going on are over. Any other number says that they could not start, for example
+because their port is taken.
+
+The exit codes hold from DeepGym 0.8.24 on. Before that, a wrong name was a 1 in most commands, and
+`build` had two more codes, 3 and 64. The part on Ctrl-C holds from 0.8.26 on. Before that, some
+commands went on for a while first, and sandboxes could stay behind.

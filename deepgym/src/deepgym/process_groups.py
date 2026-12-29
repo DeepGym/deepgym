@@ -15,11 +15,18 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from deepgym.solution_runtime import lock_over_forks
+from deepgym.solution_runtime import _group_exists, lock_over_forks
+
+EXIT_INTERRUPTED = 130
+"""What a program exits with that Ctrl-C ended, ``deepgym`` too."""
+INTERRUPTED_EXITS = (-signal.SIGINT, EXIT_INTERRUPTED)
+"""How a program ends when it is interrupted: killed by SIGINT, or exiting for one itself."""
 
 _RUNTIME = Path(__file__).with_name('solution_runtime.py')
 _lock = lock_over_forks()
 _watcher: subprocess.Popen | None = None
+_running: set[int] = set()
+"""The groups whose ``with Held`` block goes on."""
 # Run as a prefix: wait for a byte on fd argv[1], then exec the rest. End of file instead,
 # when the process that started it died or gave up first, runs nothing.
 _HOLD = (
@@ -32,10 +39,36 @@ def kill_group(group: int) -> None:
     """SIGKILL process group *group*; it may have ended just before.
 
     Once a group has no process left, the system can give its number to another program. So
-    whoever keeps a number for later, as a local session does, drops it once its group is gone.
+    whoever kills one later, as a local session does, asks :func:`still_ours` first.
     """
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(group, signal.SIGKILL)
+
+
+def kill_running() -> None:
+    """Kill each group that :class:`Held` released and whose block goes on, as Ctrl-C asks for."""
+    for group in tuple(_running):
+        kill_group(group)
+
+
+def still_ours(leader: subprocess.Popen) -> bool:
+    """Whether the process group that *leader* began still has a process.
+
+    The system gives out no number that a process, a group or a session has. So if a process has
+    the number of *leader* after that was waited for, it is another program's, and the group ended.
+    """
+    if leader.returncode is not None and _process_exists(leader.pid):
+        return False
+    return _group_exists(leader.pid)
+
+
+def _process_exists(pid: int) -> bool:
+    """Whether a process has the number *pid*, perhaps one of another user."""
+    try:
+        os.kill(pid, 0)
+    except OSError as exc:
+        return isinstance(exc, PermissionError)
+    return True
 
 
 def watch_group(group: int) -> None:
@@ -80,15 +113,17 @@ class Held:
 
     def __init__(self, argv: Sequence[str]) -> None:
         self._go, self._release = os.pipe()
+        self._ends = [self._go, self._release]
         self.pass_fds = (self._go,)
+        self._group = 0
         self.argv = [sys.executable, '-I', '-S', '-c', _HOLD, str(self._go), *argv]
 
     def __enter__(self) -> Held:
         return self
 
     def __exit__(self, *_: object) -> None:
-        os.close(self._go)
-        os.close(self._release)
+        _running.discard(self._group)
+        self._close()
 
     def release(self, group: int) -> None:
         """Watch *group*, the held process's own (see :func:`watch_group`), then let it run.
@@ -97,4 +132,16 @@ class Held:
             OSError: If the watcher can't be started or told. The command stays held.
         """
         watch_group(group)
+        self._group = group
+        _running.add(group)
         os.write(self._release, b'1')
+        self._close()
+
+    def _close(self) -> None:
+        """Close each end of the pipe once, since another file can get its number right after.
+
+        If this process has closed its standard input, the command has this pipe as its own. What
+        reads that would wait for as long as the pipe is open.
+        """
+        while self._ends:
+            os.close(self._ends.pop())

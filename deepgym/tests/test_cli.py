@@ -9,7 +9,7 @@ import sys
 from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 import pytest
@@ -229,9 +229,15 @@ class TestBuildParser:
 class TestConsoleCommand:
     """Verify `deepgym console` (and its `web` alias) builds the app and serves it."""
 
+    @pytest.fixture(autouse=True)
+    def end(self) -> Iterator[Mock]:
+        """What ends each command on Ctrl-C, and a server with it, once uvicorn is over."""
+        with patch('deepgym.cli_interrupt.end') as end:
+            yield end
+
     @pytest.mark.parametrize('command', ['console', 'web'])
     def test_runs_uvicorn_with_console_app(
-        self, command: str, capsys: pytest.CaptureFixture
+        self, command: str, end: Mock, capsys: pytest.CaptureFixture
     ) -> None:
         argv = ['deepgym', command, '--port', '9191', '--allow-local-exec']
         with (
@@ -248,6 +254,7 @@ class TestConsoleCommand:
         )
         run.assert_called_once_with(create_app.return_value, host='127.0.0.1', port=9191)
         assert 'DeepGym UI: http://127.0.0.1:9191' in capsys.readouterr().out
+        end.assert_called_once_with()
 
     def test_api_is_titled_deepgym_ui(self, tmp_path: Path) -> None:
         app = create_app(tmp_path / 'c.db', tmp_path / 'qa')

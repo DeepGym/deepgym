@@ -200,15 +200,16 @@ class DeepGym:
             raise IncompatibleTaskError(
                 'Multi-turn environments need an agent: use dg.run_episode()'
             )
-        env = route_single_run(env, kwargs)
-        if hasattr(env, 'run_with_deepgym'):
-            result = env.run_with_deepgym(self, model_output, **kwargs)
-        elif self._local_executor is not None:
-            result = self._run_local(env, model_output)
-        else:
-            result = self._run_in(self.open_sandbox(env), env, model_output)
         open_now.check_not_interrupted()
-        return result  # type: ignore[return-value]
+        env = route_single_run(env, kwargs)
+        try:
+            if hasattr(env, 'run_with_deepgym'):
+                return env.run_with_deepgym(self, model_output, **kwargs)  # type: ignore[return-value]
+            if self._local_executor is not None:
+                return self._run_local(env, model_output)
+            return self._run_in(self.open_sandbox(env), env, model_output)
+        finally:  # Also if it raised: a verifier that was cut off looks like a broken one.
+            open_now.check_not_interrupted()
 
     def open_sandbox(self, env: Environment, *, internet: bool = False) -> Sandbox:
         """Start a fresh sandbox for *env* on this client's provider or Daytona.

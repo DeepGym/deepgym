@@ -28,7 +28,8 @@ _AT_WORK = """def verify(path, test_cases_path=None):
     import time
     from pathlib import Path
     from deepgym_solution import load_solution
-    load_solution(path).f(1)
+    if {runs_it}:
+        load_solution(path).f(1)
     Path({at_work!r}).touch()
     time.sleep(600)
 """
@@ -65,15 +66,19 @@ while not (session._backend._dir / 'at work').exists():
 """
 
 
-def _env(at_work: Path) -> Environment:
-    """One whose verifier has run the answer and goes on for ten minutes."""
-    code = _AT_WORK.format(at_work=str(at_work))
+def _env(at_work: Path, runs_it: bool = True) -> Environment:
+    """One whose verifier has run the answer, or has not yet, and goes on for ten minutes."""
+    code = _AT_WORK.format(at_work=str(at_work), runs_it=runs_it)
     return Environment(task='t', verifier_code=code, verifier_mode='verify_function', timeout=600)
 
 
-def test_a_run_whose_judge_is_ended_has_none(local_dg: DeepGym, tmp_path: Path) -> None:
+@pytest.mark.parametrize('runs_it', [True, False], ids=['after the answer', 'before it'])
+def test_a_run_whose_judge_is_ended_has_none(
+    local_dg: DeepGym, tmp_path: Path, runs_it: bool
+) -> None:
+    """Before the answer has run, it looks as if the verifier were broken."""
     with ThreadPoolExecutor(1) as pool:
-        run = pool.submit(local_dg.run, _env(tmp_path / 'at work'), _ANSWER)
+        run = pool.submit(local_dg.run, _env(tmp_path / 'at work', runs_it), _ANSWER)
         _until((tmp_path / 'at work').exists)
         with open_now.none_starts():
             kill_running()

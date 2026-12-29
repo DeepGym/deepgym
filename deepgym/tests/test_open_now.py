@@ -81,6 +81,20 @@ def test_one_that_is_starting_is_deleted_once_it_is_open() -> None:
     thread.join(_WAIT)
 
 
+def test_one_that_was_starting_is_open_right_away(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Ctrl-C in between would miss it."""
+    add, known = open_now.add, []
+
+    def noted(box: _Box) -> None:
+        known.append(open_now.names())
+        add(box)
+
+    monkeypatch.setattr(open_now, 'add', noted)
+    box = open_now.opened(lambda: _Box('box', threading.Barrier(1)))
+
+    assert known == [['one that was starting']] and open_now.names() == [box.id]
+
+
 def test_a_start_that_takes_too_long_is_not_waited_for(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(open_now, '_STARTS_S', 0.05)
     with open_now.starting():

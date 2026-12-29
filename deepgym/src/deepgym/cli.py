@@ -1598,6 +1598,7 @@ def _cmd_console(args: argparse.Namespace) -> None:
     )
     print(f'DeepGym UI: http://{netloc}:{args.port}')
     uvicorn.run(app, host=args.host, port=args.port)
+    raise KeyboardInterrupt  # The one that ended it. uvicorn keeps that to itself.
 
 
 def _cmd_serve(args: argparse.Namespace) -> None:
@@ -1633,6 +1634,7 @@ def _cmd_serve(args: argparse.Namespace) -> None:
         port=args.port,
         reload=args.reload,
     )
+    raise KeyboardInterrupt  # The one that ended it. uvicorn keeps that to itself.
 
 
 # ---------------------------------------------------------------------------

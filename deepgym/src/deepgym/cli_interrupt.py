@@ -17,7 +17,8 @@ from deepgym.sandboxes import open_now
 from deepgym.worker_pool import WorkerPool, result_of
 
 _OWN_S = 1
-"""How long the threads that ran something may take to clean up after themselves."""
+"""How long the threads that ran something may take to clean up after themselves, and the last words
+of a command that ends at once."""
 
 
 def caused(error: BaseException) -> bool:
@@ -47,8 +48,11 @@ def end() -> NoReturn:
             if alone:
                 sys.exit(EXIT_INTERRUPTED)
         except KeyboardInterrupt:
-            _say('\nEnded at once.')
-            _name_the_rest()
+            # In a thread, since they wait if nobody reads on. This process does not.
+            words = threading.Thread(target=_last_words, daemon=True)
+            with suppress(KeyboardInterrupt):
+                words.start()
+                words.join(_OWN_S)
         os._exit(EXIT_INTERRUPTED)
 
 
@@ -86,6 +90,11 @@ def _threads_end() -> bool:
             return False
         time.sleep(0.01)
     return True
+
+
+def _last_words() -> None:
+    _say('\nEnded at once.')
+    _name_the_rest()
 
 
 def _name_the_rest() -> None:

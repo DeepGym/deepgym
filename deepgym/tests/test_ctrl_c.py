@@ -241,27 +241,60 @@ except KeyboardInterrupt:
     assert out == 'at work\nTrue\n'
 
 
-@pytest.mark.parametrize('read', [True, False], ids=['read', 'read by nobody'])
-def test_another_ctrl_c_ends_it_at_once_and_names_what_may_still_run(
-    read: bool, tmp_path: Path
-) -> None:
-    code = """
-import time
+_DELETES_FOR_LONG = """
+import os, time
 from deepgym import cli_interrupt
 from deepgym.sandboxes import open_now
 class Box:
     id = 'box-1'
     def delete(self):
-        print('deleting', flush=True)
+        os.write(1, b'deleting\\n')  # past what Python still holds back
         time.sleep(600)
 box = Box()
 open_now.add(box)
 cli_interrupt.end()
 """
-    with _running(tmp_path, code) as process:
+_FULL = """
+import os
+os.set_blocking(2, False)
+try:
+    while True:
+        os.write(2, bytes(4096))
+except BlockingIOError:
+    os.set_blocking(2, True)
+"""
+
+
+@pytest.mark.parametrize('read', [True, False], ids=['read', 'read by nobody'])
+def test_another_ctrl_c_ends_it_at_once_and_names_what_may_still_run(
+    read: bool, tmp_path: Path
+) -> None:
+    with _running(tmp_path, _DELETES_FOR_LONG) as process:
         assert process.stdout.readline() == 'deleting\n'
         first = process.stderr.readline() + process.stderr.readline()
         said = _after_ctrl_c(process, read)
 
     assert process.returncode == 130 and first == '\nInterrupted. Deleting 1 sandbox.\n'
     assert not read or said == '\nEnded at once.\nThese sandboxes may still run: box-1\n'
+
+
+def test_what_was_printed_is_written_while_it_deletes(tmp_path: Path) -> None:
+    """Another Ctrl-C would lose it."""
+    written = b''
+
+    def all_of_it() -> bool:
+        nonlocal written
+        if select.select([process.stdout], [], [], 0)[0]:
+            written += os.read(process.stdout.fileno(), 4096)
+        return b'deleting' in written and b'printed' in written
+
+    with _running(tmp_path, "print('printed')" + _DELETES_FOR_LONG) as process:
+        _until(all_of_it)
+
+
+def test_another_ctrl_c_ends_it_though_a_pager_does_not_read_on(tmp_path: Path) -> None:
+    """Its pipe is full then, and whatever is said waits."""
+    with _running(tmp_path, _FULL + _DELETES_FOR_LONG) as process:
+        assert process.stdout.readline() == 'deleting\n'
+        os.killpg(process.pid, signal.SIGINT)
+        assert process.wait(_LONG_S) == 130

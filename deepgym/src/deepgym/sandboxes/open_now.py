@@ -90,8 +90,9 @@ def python_ends() -> None:
 
 
 def check_not_interrupted() -> None:
-    """Also for a run or a step that has just ended: Ctrl-C ends its judge and its sandbox from
-    here, and that looks as if its answer had done it.
+    """For a run that would begin now, as the next of a server's job does, and for a run or a step
+    that has just ended: Ctrl-C ends its judge and its sandbox from here, and that looks as if its
+    answer had done it.
 
     Raises:
         SandboxError: While :func:`none_starts`.

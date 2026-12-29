@@ -173,10 +173,12 @@ a day and cost money: end it in your provider's own list.
 While Claude Code has your terminal, in a `build` without `--headless`,
 [it gets the Ctrl-C](authoring/build-with-an-agent.md).
 
-The two servers, `serve` and `console`, run until you stop them. Ctrl-C ends them with 0, as soon as
-the runs that are going on are over. Any other number says that they could not start, for example
-because their port is taken.
+The two servers, `serve` and `console`, run until you stop them. Ctrl-C ends them and the runs that
+are going on, also with 130. Only a request that one of them is working on is still answered first,
+unless you press Ctrl-C again. A server that could not start, for example because its port is taken,
+exits with another number.
 
 The exit codes hold from DeepGym 0.8.24 on. Before that, a wrong name was a 1 in most commands, and
 `build` had two more codes, 3 and 64. The part on Ctrl-C holds from 0.8.26 on. Before that, some
-commands went on for a while first, and sandboxes could stay behind.
+commands went on for a while first, and sandboxes could stay behind. For the two servers it holds
+from 0.8.28 on. Before that, they waited until the runs that were going on were over, and exited 0.

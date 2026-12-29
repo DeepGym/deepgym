@@ -18,8 +18,8 @@ defaults:
     working-directory: deepgym
 
 # DeepGym/deepgym runs test, integrations and console-ui on pushes and pull requests, testing
-# Python 3.10 to 3.12. Any other copy of the repository runs them on pull requests only,
-# testing Python 3.12.
+# Python 3.10 to 3.12, 3.14 and 3.15. Any other copy of the repository runs them on pull
+# requests only, testing Python 3.12.
 jobs:
   test:
     name: DeepGym Test (Python ${{ matrix.python-version }})
@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ${{ fromJSON(github.repository == 'DeepGym/deepgym' && '["3.10", "3.11", "3.12"]' || '["3.12"]') }}
+        python-version: ${{ fromJSON(github.repository == 'DeepGym/deepgym' && '["3.10", "3.11", "3.12", "3.14", "3.15"]' || '["3.12"]') }}
 
     steps:
       - uses: actions/checkout@v4

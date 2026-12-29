@@ -102,16 +102,41 @@ WAYS: dict[str, Callable[[Environment, str], float]] = {
 }
 
 
+@pytest.fixture
+def busy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have each local run on a machine like that."""
+    serve = "\nif __name__ == '__main__' and sys.argv[1:2] == ['--serve']:"
+    assert RUNTIME_SOURCE.count(serve) == 1
+    monkeypatch.setattr('deepgym.judge.RUNTIME_SOURCE', RUNTIME_SOURCE.replace(serve, _BUSY))
+
+
+@pytest.mark.usefixtures('busy')
 @pytest.mark.parametrize('way', WAYS.values(), ids=WAYS)
 def test_whoever_waits_for_a_run_lets_an_answer_finish_on_a_busy_machine(
     monkeypatch: pytest.MonkeyPatch, way: Callable[[Environment, str], float]
 ) -> None:
-    serve = "\nif __name__ == '__main__' and sys.argv[1:2] == ['--serve']:"
-    assert RUNTIME_SOURCE.count(serve) == 1
-    monkeypatch.setattr('deepgym.judge.RUNTIME_SOURCE', RUNTIME_SOURCE.replace(serve, _BUSY))
     monkeypatch.setattr('deepgym.judge.DEADLINE_GRACE_S', 1)
 
     assert way(_ENV, _SLOW) == 1.0
+
+
+@pytest.mark.usefixtures('busy')
+@pytest.mark.parametrize('how', ['fork', 'spawn'])
+def test_a_verifier_may_start_a_process_for_each_case_there(how: str) -> None:
+    """The last one starts when more seconds have passed than the run has."""
+    verifier = f"""
+import multiprocessing
+from deepgym_solution import load_solution
+
+def ask(path):
+    return load_solution(path).f() == 1
+
+def verify(path, test_cases_path=None):
+    with multiprocessing.get_context({how!r}).Pool(1, maxtasksperchild=1) as pool:
+        return all(pool.map(ask, [path] * 3, chunksize=1))
+"""
+    result = _dg().run(Environment(task='t', verifier_code=verifier, timeout=6), _SLOW)
+    assert result.score == 1.0, result.stderr
 
 
 def test_an_answer_leaves_openrlhf_time_for_its_reply(monkeypatch: pytest.MonkeyPatch) -> None:

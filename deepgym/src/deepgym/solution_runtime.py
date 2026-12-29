@@ -1405,6 +1405,9 @@ class _Clock:
     that it has started used none, and as far as other programs used one. So an answer gets no more
     by sleeping, by starting processes or by keeping the machine busy itself. While the system does
     not tell all of that, or it would be too much for a look, nothing has waited.
+
+    Each process of the verifier has a clock of its own. These tell each other what they have
+    counted, so that the run is not over for one while it goes on for another.
     """
 
     def __init__(self) -> None:
@@ -1416,6 +1419,9 @@ class _Clock:
         """How long the judge had waited for a CPU when it began to start the first one."""
         self._idle = self._left_until = 0.0
         """How many seconds since then were left out, and until when: each counts once."""
+        self._elsewhere = self._noted = 0.0
+        """How many seconds more the clocks of other processes had counted, each time that one was
+        ahead, and what this one has told them."""
         self._since: float | None = None
         """Since when one is being started now and none can work."""
         self.meters: dict[int, _Meter] = {}
@@ -1434,6 +1440,7 @@ class _Clock:
         with self._lock:
             if self._waited is None:
                 self._waited = self._without_work()
+                self._agree()
             if self._since is None and not (self.reported and self._may_work()):
                 self._since = time.time()
 
@@ -1509,7 +1516,18 @@ class _Clock:
     def put_off(self) -> float:
         """Seconds so far that the run does not count."""
         with self._lock:  # a solution of another thread may report in meanwhile
-            return self._without_work() + max(0.0, min(self.wait.seconds, self.others))
+            waited = max(0.0, min(self.wait.seconds, self.others))
+            return self._elsewhere + self._without_work() + waited
+
+    def _agree(self) -> None:
+        """Go on from the clock of another process if that is ahead, or else tell the others. Only
+        when this one has nothing left to count, as after a look: theirs may hold that already."""
+        known, mine = min(_put_off_elsewhere(), _stretch()), min(self.put_off(), _stretch())
+        if known > mine:
+            self._elsewhere += known - mine
+        elif mine > self._noted:
+            _note_put_off(mine)
+            self._noted = mine
 
     def pause(self) -> float:
         """Seconds until the next look or glance is due."""
@@ -1518,6 +1536,8 @@ class _Clock:
     def look(self, *, at_once: bool = False) -> None:
         """Take in what the system tells now, unless it has told a moment ago."""
         with self._lock:
+            if at_once and not self.reported:  # Only other processes have something to tell yet.
+                self._agree()
             if not self.reported or not (at_once or (self.meters and self._since is None)):
                 return
             if at_once or time.monotonic() >= self._due:
@@ -1537,6 +1557,7 @@ class _Clock:
             free = max(0.0, self.told.at - was.at - self._spend(was, self.told))
         for wait in (self.wait, *(meter.wait for meter in meters.values())):
             wait.settle(free)
+        self._agree()
         self._due = _next_look(_LOOK_S, time.thread_time() - began)
         self._plan_glance(0.0)
 
@@ -1755,15 +1776,34 @@ def _note_report() -> None:
         _ask(lambda: os.close(os.open(note, os.O_CREAT | os.O_EXCL, 0o600)))
 
 
-def _reported_elsewhere() -> float | None:
-    """When the first solution reported in that another process of the verifier has started."""
-    if not (notes := _notes()):
-        return None
+def _note_put_off(seconds: float) -> None:
+    """Tell the verifier's other processes for how long the run was put off. The size of the note
+    says it, in milliseconds. So a new one says 0, and to say more takes no room on the disk."""
+    if notes := _notes('put-off'):
+        note = f'{"/".join(notes)}{os.getpid()}'
+        _ask(lambda: os.close(os.open(note, os.O_CREAT, 0o600)))
+        _ask(lambda: os.truncate(note, int(1000 * seconds)))
+
+
+def _notes_of_others(kind: str) -> list[os.stat_result]:
+    """What the system tells of the notes of a *kind* by other processes of the verifier."""
+    if not (notes := _notes(kind)):
+        return []
     folder, run = notes
     names = _ask(lambda: os.listdir(folder)) or ()  # The verifier may tidy up there meanwhile.
     others = [name for name in names if name.startswith(run) and name != f'{run}{os.getpid()}']
-    moments = [_ask(functools.partial(os.stat, f'{folder}/{name}')) for name in others]
-    return min((moment.st_mtime for moment in moments if moment), default=None)
+    told = [_ask(functools.partial(os.stat, f'{folder}/{name}')) for name in others]
+    return [note for note in told if note]
+
+
+def _reported_elsewhere() -> float | None:
+    """When the first solution reported in that another process of the verifier has started."""
+    return min((note.st_mtime for note in _notes_of_others('reported')), default=None)
+
+
+def _put_off_elsewhere() -> float:
+    """For how long the run was put off by the clock of the other process that counted the most."""
+    return max((note.st_size / 1000 for note in _notes_of_others('put-off')), default=0.0)
 
 
 def _judge_waited() -> float:

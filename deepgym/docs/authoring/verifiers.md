@@ -126,8 +126,9 @@ one of these is true:
 
 - **Your verifier calls `load_solution` or `load_files` for each case.** Only the first start is
   free then. Every later one counts against the `timeout`, since the module before it still runs
-  at that moment. Load the answer once, before the first case. If each case needs a fresh one,
-  give the gym a longer `timeout`.
+  at that moment. The same goes for a verifier that starts a new process for each case. Load the
+  answer once, before the first case. If each case needs a fresh one, give the gym a longer
+  `timeout`.
 - **Answers start programs of their own,** as a script may with `allow_subprocess=True`. Give the
   gym a longer limit, most of all if an answer runs several times in one run.
 - **Answers keep several CPUs at work.** On a busy machine such an answer gets fewer of them and

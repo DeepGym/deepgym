@@ -117,6 +117,18 @@ def test_swe_bench_pro_takes_no_binary_file(
     assert result.output.endswith(f'\n{_LEFT_OUT}{name}')
 
 
+def test_swe_bench_pro_takes_none_with_the_lines_of_a_text_file(
+    tmp_path: Path, sandbox_dg: DeepGym
+) -> None:
+    task = _Task(tmp_path, sandbox_dg, benchmark=True)
+    git, line, data = task.patch(_fix, _write('left.db'), flags=('--binary',)).partition('GIT b')
+
+    result = task.run(f'{git}--- /dev/null\n+++ b/left.db\n{line}{data}')
+
+    assert (result.score, result.error_type) == (1.0, None), result.output
+    assert result.output.endswith(f'\n{_LEFT_OUT}left.db')
+
+
 @pytest.mark.parametrize(
     'flags',
     [(), ('--binary',), ('--src-prefix=i/', '--dst-prefix=w/')],
@@ -150,10 +162,12 @@ def test_a_patch_of_leftovers_alone_is_no_patch(either_task: _Task, flags: tuple
 
 
 def test_of_many_files_a_few_are_named(either_task: _Task) -> None:
-    result = either_task.run(either_task.patch(_fix, *(_write(f'{n}.db') for n in range(8))))
+    names = [f'{"made/" * 20}{n}.db' for n in range(8)]
+
+    result = either_task.run(either_task.patch(_fix, *map(_write, names)))
 
     assert result.score == 1.0, result.output
-    assert result.output.endswith(f'\n{_LEFT_OUT}0.db, 1.db, 2.db, 3.db, 4.db and 3 more')
+    assert result.output.endswith(f'\n{_LEFT_OUT}{", ".join(names[:5])} and 3 more')
 
 
 def test_a_wrong_fix_beside_a_leftover_still_scores_0(either_task: _Task) -> None:
@@ -190,6 +204,32 @@ def test_a_compiled_file_may_move_out_of_a_test_folder(repo_task: _Task) -> None
 
     assert (result.score, result.error_type) == (1.0, None), result.output
     assert result.output.endswith(f'\n{_LEFT_OUT}tool.jar')
+
+
+@pytest.mark.parametrize(
+    ('data', 'flags'),
+    [(_DATA, ()), (_DATA, ('--binary',)), (b'text\n', ())],
+    ids=['plain', 'binary', 'text'],
+)
+def test_what_diff_wrote_behind_a_leftover_stays(
+    either_task: _Task, data: bytes, flags: tuple[str, ...]
+) -> None:
+    _, _, hunk = either_task.patch(_fix).partition('\n--- a/calc.py')
+    leftover = either_task.patch(_write('__pycache__/calc.pyc', data), flags=flags)
+    more = '--- /dev/null\n+++ b/more.txt\n@@ -0,0 +1 @@\n+more\n'
+
+    result = either_task.run(f'{leftover}diff -u a/calc.py b/calc.py\n--- a/calc.py{hunk}{more}')
+
+    assert (result.score, result.error_type) == (1.0, None), result.output
+    assert result.output.endswith(f'\n{_LEFT_OUT}__pycache__/calc.pyc')
+
+
+def test_a_binary_file_that_diff_names_behind_the_fix_spoils_nothing(either_task: _Task) -> None:
+    patch = f'{either_task.patch(_fix)}Binary files a/left.db and b/left.db differ\n'
+
+    result = either_task.run(patch)
+
+    assert result.output == 'Patch applies cleanly; 1/1 test commands passed.'
 
 
 def test_a_patch_that_diff_wrote_applies_as_before(repo_task: _Task) -> None:

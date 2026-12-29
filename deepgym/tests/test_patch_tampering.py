@@ -1367,6 +1367,22 @@ def test_patch_that_cannot_be_written_is_the_patch_fault(
     assert (result.error_type, result.has_verdict) == ('patch_apply_failed', True)
 
 
+@pytest.mark.parametrize(
+    'patch',
+    [
+        '--- "a/\\303"\n+++ "b/\\303"\n@@ -1 +1 @@\n-a\n+b\n',
+        new_files_diff({'foo': 'x\n'}) + '--- /dev/null\n+++ "b/foo/\\303"\n@@ -0,0 +1 @@\n+b\n',
+    ],
+    ids=['no-such-file', 'cannot-be-written'],
+)
+def test_a_name_that_is_not_utf_8_costs_no_verdict(
+    tmp_path: Path, sandbox_dg: DeepGym, patch: str
+) -> None:
+    result = sandbox_dg.run(_env(tmp_path), patch)
+
+    assert (result.error_type, result.has_verdict) == ('patch_apply_failed', True)
+
+
 def test_missing_repo_is_not_blamed_on_the_patch(tmp_path: Path, sandbox_dg: DeepGym) -> None:
     # An image without its repo_dir is broken: git's "cannot change to" there must not read as
     # a patch that does not apply, which is the model's fault.

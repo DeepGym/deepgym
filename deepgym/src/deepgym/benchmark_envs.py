@@ -371,7 +371,7 @@ class PatchVerifier:
 
             def _emit(result: dict, exit_code: int) -> int:
                 if _LEFT_OUT:
-                    named = _tail(', '.join(_LEFT_OUT[:5]))
+                    named = ', '.join(_tail(name, 4096) for name in _LEFT_OUT[:5])  # Linux has no longer path
                     more = f' and {len(_LEFT_OUT) - 5} more' if len(_LEFT_OUT) > 5 else ''
                     result['details'] += f'\\nLeft out of the patch, as binary or compiled: {named}{more}'
                 print(json.dumps(result))
@@ -726,7 +726,9 @@ class PatchVerifier:
                 for section in re.split('(?=^diff --git )', patch, flags=re.MULTILINE):
                     # From `diff --git a/old b/new`, of which git quotes a name with special characters.
                     names = [name.rstrip('"') for name in re.split(' "?[a-z]/', section.partition('\\n')[0])]
-                    binary = re.search('^(Binary files .* differ|GIT binary patch)$', section, re.MULTILINE)
+                    # Files can follow without a line of git's, as `diff -u` writes them.
+                    head, *texts = re.split(r'\\n(?=--- .*\\n[+]{3} .*\\n@@ -)', section)
+                    binary = re.search('^(Binary files .* differ|GIT binary patch)$', head, re.MULTILINE)
                     # git can delete a file by its full id alone.
                     deletes = re.search(r'^index [0-9a-f]{40,}\\.\\.0{40,}$', section, re.MULTILINE)
                     applies = not binary or binary[1] == 'GIT binary patch' or deletes
@@ -734,6 +736,8 @@ class PatchVerifier:
                         any(map(_is_compiled, names)) or not applies or (binary and all_binary)
                     ):
                         _LEFT_OUT.append(names[-1])
+                        # Unless it is binary, the first text is its own.
+                        kept.extend('\\n' + text for text in texts[0 if binary else 1 :])
                     else:
                         kept.append(section)
                 return ''.join(kept)
@@ -1300,6 +1304,7 @@ class PatchVerifier:
                         ['git', '-C', str(repo_dir), 'apply', '--check', str(patch_path)],
                         capture_output=True,
                         text=True,
+                        errors='replace',  # git's error names a file, and any bytes can be a name
                         timeout=timeout,
                     )
                     if check.returncode != 0:
@@ -1362,6 +1367,7 @@ class PatchVerifier:
                         ['git', '-C', str(repo_dir), 'apply', str(patch_path)],
                         capture_output=True,
                         text=True,
+                        errors='replace',  # git's error names a file, and any bytes can be a name
                         timeout=timeout,
                     )
                     if apply_patch.returncode != 0:

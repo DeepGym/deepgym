@@ -168,9 +168,9 @@ def _environment_aliases(env: Environment) -> set[str]:
 
 def _parse_patch_from_model_output(model_output: str) -> str:
     match = PATCH_BLOCK.search(model_output)
-    # Trim only blank lines at the end: a diff's last line may be a context line that
-    # is a single space, and stripping it corrupts the hunk.
-    patch = (match.group(1) if match else model_output).lstrip().rstrip('\n')
+    # Its end stays as it is. Blank lines there can be context lines of the last hunk, with a
+    # space or without one: git refuses a hunk that lacks lines, and ignores blank ones behind it.
+    patch = (match.group(1) if match else model_output).lstrip().removesuffix('\n')
     if not match and not patch.startswith(('diff --git', '--- ', '*** ')):
         return ''
     return patch + '\n' if patch else ''

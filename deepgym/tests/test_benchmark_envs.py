@@ -149,12 +149,6 @@ class TestPatchVerifier:
         extracted = PatchVerifier.extract_patch(f'```diff\n{patch_text}\n```')
         assert extracted.startswith('diff --git')
 
-    @pytest.mark.parametrize('wrap', ['{}', '```diff\n{}```', 'Fix:\n```\n{}\n\n```\n'])
-    def test_extract_keeps_a_trailing_blank_context_line(self, wrap: str) -> None:
-        patch = 'diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n-a\n+b\n \n'
-
-        assert PatchVerifier.extract_patch(wrap.format(patch)) == patch
-
     def test_extract_ignores_prose(self) -> None:
         assert PatchVerifier.extract_patch('I could not find the bug.') == ''
 

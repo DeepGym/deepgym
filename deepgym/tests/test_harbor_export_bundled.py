@@ -70,3 +70,17 @@ def test_an_exported_gym_pays_its_own_solution_and_no_idle_agent(tmp_path: Path,
 
     assert _reward(task, tmp_path / 'solved', solved=True) == 1.0
     assert _reward(task, tmp_path / 'idle', solved=False) == 0.0
+
+
+@pytest.mark.parametrize('end', ['', '\n', '\n\n\n', '\n \n \n'])
+def test_solve_sh_writes_the_reference_as_it_is(tmp_path: Path, end: str) -> None:
+    """Blank lines at the end of a diff can be lines of its last hunk. Only a newline that is not
+    there comes on top."""
+    gym = scaffold('made', 'repo-patch', tmp_path)
+    reference = gym / 'reference_solution.diff'
+    reference.write_text(reference.read_text().rstrip() + end)
+    task = export_environment(load_environment_dir(gym), tmp_path / 'tasks')
+
+    assert _reward(task, tmp_path / 'solved', solved=True) == 1.0
+    written = (tmp_path / 'solved' / 'app' / 'solution.diff').read_bytes()
+    assert written == reference.read_bytes() + (b'' if end else b'\n')

@@ -193,13 +193,15 @@ def git_note(task: Path) -> str:
 
 
 def _solve_script(reference: str, answer: str) -> str:
-    """solution/solve.sh: write the reference solution to the agent's *answer* path.
+    """solution/solve.sh: write the reference solution to the agent's *answer* path as it is, with
+    a newline at its end.
 
     Raises:
         DeepGymError: If *reference* has a line equal to the heredoc's end marker.
     """
     if _HEREDOC_END in reference.splitlines():
         raise DeepGymError(f'The reference solution contains the line {_HEREDOC_END}')
-    body = reference.rstrip('\n')
+    # Blank lines at the end of a diff can be lines of its last hunk: git refuses it without them.
+    body = reference.removesuffix('\n')
     target = shlex.quote(answer)
     return f"#!/bin/bash\ncat > {target} <<'{_HEREDOC_END}'\n{body}\n{_HEREDOC_END}\n"

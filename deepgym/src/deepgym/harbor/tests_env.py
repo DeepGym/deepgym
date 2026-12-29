@@ -1,6 +1,6 @@
 """The variables that tests/test.sh gets: all that the image sets, less BASH_ENV (see
-:func:`~deepgym.sandboxes.image_variables.for_others`) and what leads into a place that the agent
-could write.
+:func:`~deepgym.sandboxes.image_variables.for_others`), what only the start files of a login shell
+set, but for PATH and the locale, and what leads into a place that the agent could write.
 
 Which places those are depends on the machine:
 
@@ -34,6 +34,8 @@ _REMARK = (
     'could write: '
 )
 _SAID = re.compile(rf'^{SAID}(\[.*\])$', re.MULTILINE)
+_FROM_START_FILES = frozenset({'PATH', 'LANG', 'LC_ALL', 'TERM'})
+"""What the tests get of the start files of a login shell."""
 _SEARCHED = frozenset(
     {
         *('PATH', 'LD_LIBRARY_PATH', 'PYTHONPATH', 'NODE_PATH', 'CLASSPATH', 'GEM_PATH'),
@@ -64,7 +66,8 @@ def tests_env(
     Raises:
         SandboxError: If the machine can't say where the paths lead.
     """
-    parts = in_parts(for_others(backend.image_env), backend.workdir)
+    image = _images(backend, resumed)
+    parts = in_parts(for_others(image), backend.workdir)
     paths = paths_of(parts)
     within, above = _agents(backend, task, workdir, paths, resumed) if paths else (set(), set())
 
@@ -75,12 +78,28 @@ def tests_env(
     kept = without(parts, goes)
     less = [
         f'part of {name}' if name in kept else name
-        for name, value in backend.image_env.items()
+        for name, value in image.items()
         if kept.get(name) != value and name not in task.verifier_env
     ]
     remark = f'{_REMARK}{", ".join(less)}. [verifier.env] in task.toml can set them.'
     kept |= {'PATH': kept.get('PATH') or TRUSTED_PATH, 'HOME': '/root', **task.verifier_env}
     return kept, remark if less else ''
+
+
+def _images(backend: SandboxBackend, resumed: bool) -> dict[str, str]:
+    """What the image sets for the tests. Of what only the start files of a login shell set, that is
+    :data:`_FROM_START_FILES`: with Docker the tests get none of it, so they may not work with the
+    rest, such as a PYTHONPATH. On the agent's machine the folders that these files add to PATH come
+    last, or the tests could find another program there than the usual one."""
+    if (by_env := backend.set_by_env) is None:
+        return backend.image_env
+    given = by_env.keys() | _FROM_START_FILES
+    image = {name: value for name, value in backend.image_env.items() if name in given}
+    if resumed and 'PATH' in image:
+        first = by_env.get('PATH', TRUSTED_PATH)
+        folders = f'{first}:{TRUSTED_PATH}:{image["PATH"]}'.split(':')
+        image['PATH'] = ':'.join(dict.fromkeys(folders))
+    return image
 
 
 def remark_in(stderr: str) -> str:

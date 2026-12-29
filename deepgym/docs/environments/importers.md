@@ -791,6 +791,11 @@ variable that the image sets with `ENV`, as in Harbor. `HOME` is the account's, 
 `LOGNAME` and `MAIL` are not handed on. An agent CLI gets only `PATH` and the locale. `BASH_ENV`
 goes only to an agent that runs as the image's own user, since bash runs that file at each start.
 
+On E2B the agent's commands and the collect hooks also get what the image exports in a start file
+of root's login shell, such as `/root/.bashrc`. Of that, `test.sh` gets only `PATH`, `LANG`,
+`LC_ALL` and `TERM`. On the agent's own machine the folders that such a file adds to `PATH` come
+last there, behind those of `ENV` and the usual ones.
+
 An agent that runs as `dgagent`, the account that DeepGym makes, goes without a variable that leads
 to a folder closed to it, such as root's home, and without a cache or temporary folder that it can't
 write to, such as `GOCACHE` or `TMPDIR`. Its tools then use their own default. If it has to write to

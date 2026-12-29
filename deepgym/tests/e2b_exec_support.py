@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import sys
 import types
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 
@@ -152,13 +153,19 @@ class Client:
         self.files = types.SimpleNamespace(read=self.read)
 
     def run(
-        self, script: str, *, background: bool = False, timeout: float, **options: object
+        self,
+        script: str,
+        *,
+        background: bool = False,
+        envs: Mapping[str, str] = MappingProxyType({}),
+        timeout: float,
+        **options: object,
     ) -> Handle | types.SimpleNamespace:
         # The parent of these is the test's own process, which can't restart.
         script = script.replace('$PPID', str(self.daemon))
         if not background:
             self._answer(timeout)
-            process = Process(script, self.clock, self._folder)
+            process = Process(script, self.clock, self._folder, envs)
             self.processes[process.pid] = process
             process.wait(timeout)
             return process.result(printed=True)
@@ -181,7 +188,7 @@ class Client:
         if kind == 'hung':
             self.clock.sleep(timeout)
             raise SlowError('context deadline exceeded')
-        process = Process(script, self.clock, self._folder)
+        process = Process(script, self.clock, self._folder, envs)
         self.processes[process.pid] = process
         if kind == 'mute':
             self.clock.sleep(timeout)

@@ -39,7 +39,6 @@ from deepgym.sandboxes.e2b.seal import SEAL, SEAL_TIMEOUT_S
 from deepgym.sandboxes.protocol import E2B_LIFETIME_S as LIFETIME_S
 from deepgym.sandboxes.protocol import (
     E2B_SNAPSHOT_MODE,
-    TRUSTED_PATH,
     ExecResult,
     SandboxImage,
     stopped_error,
@@ -145,9 +144,9 @@ class E2BSandbox:
             if sealed.exit_code != 0:
                 raise SandboxError(f'Could not seal E2B sandbox {self.id}: {sealed.output}')
             self._daemon = daemon_in(sealed.output)
-            image_env = recorded(sealed.output)
-            self._image_env = image_env or {}
-            if template and image_env is None and not self.policy_ran:
+            self._image_env, by_env = recorded(sealed.output)
+            self.set_by_env = by_env or {}
+            if template and by_env is None and not self.policy_ran:
                 self.image_note = NO_RECORD
         except BaseException:
             self.delete()
@@ -220,17 +219,11 @@ class E2BSandbox:
                 of it for :data:`~deepgym.sandboxes.e2b.contact.UNREACHABLE_S` seconds,
                 or its copies are incomplete; chained to E2B's error, so no verdict.
         """
-        envs = dict(env) if env else None
-        if envs and envs.get('PATH') == '':
-            # E2B starts each command from a login shell, whose /etc/profile runs id(1).
-            # With the empty PATH a session passes to clear the image's, that fails and
-            # its errors join the command's output. Root's profile sets this PATH anyway.
-            envs['PATH'] = TRUSTED_PATH
         program = program_call(command, timeout)
-        image = {k: v for k, v in self._image_env.items() if k not in (envs or {})}
-        if image:  # not for the login shell around it, whose profile would set PATH anew
+        image = {k: v for k, v in self._image_env.items() if k not in (env or {})}
+        if image:  # not for the shell around it, which is DeepGym's own
             program = f'/usr/bin/env -- {shlex.join(map("=".join, image.items()))} {program}'
-        return self._run(program, timeout, cwd=cwd, envs=envs)
+        return self._run(program, timeout, cwd=cwd, envs=env)
 
     def _run(
         self,
@@ -238,7 +231,7 @@ class E2BSandbox:
         timeout: float | None,
         *,
         cwd: str | None = None,
-        envs: dict[str, str] | None = None,
+        envs: Mapping[str, str] | None = None,
     ) -> ExecResult:
         """Run *program*, one program call, as :meth:`exec` runs a command's."""
         wait_s = self.lifetime_s  # no command runs longer

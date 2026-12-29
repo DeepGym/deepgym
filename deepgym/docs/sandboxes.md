@@ -295,7 +295,10 @@ env = Environment(task=..., verifier_code=..., image='python:3.11-slim')
   that you build yourself, write it with a last step as root:
   `RUN cat /proc/$$/environ > /etc/deepgym-image-env`. `HOME`, `USER`, `LOGNAME`, `MAIL`,
   `PWD` and names that start with `E2B_` in it don't count, as E2B sets those. Without the file the
-  tests of a repo task get none of the image's variables. If they fail, the run's `output` says so.
+  tests of a repo task get none of these variables. If they fail, the run's `output` says so.
+- What an image exports in a start file of root's login shell, such as `/etc/profile`, reaches the
+  commands on E2B without such a step. A sandbox reads these files once, as it starts. The tests of a
+  Harbor task get [only a part of it](environments/importers.md#what-the-tests-get-of-the-image).
 - The image must run as root and have python3, bash, useradd, util-linux (setpriv, unshare,
   nsenter, mount) and GNU coreutils. The official `python` images do; plain `debian` and
   `ubuntu` images lack python3. An Alpine image needs

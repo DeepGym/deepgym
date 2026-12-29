@@ -887,6 +887,7 @@ class SandboxBackend:
                 **locale,
             }
             self.image_env = image_variables(self._image)
+            self.set_by_env: Mapping[str, str] | None = getattr(sandbox, 'set_by_env', None)
             self._verifier_base = {'DEEPGYM_AGENT_HOME': _AGENT_HOME, **locale}
             self._chdir = f'/usr/bin/env --chdir={shlex.quote(self._workdir)}'
             if self._offline and not self.vm_context:

@@ -36,7 +36,7 @@ _WRITTEN = {
 
 # Run by an account with paths, this says how each is for it, in one letter before the path: x if it
 # can't enter the place, w if it can't write there or make it, m if it isn't there yet, and - if all
-# is well. What a login shell prints stands before the first \\0.
+# is well. What the shell itself prints, such as a warning, stands before the first \\0.
 REACH = r"""printf '\0'
 for path; do
   there=$path how=-

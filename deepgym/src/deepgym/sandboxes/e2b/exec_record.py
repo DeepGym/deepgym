@@ -18,12 +18,13 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Mapping
 from concurrent.futures import wait
 
 from e2b import CommandExitException, SandboxUnreachableException, TimeoutException
 
 from deepgym.exceptions import SandboxError, SandboxUnresponsiveError, never_connected
-from deepgym.sandboxes.e2b.contact import POLL_S, UNREACHABLE_S, Contact
+from deepgym.sandboxes.e2b.contact import NO_START_FILES, POLL_S, UNREACHABLE_S, Contact
 from deepgym.sandboxes.e2b.exec_output import read_output
 from deepgym.sandboxes.e2b.exec_stream import later, watch
 from deepgym.sandboxes.e2b.processes import End, UnknownEndError, find, reported_end, state
@@ -51,7 +52,7 @@ def run(
     record: str,
     *,
     cwd: str | None,
-    envs: dict[str, str] | None,
+    envs: Mapping[str, str] | None,
     timeout: float | None,
     wait_s: float,
     last: float,
@@ -75,6 +76,7 @@ def run(
         SandboxNotRunningException: E2B's own, if E2B reports the sandbox stopped.
     """
     client = contact.client
+    envs = {**(envs or {}), **NO_START_FILES}
     refused = False
     while True:
         start = time.monotonic()

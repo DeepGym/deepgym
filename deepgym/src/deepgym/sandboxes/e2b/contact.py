@@ -43,6 +43,11 @@ a command that ended for 30 s only."""
 REQUEST_S = 60
 """How long it may take for any other request to a sandbox, as the SDK allows it."""
 
+NO_START_FILES = {'POSIXLY_CORRECT': '1'}
+"""Set for each command of DeepGym's. E2B starts it in a login shell, and with this variable bash
+reads none of the image's start files there. What they export is read once, as a sandbox starts (see
+:mod:`~deepgym.sandboxes.e2b.image_env`)."""
+
 NAME_DAEMON = 'echo "daemon $PPID"'
 """Prints the process id of E2B's daemon, the parent of each command's shell. A daemon that was
 started later has another."""
@@ -229,7 +234,9 @@ class Contact:
 
     def _named(self) -> str | None:
         try:
-            ran = self.client.commands.run(NAME_DAEMON, user='root', cwd='/', timeout=_NAME_S)
+            ran = self.client.commands.run(
+                NAME_DAEMON, user='root', cwd='/', envs=NO_START_FILES, timeout=_NAME_S
+            )
         except CommandExitException:
             return None
         return daemon_in(ran.stdout)

@@ -1,5 +1,9 @@
-"""What an image sets with ENV. E2B gives it to the build of a template, not to its sandboxes, so
-the last step of a build keeps it in a file, which a sandbox reads once, as it starts."""
+"""What an image sets, with ENV and in the start files of a login shell, such as /etc/profile. A
+sandbox reads both once, as it starts, for all its commands.
+
+E2B gives what ENV sets to the build of a template, not to its sandboxes, so the last step of a
+build keeps it in a file.
+"""
 
 from __future__ import annotations
 
@@ -7,17 +11,24 @@ import base64
 import re
 import shlex
 from collections.abc import Iterable
+from itertools import takewhile
 
 from deepgym.sandboxes.image_variables import image_variables
+from deepgym.sandboxes.protocol import TRUSTED_PATH
 
 RECORD = '/etc/deepgym-image-env'
 """NAME=VALUE entries that each end in a NUL, as in /proc/PID/environ. A template that DeepGym
 did not build can bring this file too, so its name and format stay as they are."""
 
-READ = f'if [ -f {RECORD} ]; then echo; echo "image-env $(base64 <{RECORD} | tr -d "\\n")"; fi'
-"""Prints the record, if there is one, for :func:`recorded`. It begins a new line, as the login
-shell can print something first."""
-_PRINTED = re.compile(r'^image-env (\S*)$', re.MULTILINE)
+READ = (
+    # By way of a file, as a start file can print something, or start a program that stays.
+    '{ said=$(mktemp); '
+    """/bin/bash -l -c '/usr/bin/env -0 >|"$0"' "$said" >/dev/null 2>&1; """
+    'echo "login-env $(base64 <"$said" | tr -d "\\n")"; rm -f "$said"; '
+    f'if [ -f {RECORD} ]; then echo "image-env $(base64 <{RECORD} | tr -d "\\n")"; fi; }}'
+)
+"""Prints the variables of a login shell, and the record, if there is one, for :func:`recorded`."""
+_PRINTED = re.compile(r'^(login|image)-env (\S*)$', re.MULTILINE)
 
 NO_RECORD = (
     'This E2B template has no record of what its image sets with ENV, so the tests get none of it: '
@@ -47,9 +58,27 @@ def record(build_args: Iterable[str] = ()) -> str:
     )
 
 
-def recorded(printed: str) -> dict[str, str] | None:
-    """What the image sets, from what :data:`READ` *printed*, or None if there is no record."""
-    if not (found := _PRINTED.search(printed)):
-        return None
-    entries = base64.b64decode(found[1]).decode(errors='replace').split('\0')
-    return image_variables(dict(entry.split('=', 1) for entry in entries if '=' in entry))
+def recorded(printed: str) -> tuple[dict[str, str], dict[str, str] | None]:
+    """What the image sets, from what :data:`READ` *printed*, and what ENV alone sets, or None if
+    there is no record. If both ENV and a start file set a variable, ENV's value counts, but PATH
+    has the folders of both."""
+    said = {kind: _variables(entries) for kind, entries in _PRINTED.findall(printed)}
+    at_login, image = said.get('login', {}), said.get('image', {})
+    env = {**at_login, **image}
+    if 'PATH' in at_login and 'PATH' in image:
+        env['PATH'] = _both(at_login['PATH'], image['PATH'])
+    return env, said.get('image')
+
+
+def _variables(entries: str) -> dict[str, str]:
+    said = base64.b64decode(entries).decode(errors='replace').split('\0')
+    return image_variables(dict(entry.split('=', 1) for entry in said if '=' in entry))
+
+
+def _both(at_login: str, image: str) -> str:
+    """The folders of a login shell's PATH and of ENV's, *image*, each once. A login shell begins
+    anew with the usual ones: what the start files put in front of them stays in front of all, and
+    what they put behind comes last."""
+    usual, folders = TRUSTED_PATH.split(':'), at_login.split(':')
+    front = takewhile(lambda folder: folder not in usual, folders)
+    return ':'.join(dict.fromkeys([*front, *image.split(':'), *folders]))

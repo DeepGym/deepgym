@@ -124,6 +124,11 @@ class Sandbox(Protocol):
     """What the result of tests that did not pass says of the image, or None. A sandbox class can
     leave the attribute out."""
 
+    set_by_env: Mapping[str, str] | None
+    """What the image sets with ENV, or None if its commands get nothing else of the image. E2B's
+    also get what the start files of a login shell set. A sandbox class can leave the attribute
+    out."""
+
     policy_next: bool
     """Set to True by whoever sends the next command, if it is the policy's or may run what the
     policy left there. Once a command has started after that, :attr:`policy_ran` is True."""

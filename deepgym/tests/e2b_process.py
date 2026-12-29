@@ -13,6 +13,7 @@ import subprocess
 import threading
 import time
 import types
+from collections.abc import Mapping
 from concurrent.futures import Future, InvalidStateError
 from pathlib import Path
 from typing import IO
@@ -48,10 +49,11 @@ class Process:
     came first: the command then exits as coreutils' ``timeout`` ends one, which itself waits by
     this machine's clock and so gets no deadline here. Once this is made, the script has done all
     that it does before it sleeps. If the tests are killed, nobody holds the other end of the line,
-    and it ends too."""
+    and it ends too. As E2B's, it is in a login shell, whose home folder is ``home`` beside
+    *folder*. It gets *envs* and nothing of the tests' own environment but PATH."""
 
-    def __init__(self, script: str, clock: Clock, folder: Path) -> None:
-        self.args = ['-l', '-c', script]  # E2B's login shell's arguments
+    def __init__(self, script: str, clock: Clock, folder: Path, envs: Mapping[str, str]) -> None:
+        self.args = ['-l', '-c', script]
         self._clock, self._folder = clock, folder
         self._sleeps: list[tuple[Path, float, bool]] = []
         deadline = _DEADLINE.search(script)
@@ -59,7 +61,8 @@ class Process:
         self._until = clock.monotonic() + (float(deadline[0]) if ends else math.inf)
         script = _DEADLINE.sub('86400', _SLEEP.sub(self._waits, script))
         self._bash = subprocess.Popen(
-            ['/bin/bash', '-c', f'exec 9<&0 </dev/null\n{script}'],
+            ['/bin/bash', '-l', '-c', f'exec 9<&0 </dev/null\n{script}'],
+            env={'PATH': os.environ['PATH'], 'HOME': str(folder.with_name('home')), **envs},
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

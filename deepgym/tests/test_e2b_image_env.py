@@ -1,5 +1,6 @@
 """What an image sets with ENV reaches the sandboxes on E2B: the last step of a template's build
-keeps it in a file, which a sandbox reads once, as it starts."""
+keeps it in a file, which a sandbox reads once, as it starts. For its start files, see
+:mod:`tests.test_e2b_login_shell`."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from deepgym.sandboxes.protocol import TRUSTED_PATH
 from tests.e2b_exec_support import open_e2b
 from tests.e2b_image_support import stub_registry  # noqa: F401
 
@@ -51,8 +53,8 @@ def test_a_template_keeps_what_its_image_sets_and_nothing_else(tmp_path: Path) -
     _run(image_env.KEEP_PATH, files)
     _run(image_env.record(build_args), files)
 
-    greeted = _run(f'printf Welcome; {image_env.READ}', files)  # as a login shell can
-    assert image_env.recorded(greeted) == set_there
+    record = _run(image_env.READ, files).splitlines()[-1]
+    assert image_env.recorded(record) == (set_there, set_there)
     assert not list(tmp_path.glob('*.sh'))
 
 
@@ -79,7 +81,10 @@ def record(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def boot(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, record: Path) -> Iterator[Boot]:
-    """Boots a template whose record is the file *record*."""
+    """Boots a template whose record is the file *record*, and whose login shell has the usual
+    PATH."""
+    (tmp_path / 'home').mkdir()
+    (tmp_path / 'home/.bash_profile').write_text(f'export PATH={TRUSTED_PATH}')
     for box, client in open_e2b(monkeypatch, tmp_path):
         from deepgym.sandboxes.e2b.image_env import READ, RECORD
 
@@ -96,18 +101,18 @@ def test_a_command_gets_what_the_image_sets(boot: Boot, record: Path) -> None:
 
     seen = box.exec('printf "%s|" "$PATH" "$WORDS" "${EMPTY-unset}" "$QUOTED"').output
 
-    assert seen == '|'.join([*_IMAGE.values(), ''])
+    path = f'{_IMAGE["PATH"]}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin'
+    assert seen == '|'.join([path, *list(_IMAGE.values())[1:], ''])
     assert box.image_note is None
 
 
 def test_what_a_command_is_given_wins(boot: Boot, record: Path) -> None:
-    """E2B itself sets what exec names, which the stand-in does not."""
     record.write_bytes(_environ(_IMAGE))
 
     given = {'WORDS': 'mine', 'PATH': ''}
-    seen = boot('theirs').exec('echo "$WORDS|$QUOTED"; echo "$PATH"', env=given).output
+    seen = boot('theirs').exec('echo "$WORDS|$QUOTED|$PATH"', env=given).output
 
-    assert seen.startswith(f'|{_IMAGE["QUOTED"]}\n') and '/opt/my tools' not in seen
+    assert seen == f'mine|{_IMAGE["QUOTED"]}|\n'
 
 
 @pytest.mark.parametrize('template', ['theirs', None])

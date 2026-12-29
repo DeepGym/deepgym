@@ -1,5 +1,6 @@
 """E2B restores a stopped Harbor agent's filesystem only for a shared task."""
 
+import base64
 import shlex
 import sys
 from pathlib import Path
@@ -176,19 +177,24 @@ def test_snapshot_reset_raises_on_nonzero_exit(monkeypatch: pytest.MonkeyPatch) 
 
 @pytest.mark.parametrize(
     ('kept', 'path'),
-    [('/opt/venv/bin\0/usr/bin\0', '/opt/venv/bin:/usr/bin'), ('', TRUSTED_PATH)],
+    [
+        ('/opt/login\0/opt/venv/bin\0/usr/bin\0', '/opt/venv/bin:/usr/bin:/opt/login'),
+        ('', TRUSTED_PATH),
+    ],
     ids=['some', 'none'],
 )
 def test_snapshot_tests_get_what_the_image_set_before_the_agent_ran(
     tmp_path: Path, service: Service, kept: str, path: str
 ) -> None:
-    """Of PATH, the folders where nobody but root can change a program. The check that they can
-    start gets the same."""
+    """Of PATH, the folders where nobody but root can change a program, and last those that a start
+    file adds. The check that they can start gets the same."""
     image = 'PATH=/opt/venv/bin:/opt/open:/usr/bin\0LANG=C.UTF-8\0'
-    service.agent = _box(('realpath -- /app', '/app'), ('/usr/bin/env -0', image))
+    record = ('image-env', f'image-env {base64.b64encode(image.encode()).decode()}')
+    listed = ('/usr/bin/env -0', image.replace('PATH=', 'PYTHONPATH=/opt/ros\0PATH=/opt/login:'))
+    service.agent = _box(('realpath -- /app', '/app'), record, listed)
     planted = ('/usr/bin/env -0', 'PATH=/opt/planted\0TERM=planted\0')
     service.grader = _box(_PASS, ('realpath -- /app', '/app'), planted)
-    looked_at = 'for path in /opt/open /opt/venv/bin /usr/bin;'
+    looked_at = 'for path in /bin /opt/login /opt/open /opt/venv/bin /sbin /usr/bin '
     for box in (service.agent, service.grader):
         box.answers.insert(0, (looked_at, kept))
     env = _task(tmp_path)
@@ -198,7 +204,8 @@ def test_snapshot_tests_get_what_the_image_set_before_the_agent_ran(
 
     for box, command in ((service.agent, ' < /dev/null'), (service.grader, _RUN_TESTS)):
         run = next(c for c in box.commands if command in c)
-        assert f' PATH={path} ' in run and ' LANG=C.UTF-8 ' in run and 'planted' not in run
+        assert f' PATH={path} ' in run and ' LANG=C.UTF-8 ' in run
+        assert 'planted' not in run and 'PYTHONPATH' not in run
     assert result.passed and result.stderr.count('PATH') == 1
 
 

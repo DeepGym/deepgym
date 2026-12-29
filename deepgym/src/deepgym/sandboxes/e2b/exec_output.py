@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from e2b import FileNotFoundException
 
-from deepgym.sandboxes.e2b.contact import QUESTION_S, REQUEST_S
+from deepgym.sandboxes.e2b.contact import NO_START_FILES, QUESTION_S, REQUEST_S
 
 if TYPE_CHECKING:
     from e2b import ProcessInfo
@@ -50,22 +50,25 @@ def program_call(command: str, timeout: float | None) -> str:
 def wrapped(program: str, record: str, spent: Sequence[str]) -> str:
     """Return the bash script that runs *program*, one program call, as exec's command.
 
-    The script first deletes the *spent* records. It passes on what *program* prints and its
-    exit code unchanged. It keeps copies of *program*'s stdout and stderr as *record*'s
-    ``.out`` and ``.err``, and each copy gets a ``.done`` file, holding the exit status of
-    the ``tee`` that wrote it and the copy's size, once the copy is whole. The copies outlive
-    the script, so a script killed while *program* runs still leaves them whole.
+    The script first unsets what kept its shell from the image's start files, as bash and other
+    programs work differently with it. Then it deletes the *spent* records. It passes on what
+    *program* prints and its exit code unchanged. It keeps copies of *program*'s stdout and stderr
+    as *record*'s ``.out`` and ``.err``, and each copy gets a ``.done`` file, holding the exit
+    status of the ``tee`` that wrote it and the copy's size, once the copy is whole. The copies
+    outlive the script, so a script killed while *program* runs still leaves them whole.
     """
     path = shlex.quote(record)
     gone = ' '.join(f'{shlex.quote(name)}.*' for name in spent)
     clear = f'/bin/rm -f -- {gone} 2>/dev/null\n' if spent else ''
     return (
+        f'unset {" ".join(NO_START_FILES)}\n'
         f'/bin/mkdir -p -m 700 {shlex.quote(RECORDS)} 2>/dev/null\n'
         f'{clear}'
         'exec 3>&1\n'
         f'{{ {program} | {_COPY} {path}.out; exit "${{PIPESTATUS[0]}}"; }} 2>&1 1>&3 3>&- '
         f'| {_COPY} {path}.err >&2 3>&-\n'
-        'exit "${PIPESTATUS[0]}"'
+        # In a subshell, as a login shell that calls exit itself reads the image's logout files.
+        '(exit "${PIPESTATUS[0]}")'
     )
 
 

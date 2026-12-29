@@ -558,11 +558,8 @@ def test_e2b_runs_as_root_offline_and_maps_errors(monkeypatch: pytest.MonkeyPatc
     box = module.E2BSandbox()
     assert seen['create']['allow_internet_access'] is False
     assert box.exec('ok') == ExecResult(0, 'ok') and seen['user'] == 'root'
-    # E2B's login shell can't start on the empty PATH a session clears the image's with.
-    box.exec('ok', env={'PATH': '', 'LANG': ''})
-    assert seen['envs'] == {'PATH': TRUSTED_PATH, 'LANG': ''}
-    box.exec('ok', env={'PATH': '/opt/bin'})
-    assert seen['envs'] == {'PATH': '/opt/bin'}
+    box.exec('ok', env={'PATH': '', 'LANG': 'C'})
+    assert seen['envs'] == {'PATH': '', 'LANG': 'C', 'POSIXLY_CORRECT': '1'}
     assert box.exec('fail') == ExecResult(2, 'oe')
     # E2B giving up before the deadline is its own failure, not the command outrunning it.
     with pytest.raises(SandboxError, match="before the command's 1s deadline") as early:

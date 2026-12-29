@@ -28,6 +28,7 @@ class Machine:
     """The part of a session's backend that is asked. The paths are looked up on this machine."""
 
     workdir, output_dir = '/app', '/logs/artifacts'
+    set_by_env: dict[str, str] | None = None
 
     def __init__(self, image: dict[str, str], agent_uid: int = 0, roots: tuple[str, ...] = ()):
         self.image_env, self._agent_uid, self.roots = image, agent_uid, roots
@@ -154,6 +155,30 @@ def test_with_declared_outputs_only_they_count() -> None:
     env, remark = got(image, '/app/solution.py', 'out')
     assert env == {**image, 'PATH': '/app/bin:/usr/bin', 'PYTHONPATH': '/app:/app/lib'}
     assert lost(remark) == 'part of PATH, part of PYTHONPATH'
+
+
+@pytest.mark.parametrize(
+    ('by_env', 'on_the_agents'),
+    [
+        (
+            {'PATH': '/opt/venv/bin:/usr/bin:/opt/both', 'MODE': 'a'},
+            '/opt/venv/bin:/usr/bin:/opt/both:/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin'
+            ':/opt/conda/bin:/opt/last',
+        ),
+        ({}, f'{TRUSTED_PATH}:/opt/both:/opt/conda/bin:/opt/venv/bin:/opt/last'),
+    ],
+    ids=['with ENV', 'without'],
+)
+def test_of_what_only_a_start_file_sets_they_get_path_and_the_locale(
+    by_env: dict[str, str], on_the_agents: str
+) -> None:
+    """On the agent's machine its folders come last, or they would hide the usual programs."""
+    path = '/opt/both:/opt/conda/bin:/opt/venv/bin:/usr/bin:/bin:/opt/last'
+    machine = Machine({'PYTHONPATH': '/opt/ros', 'LANG': 'C.UTF-8', **by_env, 'PATH': path})
+    machine.set_by_env = by_env
+    for resumed, folders in ((False, path), (True, on_the_agents)):
+        got_there = variables(machine, HarborTask.from_dir(HELLO), '/app', resumed=resumed)
+        assert got_there == ({'LANG': 'C.UTF-8', **by_env, 'PATH': folders, 'HOME': '/root'}, '')
 
 
 def test_the_tests_with_an_image_of_their_own_keep_its_work_directory() -> None:

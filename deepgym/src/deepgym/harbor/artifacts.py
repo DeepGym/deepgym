@@ -156,6 +156,18 @@ def pack(artifacts: Selections, stream: BinaryIO, apart: Sequence[str] = ()) -> 
                 _say(root, 'not there')
 
 
+def free(artifacts: Selections) -> list[str]:
+    """The places where a clean image has nothing, or an empty folder. Root may put an output
+    there, as it touches nothing of the image's. A place behind a link is never one."""
+
+    def is_free(place: Path) -> bool:
+        if place.is_symlink() or _linked_parent(place) is not None:
+            return False
+        return not place.exists() or (place.is_dir() and not any(place.iterdir()))
+
+    return [name for name, _ in artifacts if is_free(Path(name))]
+
+
 def unpack(artifacts: Selections, stream: BinaryIO, stage: Path) -> None:
     """Unpack the transfer as the solver in an empty private stage, checking every member."""
     with tarfile.open(fileobj=stream, mode='r|gz') as archive:
@@ -222,16 +234,24 @@ def install(artifacts: Selections, stage: Path) -> None:
             if source.exists():
                 raise ValueError(f'verifier artifact parent is linked: {target}')
             continue
-        if source.exists():
-            _overlay(source, target)
-        elif target.is_symlink() or target.is_file():
-            target.unlink()
-        elif target.is_dir():
-            if any(target.iterdir()):
-                raise ArtifactConflictError(
-                    f'missing artifact overlaps a verifier directory: {target}'
-                )
-            target.rmdir()
+        try:
+            _install(source, target)
+        except PermissionError as exc:
+            raise ValueError(
+                f"{exc}. The tests' image has files of its own at {name}, so declare a file that "
+                'it does not have, or a place in the work directory or in /logs/artifacts'
+            ) from exc
+
+
+def _install(source: Path, target: Path) -> None:
+    if source.exists():
+        _overlay(source, target)
+    elif target.is_symlink() or target.is_file():
+        target.unlink()
+    elif target.is_dir():
+        if any(target.iterdir()):
+            raise ArtifactConflictError(f'missing artifact overlaps a verifier directory: {target}')
+        target.rmdir()
 
 
 if __name__ == '__main__':
@@ -240,6 +260,8 @@ if __name__ == '__main__':
     try:
         if operation == 'pack':
             pack(entries, sys.stdout.buffer, apart)
+        elif operation == 'free':
+            print(json.dumps(free(entries)))
         elif operation == 'unpack':
             unpack(entries, sys.stdin.buffer, Path('.'))
         elif operation == 'install':

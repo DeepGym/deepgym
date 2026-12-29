@@ -262,6 +262,15 @@ Declare outputs with a top-level `artifacts` list or `[[artifacts]]` tables. Eac
 against the agent workdir. Matching `exclude` patterns leave files out of the transfer.
 The verifier receives the selected outputs at their original paths.
 
+An output can also lie outside the work directory, such as `/out/answer.txt` or
+`/tmp/repo`, but not in `/root` or in a system folder such as `/etc` or `/usr`. Where the
+tests' image has nothing, or an empty folder, DeepGym makes the folders on the way and puts
+the output in place. It belongs to root there, as in the work directory. What the image has
+itself at that place is replaced only if every user may change it. Otherwise the run scores
+0, and its output says what to declare instead. An isolated agent, as in Docker or in strict
+mode, is not root and can write only where its own image lets it. For `/out`, add
+`RUN mkdir -m 777 /out` to the Dockerfile.
+
 Harbor has a folder of its own for outputs, `/logs/artifacts`. It is there when the
 agent starts, and the agent can write to it. The tests get what is in it, whether the
 task declares it or not. What a task declares in it goes over by its own rules, such as

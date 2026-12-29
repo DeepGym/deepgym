@@ -598,6 +598,11 @@ _HARDEN_DIR = (
 # useradd warns of an image without /usr/sbin/nologin, such as Alpine's.
 _SETUP_SAID = re.compile(r'^((?:\d+ ){4}[01](?: \S+){5})\n(/.*)$', re.MULTILINE)
 
+# The line of a restore that names the places which are free in the clean image, as JSON. It is
+# read out of all that was printed, for the same reasons.
+_FREE = 'deepgym-free-places '
+_FREE_SAID = re.compile(rf'^{_FREE}(\[.*\])$', re.MULTILINE)
+
 # Some small images lack tar or gzip, and no agent may get a 0 for that, so setup packs the staging
 # directory, which is empty then.
 _CAN_PACK = (
@@ -1254,27 +1259,38 @@ class SandboxBackend:
         links = _standalone(
             'harbor/workdir_links.py', self._workdir, self._workdir, *self._reserved
         )
-        self._restore_submission(
-            f'rm -rf {quoted} && mkdir -p {quoted} && chown {_AGENT_USER}: {quoted}',
-            (archive, staged),
+        self._prepare(
+            f'rm -rf {quoted} && mkdir -p {quoted} && chown {_AGENT_USER}: {quoted}', self._workdir
+        )
+        self._sandbox.upload(archive, staged)
+        self._finish_restore(
             f'{self._as_agent} {unpack} < {staged} && '
             f'{_take_over(quoted)} && {links}; '
             f'status=$?; rm -f {staged}; exit $status',
             self._workdir,
         )
 
-    def _restore_submission(
-        self, prepare: str, upload: tuple[bytes, str], extract: str, target: str
-    ) -> None:
-        """Prepare *target*, then upload the submission (*upload*: its archive and where it
-        goes) and *extract* it: preparation has no submission input, so however it fails, the
-        grader's own failure, and the archive is never sent to a grader that failed it."""
+    def _prepare(self, command: str, target: str) -> str:
+        """Prepare *target* with *command* before the submission is uploaded, and return what it
+        printed. Preparation has no submission input, so however it fails, it is the grader's own
+        failure, and the archive is never sent to a grader that failed it."""
         with graders_own(f'Failed to prepare {target}'):
-            setup = self.exec_trusted(prepare, _TRANSFER_TIMEOUT_S)
+            setup = self.exec_trusted(command, _TRANSFER_TIMEOUT_S)
         if setup.exit_code:
             raise GraderSetupError(f'Failed to prepare {target}: {setup.output}')
-        self._sandbox.upload(*upload)
-        self._finish_restore(extract, target)
+        return setup.output
+
+    def _prepare_outputs(self, command: str, external: _ArtifactPaths, target: str) -> list[str]:
+        """Prepare *target* with *command*, and return the places of *external*, the outputs
+        outside the work directory, where the clean image has nothing."""
+        if not external:
+            self._prepare(command, target)
+            return []
+        look = f'printf "\\n{_FREE}" && {_artifact_command("free", external)}'
+        printed = self._prepare(f'{command} && {look}', target)
+        if not (said := _FREE_SAID.search(printed)):
+            raise GraderSetupError(f'Failed to prepare {target}: {printed}')
+        return json.loads(said[1])
 
     def _finish_restore(self, command: str, target: str) -> None:
         """Apply the submission, distinguishing bad files from missing grader tools."""
@@ -1311,9 +1327,14 @@ class SandboxBackend:
                 external.append((path, patterns))
         stage = f'{_STAGING_DIR}/{uuid4().hex}'
         payload = stage + '.tgz'
-        # Only the original owned workspace and Harbor's own folder for outputs may be updated
-        # with root privileges. Everywhere else (including shared /tmp) retains the solver's
-        # ordinary rights.
+        target = ', '.join(path for path, _ in artifacts)
+        # Only the original owned workspace, Harbor's own folder for outputs and places where the
+        # clean image has nothing may be updated with root privileges. Whatever the image has
+        # elsewhere (including shared /tmp) retains the solver's ordinary rights.
+        make_stage = f'install -d -m 700 -o {_AGENT_USER} {stage}'
+        free = self._prepare_outputs(make_stage, external, target)
+        owned += [output for output in external if output[0] in free]
+        external = [output for output in external if output[0] not in free]
         commands = [
             'set -eu',
             f"trap 'rm -rf {stage} {payload}' EXIT",
@@ -1325,12 +1346,8 @@ class SandboxBackend:
             commands.append(f'{self._as_agent} {installer}')
         if owned:
             commands.append(_artifact_command('install', owned))
-        self._restore_submission(
-            f'install -d -m 700 -o {_AGENT_USER} {stage}',
-            (archive, payload),
-            '\n'.join(commands),
-            ', '.join(path for path, _ in artifacts),
-        )
+        self._sandbox.upload(archive, payload)
+        self._finish_restore('\n'.join(commands), target)
 
     def write_file(self, path: str, content: bytes) -> None:
         """Write *content* to *path* under the work directory, as the session user.

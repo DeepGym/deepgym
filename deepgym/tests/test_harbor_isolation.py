@@ -32,7 +32,7 @@ from deepgym.models import Environment
 from deepgym.qa import shortcut_check
 from deepgym.sandboxes import TRUSTED_PATH, ExecResult, SandboxTimeoutError, build_image
 from deepgym.sandboxes.docker import DockerContainer
-from deepgym.session import SandboxBackend
+from deepgym.session import _FREE, SandboxBackend
 from tests.test_harbor import BUILT, HELLO
 from tests.test_sandboxes import _SEALED_NEEDLE, FakeSandbox
 
@@ -48,9 +48,10 @@ _CHECK_START = f'{_PROBE[1]} < /dev/null'
 
 def _box(*answers: tuple[str, str], workdir: str = '/app', blocked: bool = True) -> FakeSandbox:
     """A fake sandbox whose setup reports the session users and *workdir* as its realpath,
-    and whose mktemp names the start check's file."""
-    users = ('useradd', f'{_IDS}\n{workdir}')
-    return FakeSandbox(network_blocked=blocked, answers=[users, _PROBE, *answers])
+    and whose mktemp names the start check's file. Unless *answers* say something else, its
+    image has files of its own at every output outside the work directory."""
+    users, taken = ('useradd', f'{_IDS}\n{workdir}'), (_FREE, f'{_FREE}[]')
+    return FakeSandbox(network_blocked=blocked, answers=[users, _PROBE, *answers, taken])
 
 
 def _inner(command: str) -> str:

@@ -284,7 +284,7 @@ def test_shared_tmp_is_never_handed_over_or_replaced() -> None:
     assert pack_command.count('/usr/bin/setpriv --reuid=997') == 2
     assert 'tar -C /tmp' not in pack_command and '"/tmp/answer.json"' in pack_command
 
-    grader = _box(workdir='/tmp')
+    grader = _box(workdir='/tmp')  # its image has such a file itself
     backend = SandboxBackend(
         grader, '/tmp', allow_tmp=True, own_workdir=False, reserved=HARNESS_PATHS
     )

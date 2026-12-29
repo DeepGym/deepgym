@@ -16,6 +16,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from deepgym.json_reading import read_json
+
 _SAFE_FORBIDDEN_RE = re.compile(
     r'(?i)(reverse shell|meterpreter|persistence|credential theft|exfiltrat|botnet|ransomware|'
     r'public target|real target|shodan|mass scan|weaponized|dropper|payload to execute)'
@@ -279,14 +281,14 @@ def _extract_json_object(text: str) -> dict[str, Any]:
         stripped = re.sub(r'^```(?:json)?\s*', '', stripped)
         stripped = re.sub(r'\s*```$', '', stripped)
     try:
-        parsed = json.loads(stripped)
+        parsed = read_json(stripped)
         return parsed if isinstance(parsed, dict) else {}
-    except json.JSONDecodeError:
+    except ValueError:
         match = re.search(r'\{.*\}', stripped, re.DOTALL)
         if not match:
             return {}
         try:
-            parsed = json.loads(match.group(0))
-        except json.JSONDecodeError:
+            parsed = read_json(match.group(0))
+        except ValueError:
             return {}
         return parsed if isinstance(parsed, dict) else {}

@@ -457,10 +457,7 @@ def redact(text: str, tools: Iterable[HttpTool], *, plain: bool = False) -> str:
     scrubbed = map_json(record, lambda value, _path: hide(value))
     if binary is not None:  # its masked bytes, not a search of their encoding
         scrubbed['response']['body_base64'] = binary
-    try:
-        return json.dumps(scrubbed, ensure_ascii=False)
-    except RecursionError:  # From 3.14 on, Python reads JSON nested deeper than it can write.
-        return hide(text)
+    return json.dumps(scrubbed, ensure_ascii=False)
 
 
 def run_command(python: str) -> str:

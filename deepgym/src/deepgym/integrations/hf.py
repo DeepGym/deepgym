@@ -54,6 +54,7 @@ from collections.abc import Mapping, Sequence
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
+from deepgym.json_reading import read_json
 from deepgym.models import Environment
 from deepgym.verifier_template import detect_verifier_mode
 
@@ -215,11 +216,11 @@ def environment_from_dict(row: Mapping[str, Any], *, trust_image: bool = False) 
             'timeout': int(row.get('timeout', 30)),
         }
         if row.get('test_cases'):
-            manifest['test_cases'] = json.loads(row['test_cases'])
+            manifest['test_cases'] = read_json(row['test_cases'])
         return _hub_environment(manifest, trust_image=trust_image)
     if version != _SCHEMA_VERSION:
         raise ValueError(f'Unknown environment schema_version {version!r}; upgrade deepgym')
-    return _hub_environment(json.loads(row['environment']), trust_image=trust_image)
+    return _hub_environment(read_json(row['environment']), trust_image=trust_image)
 
 
 def push_environment_to_hub(

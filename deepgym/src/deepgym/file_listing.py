@@ -6,11 +6,12 @@ folders it is given, :func:`parse_listing` reads what it printed, and :func:`cha
 compares two listings. Only paths, sizes and modification times are read, never contents.
 """
 
-import json
 from collections.abc import Mapping
 from typing import Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from deepgym.json_reading import read_json
 
 # ponytail: os.fwalk holds one open descriptor per folder level, and up to Python 3.13 it
 # also recurses once per level, so a tree nested deeper than the open-file limit or about
@@ -159,6 +160,6 @@ def _file(line: str) -> tuple[str, FileStat]:
 def _parsed(line: str) -> object:
     """Return *line* as JSON, or None when it is not JSON (None is no line of a listing)."""
     try:
-        return json.loads(line)
+        return read_json(line)
     except ValueError:
         return None

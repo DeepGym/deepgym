@@ -17,6 +17,7 @@ from deepgym.factory.check import static_checks
 from deepgym.factory.patch_controls import isolated_hunk_controls
 from deepgym.factory.scaffold_controls import SCAFFOLD_CONTROL_PREFIX, scaffold_zero_controls
 from deepgym.factory.source_files import source_check
+from deepgym.json_reading import read_json
 from deepgym.models import CONTROLS_DIR, Environment, MultiTurnEnvironment
 from deepgym.qa import QACheck, QAOptions, QAReport, run_qa
 from deepgym.qa.agents import do_everything, no_room
@@ -386,7 +387,7 @@ def _name_image(folder: int, image: str) -> None:
         contextlib.suppress(FileNotFoundError, ValueError),
         open_regular_file('metadata.json', folder, writable=True) as file,
     ):
-        metadata = json.loads(file.read())
+        metadata = read_json(file.read())
         if isinstance(metadata, dict) and metadata.get('image') != image:
             text = json.dumps({**metadata, 'image': image}, indent=2, ensure_ascii=False) + '\n'
             file.seek(0)

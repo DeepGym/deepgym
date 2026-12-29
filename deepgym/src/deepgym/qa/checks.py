@@ -7,7 +7,6 @@ scripted reference episode and an agent that quits at once.
 from __future__ import annotations
 
 import ast
-import json
 import tarfile
 from collections.abc import Iterable, Sequence
 from decimal import InvalidOperation
@@ -15,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from deepgym.adversarial import AdversarialTester
 from deepgym.error_text import error_text
+from deepgym.json_reading import read_json
 from deepgym.models import (
     MODEL_FAULT_ERRORS,
     SCORE_TOLERANCE,
@@ -332,7 +332,7 @@ def replay_problem(actions: Sequence[Action], trajectory: Trajectory | None) -> 
             return f'replay step {index + 1} has no completed file write'
         if kind == 'tool':
             try:
-                response = json.loads(after.content)['response']
+                response = read_json(after.content)['response']
                 status = response['status']
             except (ValueError, KeyError, TypeError):
                 return f'replay step {index + 1} has no HTTP response'

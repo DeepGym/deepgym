@@ -19,6 +19,7 @@ from deepgym.answer_clock import answer_graded, answer_next
 from deepgym.exceptions import DeepGymError, VerifierError
 from deepgym.harbor import HarborEnvironment, HarborTask, load_tasks
 from deepgym.integrations.hf import _require_datasets
+from deepgym.json_reading import read_json
 from deepgym.judge import DEADLINE_GRACE_S
 from deepgym.models import Environment, RunResult, VerifierResult
 from deepgym.sandbox import (
@@ -97,8 +98,8 @@ def _coerce_json_list(value: Any) -> list[str]:
         return [str(item) for item in value]
     if isinstance(value, str) and _JSON_LIST_RE.match(value.strip()):
         try:
-            parsed = json.loads(value)
-        except json.JSONDecodeError:
+            parsed = read_json(value)
+        except ValueError:
             return [value]
         if isinstance(parsed, list):
             return [str(item) for item in parsed]

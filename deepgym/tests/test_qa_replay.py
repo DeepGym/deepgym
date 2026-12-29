@@ -83,3 +83,17 @@ def test_tool_evidence_uses_the_observed_http_response(
         assert reason is None
     else:
         assert reason and problem in reason
+
+
+def test_a_tool_record_nested_too_deep_to_read_shows_no_response(
+    app: App, local_dg: DeepGym
+) -> None:
+    arguments = {'method': 'GET', 'path': '/rest/done'}
+    actions = [Action(action_type='tool', tool='tracker', arguments=arguments)]
+    trajectory, _ = replay_episode(app_env(app.url), actions, local_dg)
+    assert trajectory is not None and replay_problem(actions, trajectory) is None
+    first, (after, done) = trajectory.steps
+    deep = after.model_copy(update={'content': '[' * 1_000_000 + ']' * 1_000_000})
+    trajectory = trajectory.model_copy(update={'steps': [first, (deep, done)]})
+
+    assert replay_problem(actions, trajectory) == 'replay step 1 has no HTTP response'

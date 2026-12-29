@@ -2,22 +2,33 @@
 isn't JSON where it is read: never a crash."""
 
 import base64
+import sys
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
 from deepgym import DeepGym, cli_runtime
 from deepgym.agents.api import _arguments
+from deepgym.benchmark_envs import _coerce_json_list
 from deepgym.cli_runtime import EVENT_NESTING
 from deepgym.exceptions import VerifierError
+from deepgym.factory.builder_gate import name_image
+from deepgym.file_listing import parse_listing
+from deepgym.integrations.hf import environment_from_dict
 from deepgym.json_reading import read_json, read_json_cut
 from deepgym.json_redaction import redact_output
+from deepgym.json_walk import nesting
 from deepgym.models import Action, MultiTurnEnvironment
 from deepgym.redaction import redactor
+from deepgym.rubric import JudgeError, Rubric, RubricError, reply_json
 from deepgym.screen import observed_models
+from deepgym.secret_finding import MARK
 from deepgym.session import SandboxBackend, _never_sent, _signals_done
 from deepgym.tools import redact
 from deepgym.traces.schema import TraceMessage
 from tests.test_cli_runtime import request
+from tests.test_json_walk import IN_LISTS_OR_OBJECTS, LEVELS, SECRET, nested
 from tests.test_sandboxes import _USERS, FakeSandbox
 
 DEEP = '{"a": ' + '[' * 1_000_000 + ']' * 1_000_000 + '}'
@@ -35,10 +46,14 @@ def dg() -> DeepGym:
     return DeepGym(mode='local')
 
 
-def test_read_json_refuses_deep_nesting_as_text_that_is_not_json() -> None:
-    with pytest.raises(ValueError, match='nested too deep to read'):
-        read_json(DEEP)
-    assert read_json('{"a": [1]}') == {'a': [1]}
+@IN_LISTS_OR_OBJECTS
+def test_read_json_refuses_deep_nesting_as_text_that_is_not_json(level: str) -> None:
+    """Until 3.13, Python itself gives up a little earlier (3.10 and 3.11 at 1,000 levels)."""
+    for levels in (10_001, 1_000_000):
+        with pytest.raises(ValueError, match='nested too deep to read'):
+            read_json(nested(level, levels, 'x'))
+    levels = 10_000 if sys.version_info >= (3, 14) else 900
+    assert nesting(read_json(nested(level, levels, 'x'))) == levels
 
 
 @pytest.mark.parametrize('reads', [True, False], ids=['after_the_read', 'before'])
@@ -91,14 +106,25 @@ def test_a_deep_line_of_cli_output_is_kept_as_text() -> None:
     assert redact_output(DEEP, redactor(())) == DEEP
 
 
-@pytest.mark.parametrize('levels', [300, 2000, 1_000_000])
+@IN_LISTS_OR_OBJECTS
+@pytest.mark.parametrize('levels', LEVELS)
+def test_a_deep_line_of_cli_output_hides_the_credential(levels: int, level: str) -> None:
+    line = nested(level, levels, SECRET)
+    said = redact_output(line, redactor((SECRET,)))
+    assert said.replace(': ', ':') == line.replace(SECRET, MARK).replace(': ', ':')
+
+
+@pytest.mark.parametrize(
+    ('level', 'levels'),
+    [('[]', 300), ('[]', 2000), ('{"a": }', 50_000), ('[]', 1_000_000)],
+)
 def test_a_deep_cli_event_counts_but_is_kept_as_text(
-    monkeypatch: pytest.MonkeyPatch, levels: int
+    monkeypatch: pytest.MonkeyPatch, level: str, levels: int
 ) -> None:
     """A line nested deeper than a kept event may go, than Python's stack or than JSON
     reading goes reaches the run's observer cut short, and stays in the output as text."""
     backend = SandboxBackend(FakeSandbox(False, [_USERS]))
-    deep = '{"a": ' + '[' * levels + ']' * levels + '}'
+    deep = f'{{"a": {nested(level, levels, "x")}}}'
     raw = f'{deep}\n{{"type": "assistant", "text": "hi"}}\n'.encode()
     packet = {
         'data': base64.b64encode(raw).decode(),
@@ -117,6 +143,43 @@ def test_a_deep_cli_event_counts_but_is_kept_as_text(
 
 def test_a_deep_tool_record_is_redacted_as_text() -> None:
     assert redact(DEEP, []) == DEEP
+
+
+def _hub_row(version: str, field: str) -> Callable[[str], object]:
+    """The reader of a Hub dataset's row in schema *version* that has the text in *field*."""
+    row = {'schema_version': version, 'task': 't', 'verifier_code': 'return 1.0'}
+    return lambda text: environment_from_dict({**row, field: text})
+
+
+@pytest.mark.parametrize(
+    ('read', 'refusal'),
+    [
+        pytest.param(reply_json, JudgeError, id='a_judge_models_reply'),
+        pytest.param(Rubric.load, RubricError, id='a_rubric'),
+        pytest.param(parse_listing, ValueError, id='a_file_listing'),
+        pytest.param(_hub_row('1.0', 'test_cases'), ValueError, id='test_cases_of_a_hub_row'),
+        pytest.param(_hub_row('2.0', 'environment'), ValueError, id='a_hub_row'),
+    ],
+)
+def test_deep_text_gets_the_error_for_what_is_not_json(
+    read: Callable[[str], object], refusal: type[Exception]
+) -> None:
+    with pytest.raises(refusal):
+        read(DEEP)
+
+
+def test_a_deep_list_in_a_benchmark_row_stays_text() -> None:
+    assert _coerce_json_list(f'[{DEEP}]') == [f'[{DEEP}]']
+
+
+def test_deep_metadata_that_an_agent_wrote_is_left_for_the_checks(tmp_path: Path) -> None:
+    metadata = tmp_path / 'gym/metadata.json'
+    metadata.parent.mkdir()
+    metadata.write_text(DEEP)
+
+    name_image(tmp_path, 'mine')
+
+    assert metadata.read_text() == DEEP
 
 
 def test_a_deep_assistant_message_names_no_model() -> None:

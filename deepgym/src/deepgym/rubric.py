@@ -39,6 +39,7 @@ from deepgym.exceptions import DeepGymError
 from deepgym.integrations.reward import Completion, MaskedRate, _answer_text, reward
 from deepgym.integrations.zai import Completion as ChatCompletion
 from deepgym.integrations.zai import ZaiChatClient
+from deepgym.json_reading import read_json
 from deepgym.models import BatchResult, RunResult
 from deepgym.worker_pool import WorkerPool
 
@@ -160,7 +161,7 @@ class Rubric(BaseModel):
         """
         if isinstance(data, str):
             try:
-                data = json.loads(data)
+                data = read_json(data)
             except ValueError as exc:  # not JSON, or a number Python won't convert
                 raise RubricError([f'can not read the JSON: {exc}']) from exc
         return cls(checks=data)
@@ -443,7 +444,7 @@ def reply_json(reply: str) -> object:
     if len(text) >= len(opening + closing) and text.startswith(opening) and text.endswith(closing):
         text = text[len(opening) : -len(closing)]
     try:
-        return json.loads(text, object_pairs_hook=_unique_keys)
+        return read_json(text, object_pairs_hook=_unique_keys)
     except ValueError as exc:  # not JSON, or a key given twice
         raise JudgeError(f'the reply is not JSON with unique keys ({exc}): {reply!r}') from exc
 

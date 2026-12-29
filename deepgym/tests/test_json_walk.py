@@ -3,17 +3,22 @@ RecursionError: a CLI event or a tool record can nest that deep and still parse.
 
 import json
 import sys
-from bisect import bisect
 
+import pytest
 from pydantic import JsonValue, SecretStr
 
 from deepgym.json_redaction import redact_json
-from deepgym.json_walk import map_json
+from deepgym.json_walk import map_json, nesting
 from deepgym.redaction import redactor
 from deepgym.tools import REDACTED, HttpRoute, HttpTool, redact
 
 SECRET = 'a-secret-value-0123'
 DEPTH = sys.getrecursionlimit() * 3
+IN_LISTS_OR_OBJECTS = pytest.mark.parametrize('level', ['[]', '{"a": }'], ids=['lists', 'objects'])
+LEVELS = [DEPTH, 9_900, 45_000, 90_000]
+"""How deep JSON nests in a test. DeepGym reads the first two (Python 3.10 and 3.11 can't). From
+3.14 on, Python itself reads the third too with a stack of 8 MB, and the last with 16 MB. That is
+deeper than it writes objects."""
 
 
 def _deep(inner: JsonValue, kind: str) -> JsonValue:
@@ -53,6 +58,18 @@ def test_two_keys_mapped_to_one_keep_the_later_value_at_the_first_place() -> Non
     assert copied == {'k': 3}
 
 
+@pytest.mark.parametrize(
+    ('value', 'levels'),
+    [
+        *((leaf, 0) for leaf in (None, True, 1.5, '[[]]')),
+        *((leaf, 1) for leaf in ([], {}, [1, '[['], {'a': 1, 'b': '{'})),
+        *(([1, [[], 2], {'a': {'b': [3]}}, [4]], 4), ({'a': [{}], 'b': 5}, 3)),
+    ],
+)
+def test_nesting_is_that_of_the_deepest_value(value: JsonValue, levels: int) -> None:
+    assert nesting(value) == levels
+
+
 def test_map_json_copies_values_deeper_than_the_stack() -> None:
     for kind in ('list', 'object'):
         copied = map_json(_deep('x', kind), lambda value, _path: value.upper())
@@ -72,16 +89,16 @@ def test_redact_json_matches_a_key_split_over_two_events() -> None:
     assert SECRET[:9] not in str(first) and SECRET[9:] not in str(second)
 
 
-def _refused(levels: int) -> bool:
-    try:
-        json.loads('[' * levels + ']' * levels)
-    except RecursionError:
-        return True
-    return False
+def nested(level: str, levels: int, text: str) -> str:
+    """JSON with *text* so many *levels* deep, each of them a list or an object."""
+    return level[:-1] * levels + json.dumps(text) + level[-1] * levels
 
 
-def test_a_tool_record_deeper_than_the_stack_still_hides_the_credential() -> None:
-    """Also one that Python reads and can't write: from 3.14 on, it reads deeper than it writes."""
+@IN_LISTS_OR_OBJECTS
+@pytest.mark.parametrize('depth', LEVELS)
+def test_a_tool_record_deeper_than_the_stack_still_hides_the_credential(
+    depth: int, level: str
+) -> None:
     tool = HttpTool(
         name='api',
         description='d',
@@ -89,7 +106,5 @@ def test_a_tool_record_deeper_than_the_stack_still_hides_the_credential() -> Non
         routes=(HttpRoute(method='GET', path='/'),),
         headers={'X-Key': SecretStr(SECRET)},
     )
-    refused = bisect(range(1_000_000), False, key=_refused)
-    for depth in (DEPTH, refused - 100):  # redact itself needs some of the stack
-        record = '{"request": ' + '[' * depth + f'"{SECRET}"' + ']' * depth + '}'
-        assert redact(record, [tool]) == record.replace(SECRET, REDACTED)
+    record = f'{{"request": {nested(level, depth, SECRET)}}}'
+    assert redact(record, [tool]) == record.replace(SECRET, REDACTED)

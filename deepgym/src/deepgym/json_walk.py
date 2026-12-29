@@ -9,20 +9,23 @@ from pydantic import JsonValue
 
 KeyPath = tuple[str, ...]
 """The object keys above a value, outermost first."""
+_CONTAINERS = {list, dict}
+"""The types that JSON nests in. Its reader makes no subclass of them."""
 
 
 def nesting(value: JsonValue) -> int:
     """How many lists and objects deep *value* goes (0 for text, a number, a bool or null),
-    counted with a loop, as :func:`map_json` walks."""
-    deepest = 0
-    stack: list[tuple[JsonValue, int]] = [(value, 0)]
-    while stack:
-        node, above = stack.pop()
-        if isinstance(node, list | dict):
-            deepest = max(deepest, above + 1)
-            children = node.values() if isinstance(node, dict) else node
-            stack.extend((child, above + 1) for child in children)
-    return deepest
+    counted with a loop, one level after the other."""
+    levels = 0
+    level: list[JsonValue] = [[value]]  # A list around it, which does not count.
+    while level := [
+        child
+        for node in level
+        for child in (node.values() if type(node) is dict else node)
+        if type(child) in _CONTAINERS
+    ]:
+        levels += 1
+    return levels
 
 
 def object_lines(value: JsonValue, take: Callable[[KeyPath, str], bool]) -> Iterator[str]:

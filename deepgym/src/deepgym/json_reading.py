@@ -11,8 +11,12 @@ from typing import Any
 
 from pydantic import JsonValue
 
-from deepgym.json_walk import KeyPath, map_json
+from deepgym.json_walk import KeyPath, map_json, nesting
 
+_DEEPEST = 10_000
+"""The most levels of JSON that are read: the limit that Python itself had until 3.13. From 3.14 on
+it reads as deep as the stack allows, and that is deeper than it compares and writes."""
+_TOO_DEEP = 'nested too deep to read'
 # Half a character: a lone surrogate, which a JSON escape can spell and no UTF-8 text can hold.
 _HALF = re.compile('[\ud800-\udfff]')
 
@@ -38,16 +42,20 @@ def read_json(
 
     Python's reader gives up on deep nesting with a RecursionError (on Python 3.10 and 3.11
     already at 5,000 levels), which a caller of a parse doesn't expect. Here that is a
-    ValueError, as for any other text that isn't JSON. A whole number too large for a float
-    still reads as an int: whoever turns it into a float checks it.
+    ValueError, as for any other text that isn't JSON, and so is what nests deeper than
+    :data:`_DEEPEST`. A whole number too large for a float still reads as an int: whoever turns
+    it into a float checks it.
 
     Raises:
         ValueError: If *text* isn't JSON or is nested too deep to read.
     """
     try:
-        return json.loads(text, object_pairs_hook=object_pairs_hook)
+        value = json.loads(text, object_pairs_hook=object_pairs_hook)
     except RecursionError as exc:
-        raise ValueError('nested too deep to read') from exc
+        raise ValueError(_TOO_DEEP) from exc
+    if len(text) > 2 * _DEEPEST and nesting(value) > _DEEPEST:  # Each level takes two brackets.
+        raise ValueError(_TOO_DEEP)
+    return value
 
 
 CUT = '<nested too deep>'

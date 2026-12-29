@@ -99,6 +99,13 @@ def test_parses_glm_json_with_fallback_source_fields() -> None:
     assert validate_seed_spec(spec) == []
 
 
+def test_an_answer_nested_too_deep_to_read_falls_back_to_the_row() -> None:
+    deep = '{"title": ' + '[' * 1_000_000 + ']' * 1_000_000 + '}'
+    assert spec_from_glm_json(deep, row=_row(), index=2) == spec_from_glm_json(
+        '', row=_row(), index=2
+    )
+
+
 def test_write_seed_specs_jsonl(tmp_path: Path) -> None:
     spec = cyber_seed_from_hf_row(_row(), index=0)
     output = tmp_path / 'seeds.jsonl'

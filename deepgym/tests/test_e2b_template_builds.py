@@ -18,11 +18,10 @@ from tests.test_harbor_task_config import task_folder
 pytestmark = pytest.mark.usefixtures('registry')
 
 
-@pytest.mark.parametrize('status', ['error', 'building'])
-def test_tag_without_a_ready_build_is_rebuilt(status: str) -> None:
+def test_tag_without_a_ready_build_is_rebuilt() -> None:
     from deepgym.sandboxes.e2b.images import image_template
 
-    Template.pending = status
+    Template.pending = 'error'
     assert Template.get_tags('alias')[0].tag == 'default'
     name, _ = image_template('python:stable')
     assert name in Template.builds

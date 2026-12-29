@@ -19,6 +19,7 @@ from uuid import uuid4
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.sandboxes.availability import provider_api
 from deepgym.sandboxes.cli import context_digest
+from deepgym.sandboxes.e2b.builds import UNSTARTED_S, newest, state, state_after
 from deepgym.sandboxes.e2b.image_env import record
 from deepgym.sandboxes.image_steps import NODE, SEAL, SESSION_TOOLS, refusal
 from deepgym.sandboxes.protocol import Sandbox, SandboxResources
@@ -100,9 +101,11 @@ def delete_template(name: str) -> None:
 def _build(
     template: TemplateClass, digest: str, resources: SandboxResources = SandboxResources()
 ) -> str:
-    """Only a ready default build can start a sandbox, even if the tag exists."""
-    from e2b import BuildException, SandboxException, Template
+    """Build *template*, unless it is ready, and return its name.
 
+    Of processes that need the same one at once, each uses the newest build, whoever asked for it
+    (see :mod:`~deepgym.sandboxes.e2b.builds`), and builds once more itself if that one fails.
+    """
     cpus, memory = resources.cpus, resources.memory_mb
     if cpus is not None and cpus > 1:
         cpus += cpus % 2
@@ -113,42 +116,68 @@ def _build(
     name = 'deepgym-' + key.lower()
     recording = _recording.get()
     with _build_lock(name):
-        # Older SDKs cannot attest readiness. Rebuild instead of trusting their tags.
-        if hasattr(Template, 'get_info') and Template.exists(name):
-            if Template.get_info(name).default_build is not None:
-                if recording is not None:
-                    recording.kept.append(name)
-                return name
+        # Only a ready build can start a sandbox, even if the name exists.
+        if (state_after(name) if recording is None else state(name)) == 'ready':
+            if recording is not None:
+                recording.kept.append(name)
+            return name
         if recording is not None:
             # Any run of the same image may use the shared name, so a build its caller
             # deletes gets a name of its own.
             name = f'deepgym-{uuid4().hex}'
             recording.built.append(name)
-        logs: list[str] = []
-        try:
-            Template.build(
-                template,
-                name,
-                cpu_count=cpus,
-                memory_mb=memory,
-                on_build_logs=lambda entry: logs.append(entry.message),
-            )
-        except (BuildException, SandboxException) as exc:
-            if exc.__cause__ is None:
-                # The SDK raises its upload error while it handles the transport's (no
-                # connection, a 503) without chaining it; chained, the reason it failed is
-                # one is_infrastructure_failure can read.
-                exc.__cause__ = exc.__context__
-            if reason := refusal(logs):
-                raise IncompatibleTaskError(reason) from exc
-            message = f'E2B build requested {resources}: {exc}'
-            if _RESOURCE_LIMIT.search(str(exc)):
-                raise IncompatibleTaskError(message) from exc
-            raise SandboxError(message) from exc
-        finally:
-            if recording is not None:
-                recording.logs.extend(logs)
-    return name
+        size = SandboxResources(cpus, memory)
+        for _ in range(2):
+            if _build_now(template, name, size, resources):
+                return name
+            if state_after(name, UNSTARTED_S) == 'ready':
+                return name
+    raise SandboxError(
+        f'E2B build requested {resources}: ended twice for a newer one, of another process, that '
+        'did not get ready either'
+    )
+
+
+def _build_now(
+    template: TemplateClass, name: str, size: SandboxResources, resources: SandboxResources
+) -> bool:
+    """Have E2B build *template* in the *size* it has for the *resources* asked for.
+
+    Returns:
+        Whether it is built. False if E2B ended this build for a newer one, of another process.
+    """
+    from e2b import BuildException, SandboxException, Template
+
+    recording = _recording.get()
+    logs: list[str] = []
+    before = newest(name)
+    try:
+        Template.build(
+            template,
+            name,
+            cpu_count=size.cpus,
+            memory_mb=size.memory_mb,
+            on_build_logs=lambda entry: logs.append(entry.message),
+        )
+    except (BuildException, SandboxException) as exc:
+        last = newest(name)  # The SDK logs the id of ours.
+        if last not in (None, before) and not any(last in line for line in logs):
+            return False
+        if exc.__cause__ is None:
+            # The SDK raises its upload error while it handles the transport's (no
+            # connection, a 503) without chaining it; chained, the reason it failed is
+            # one is_infrastructure_failure can read.
+            exc.__cause__ = exc.__context__
+        if reason := refusal(logs):
+            raise IncompatibleTaskError(reason) from exc
+        message = f'E2B build requested {resources}: {exc}'
+        if _RESOURCE_LIMIT.search(str(exc)):
+            raise IncompatibleTaskError(message) from exc
+        raise SandboxError(message) from exc
+    finally:
+        if recording is not None:
+            recording.logs.extend(logs)
+    return True
 
 
 def _ready_build(

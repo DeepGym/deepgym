@@ -372,11 +372,16 @@ class HarborTask(BaseModel):
         """A shared task without declared outputs needs the agent's final workspace."""
         return not self.artifacts and self.verifier_environment_mode != 'separate'
 
+    def sends_outputs(self, workdir: str) -> bool:
+        """Whether the grader gets single outputs, and not the whole of *workdir* in its place."""
+        elsewhere = self.verifier_workdir and self.verifier_workdir != workdir
+        return self.artifacts is not None or self.has_own_grader or bool(elsewhere)
+
     def resolved_artifacts(self, workdir: str) -> tuple[tuple[str, tuple[str, ...]], ...] | None:
         """Resolve the transfer roots. A different grader gets an overlay at the original path."""
         if self.artifacts is not None:
             return tuple((a.resolved_source(workdir), a.exclude) for a in self.artifacts)
-        if self.has_own_grader or (self.verifier_workdir and self.verifier_workdir != workdir):
+        if self.sends_outputs(workdir):
             return ((check_workdir(workdir, HARNESS_PATHS), ()),)
         return None
 

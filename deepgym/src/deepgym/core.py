@@ -26,6 +26,7 @@ from deepgym.exceptions import (
     SandboxUnreachableError,
 )
 from deepgym.harbor import HarborEnvironment
+from deepgym.image_python import ImagePython
 from deepgym.json_reading import whole_text
 from deepgym.judge import JudgeJob
 from deepgym.key_check import check_key
@@ -313,6 +314,7 @@ class DeepGym:
             box = WindowsSandbox(self._daytona, env)
             desktop = WindowsDesktop(box, env.timeout_per_step, env.setup_timeout)
             return Session(env, WindowsBackend(box, desktop, self._daytona))
+        needs = ImagePython.for_session(env)
         if self._provider:
             egress = CLI_EGRESS_HOSTS if env.cli_provider_egress else ()
             image = env.image
@@ -327,12 +329,13 @@ class DeepGym:
                 desktop = E2BDesktop(env.timeout_per_step, env.setup_timeout)
                 image = image or desktop.default_template
             box = open_sandbox(self._provider, image, egress)
-            return Session(env, SandboxBackend(box, desktop=desktop))
+            return Session(env, SandboxBackend(box, desktop=desktop, needs=needs))
         if self._local_executor is not None:
             return Session(env, LocalBackend())
         box = DaytonaSandbox(self._daytona, env)
         desktop = DaytonaDesktop(box, env.timeout_per_step, env.setup_timeout)
-        return Session(env, SandboxBackend(box, desktop=desktop if env.desktop else None))
+        shown = desktop if env.desktop else None
+        return Session(env, SandboxBackend(box, desktop=shown, needs=needs))
 
     @overload
     def run_episode(

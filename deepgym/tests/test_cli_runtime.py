@@ -1189,9 +1189,6 @@ def test_worker_does_not_launch_cli_after_setup_exhausts_budget(
     )
     monkeypatch.setattr(_cli_worker.time, 'monotonic', lambda: now[0])
     monkeypatch.setattr(_cli_worker.subprocess, 'Popen', popen)
-    monkeypatch.setattr(_cli_worker.os, 'pidfd_open', lambda pid: 123, raising=False)
-    monkeypatch.setattr(_cli_worker.signal, 'pidfd_send_signal', lambda *args: None, raising=False)
-    monkeypatch.setattr(_cli_worker.os, 'close', lambda fd: None)
     monkeypatch.setattr(_cli_worker.os, 'killpg', lambda *args: None)
     _cli_worker._supervise(tmp_path)
     assert len(calls) == 1
@@ -1240,9 +1237,6 @@ def test_worker_passes_loopback_only_bypass_to_cli_and_child_environment(
         _cli_worker.threading, 'Thread', lambda **kwargs: SimpleNamespace(start=lambda: None)
     )
     monkeypatch.setattr(_cli_worker.subprocess, 'Popen', popen)
-    monkeypatch.setattr(_cli_worker.os, 'pidfd_open', lambda pid: 123, raising=False)
-    monkeypatch.setattr(_cli_worker.signal, 'pidfd_send_signal', lambda *args: None, raising=False)
-    monkeypatch.setattr(_cli_worker.os, 'close', lambda fd: None)
     lifecycle: list[str] = []
     monkeypatch.setattr(_cli_worker, '_adopt_descendants', lambda: lifecycle.append('adopt'))
     monkeypatch.setattr(_cli_worker, '_stop_descendants', lambda: lifecycle.append('reap'))

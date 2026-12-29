@@ -18,6 +18,7 @@ from deepgym import DeepGym
 from deepgym.exceptions import SandboxError
 from deepgym.harbor import export_environment
 from deepgym.harbor.task import HarborArtifact
+from deepgym.image_python import ImagePython
 from deepgym.registry import load_environment
 from deepgym.sandboxes.setpriv import READ_CAPS, drop_to, must_start
 from deepgym.session import _ENTERS, SandboxBackend
@@ -26,6 +27,7 @@ from tests.test_harbor_collect import WORKS, hooks, left
 from tests.test_sandboxes import _DAYTONA_USERS, _USERS, FakeSandbox, _verifier_run
 
 KERNEL = '/proc/sys/kernel/cap_last_cap'
+STARTS = ImagePython().start('agent')
 ALL_41 = ','.join(f'-cap_{number}' for number in range(41))
 
 
@@ -142,8 +144,7 @@ def test_the_setup_starts_a_program_as_agent_and_verifier_before_the_agent_does(
     # Nothing as the user for code that a verifier loads: with sudo in the image, Docker blocks it.
     *enters, (first, agent), (second, verifier) = proofs(box)
     assert (first, second) == ('agent', 'verifier')
-    # Any program but the shell may be missing in an image.
-    agent, verifier = agent.removesuffix('sh -c :'), verifier.removesuffix('sh -c :')
+    agent, verifier = agent.removesuffix(STARTS), verifier.removesuffix(STARTS)
     if blocked:  # The provider starts the agent in its folder.
         assert enters == []
     else:  # Each of its commands enters the folder by the path.
@@ -168,7 +169,8 @@ def test_who_needs_no_path_to_the_work_directory_is_not_asked_for_it(
     box = FakeSandbox(network_blocked=False, answers=[_USERS])
     SandboxBackend(box, **given)
     [agent] = [command for user, command in proofs(box) if user == 'agent']
-    assert agent.endswith(' -- sh -c :') and '--chdir' not in agent and f'--reuid={uid} ' in agent
+    assert agent.endswith(f' -- {STARTS}')
+    assert '--chdir' not in agent and f'--reuid={uid} ' in agent
 
 
 OWN_GRADER = {'verifier_environment_mode': 'separate', 'verifier_docker_image': 'grader'}

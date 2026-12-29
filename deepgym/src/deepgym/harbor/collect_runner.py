@@ -40,7 +40,7 @@ class _End(threading.Thread):
         self.start()
 
     def run(self) -> None:
-        while part := os.read(self._output.fileno(), 65536):
+        for part in iter(lambda: os.read(self._output.fileno(), 65536), b''):
             self.kept, self.size = (self.kept + part)[-KEPT_BYTES:], self.size + len(part)
 
 

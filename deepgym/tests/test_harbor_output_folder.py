@@ -21,7 +21,15 @@ from deepgym.harbor.handed_in import SAID
 from deepgym.harbor.task import HARNESS_PATHS, HarborArtifact
 from deepgym.sandboxes import ExecResult
 from deepgym.session import SandboxBackend, _artifact_command, check_workdir
-from tests.harbor_folder_support import FOLDER, HOLDS_TWO, agent, failing, graded, restores
+from tests.harbor_folder_support import (
+    FOLDER,
+    HOLDS_TWO,
+    PACKS,
+    agent,
+    failing,
+    graded,
+    restores,
+)
 from tests.test_harbor import HELLO
 from tests.test_harbor_isolation import (
     _ENCODED,
@@ -114,7 +122,7 @@ def test_nothing_is_handed_over_twice_or_for_nothing(
     result, grader = graded(local_dg, monkeypatch, left, update)
 
     assert result.passed and not restores(grader)
-    assert sum("'pack'" in command for command in left.commands) == (1 if update else 0)
+    assert sum(PACKS in command for command in left.commands) == (1 if update else 0)
     assert result.stderr == 'test log'
 
 

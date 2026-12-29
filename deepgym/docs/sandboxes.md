@@ -304,6 +304,10 @@ env = Environment(task=..., verifier_code=..., image='python:3.11-slim')
   `ubuntu` images lack python3. An Alpine image needs
   `RUN apk add --no-cache bash coreutils python3 shadow util-linux`. On Ubuntu 18.04, setpriv is
   a package of its own, `setpriv`.
+- The image's python3 must be 3.8 or later, or 3.7 or later for a Harbor task. Give it its whole
+  standard library, which Debian's `python3-minimal` lacks, in a place that every user can read.
+  If a run needs more of it than the image has, the run ends without a score, before the agent's
+  first command, and says what is missing.
 - On Daytona the image's default user may instead be a passwordless sudoer, as on
   Daytona's own snapshots: `DeepGym` and `AsyncDeepGym` both run the judge as root
   through sudo. A judge that would run as the solution's own user ends the run without a

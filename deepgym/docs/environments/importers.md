@@ -575,7 +575,7 @@ print(result.termination_reason, grade.has_verdict, grade.score)
 E2B builds a separate template from the task image with the supported CLIs. It
 uses npm and, when the image has none, installs Node with apt-get, apk, dnf or yum.
 The template cache includes the base build and the installation command. Harbor CLI
-sessions require E2B, Python 3.10 or newer and the process isolation described in
+sessions require E2B, Python 3.7 or newer in the image and the process isolation described in
 [agent harnesses](../agent-harnesses.md#cli-isolation-and-its-exposure).
 
 The CLI uses the [task account and network](#harbor-images-and-network).

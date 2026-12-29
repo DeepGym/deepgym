@@ -79,5 +79,6 @@ def _why(test: dict[str, Any]) -> str:
 if __name__ == '__main__':
     with contextlib.suppress(OSError, ValueError):  # not every system has this limit
         resource.setrlimit(resource.RLIMIT_AS, (_MEMORY, _MEMORY))
-    if (said := told(sys.argv[1])) is not None:
+    said = told(sys.argv[1])
+    if said is not None:
         print(json.dumps(said))

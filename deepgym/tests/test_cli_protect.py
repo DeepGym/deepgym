@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from deepgym import _cli_protect, cli_runtime
+from deepgym import _cli_protect, _cli_worker, cli_runtime
 from deepgym.sandboxes import sealed_path
 from deepgym.session import SandboxBackend
 from tests.test_cli_relay_supervisor import _supervise as _supervise_stood_in
@@ -226,6 +226,14 @@ def test_the_supervisor_protects_the_cli_before_it_starts_it(monkeypatch, tmp_pa
     config = {'argv': ['claude'], 'env': {}, 'protect': asked}
     seen = _supervise_stood_in(monkeypatch, tmp_path, config)
     assert seen['started'][-1][-1] == ('/copies/claude' if asked else 'claude')
+
+
+def test_a_part_that_does_not_load_ends_the_supervisor_before_it_starts(tmp_path: Path) -> None:
+    (tmp_path / '_cli_protect.py').write_text('import gone')
+    (tmp_path / 'request.json').write_text('{"protect": true}')
+    with pytest.raises(ModuleNotFoundError):  # the host then knows that no CLI has run
+        _cli_worker._supervise(tmp_path)
+    assert not (tmp_path / 'status.json').exists()
 
 
 def test_a_cli_the_supervisor_cannot_protect_does_not_start(monkeypatch, tmp_path) -> None:

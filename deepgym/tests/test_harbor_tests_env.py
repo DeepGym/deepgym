@@ -303,6 +303,18 @@ def test_a_python_without_json_can_look_them_up() -> None:
     assert env['PYTHONPATH'] == '/opt/lib'
 
 
+def test_thousands_of_paths_fit_into_one_look() -> None:
+    """Linux takes at most 128 KB as one argument, and a provider runs the command as one."""
+    jars = [f'/opt/tool/lib/some-library-{i}-1.2.3.jar' for i in range(2500)]
+    env, _ = variables(
+        Machine({'CLASSPATH': ':'.join(['/app/own.jar', *jars])}),
+        HarborTask.from_dir(HELLO),
+        '/app',
+        resumed=False,
+    )
+    assert env['CLASSPATH'] == ':'.join(jars)
+
+
 def test_a_failed_lookup_is_not_taken_for_an_empty_one() -> None:
     machine = Machine({'PYTHONPATH': '/app'})
     machine.exec_trusted = lambda command, timeout: ExecResult(127, 'python3: not found')  # type: ignore[method-assign]

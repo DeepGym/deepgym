@@ -33,7 +33,8 @@ def release(uid: int) -> None:
         raise ValueError('Refusing to release root as an agent')
     _remove_owned(SHM_DIR, uid)
     for kind, flag in _SYSV:
-        if ids := _sysv_ids(os.path.join(SYSVIPC_DIR, kind), uid):
+        ids = _sysv_ids(os.path.join(SYSVIPC_DIR, kind), uid)
+        if ids:
             subprocess.run(['ipcrm', *(arg for ident in ids for arg in (flag, ident))], check=True)
 
 

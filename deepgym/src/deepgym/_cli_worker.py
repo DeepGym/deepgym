@@ -4,6 +4,8 @@ This file is copied into a root-only directory and runs with the standard librar
 It runs the CLI under the selected account, which may be root for a Harbor task.
 """
 
+from __future__ import annotations
+
 import ipaddress
 import json
 import math
@@ -194,6 +196,7 @@ def _supervise(directory: Path) -> None:
     config = json.loads((directory / 'request.json').read_text())
     # A host relay run: its CLI calls the endpoint relay.py serves (_cli_relay_worker.py).
     relay = config.get('relay') and runpy.run_path(str(directory / 'relay.py'))
+    protect = config.get('protect') and runpy.run_path(str(directory / '_cli_protect.py'))
     host = PROVIDER_HOSTS[config['provider']]
     started = time.monotonic()
     deadline = math.inf if config['timeout'] is None else started + config['timeout']
@@ -211,16 +214,11 @@ def _supervise(directory: Path) -> None:
         (directory / 'request.json').write_bytes(b'')
         if config.get('vm_context'):
             _adopt_descendants()
-        descriptor = os.pidfd_open(os.getpid())
-        try:
-            signal.pidfd_send_signal(descriptor, 0)
-        finally:
-            os.close(descriptor)
         status['stop_reason'] = _stop_reason(directory, deadline)
         if status['stop_reason'] is not None:
             return
-        if config.get('protect'):  # the CLI then runs from a copy only root can read
-            runpy.run_path(str(directory / '_cli_protect.py'))['protect'](config, directory)
+        if protect:  # the CLI then runs from a copy only root can read
+            protect['protect'](config, directory)
         if config.get('supported_version') is not None:
             _check_version(config, status, deadline)
             if status.get('version_error'):
@@ -250,8 +248,8 @@ def _supervise(directory: Path) -> None:
         proxied = ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy')
         environment = dict(config['env'])
         if config['namespace']:
-            environment |= dict.fromkeys(proxied, f'http://127.0.0.1:{port}')
-        environment |= dict.fromkeys(('NO_PROXY', 'no_proxy'), _LOOPBACK_NO_PROXY)
+            environment.update(dict.fromkeys(proxied, f'http://127.0.0.1:{port}'))
+        environment.update(dict.fromkeys(('NO_PROXY', 'no_proxy'), _LOOPBACK_NO_PROXY))
         argv = config['argv']
         if relay:  # its CLI calls the relay's endpoint on that port, through no proxy
             argv, environment = relay['with_port'](config, port)
@@ -423,7 +421,8 @@ def _codex_maximum(config: dict) -> str:
             for level in REASONING_EFFORTS:
                 if level in supported:
                     settings = ['--effort', level]
-                    if window := row.get('max_context_window') or CONTEXT_WINDOWS.get(model):
+                    window = row.get('max_context_window') or CONTEXT_WINDOWS.get(model)
+                    if window:
                         settings += ['--config', f'model_context_window={window}']
                     index = args.index('--')
                     args[index:index] = settings

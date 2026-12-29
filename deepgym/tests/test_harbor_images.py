@@ -16,6 +16,7 @@ from deepgym.harbor.agent import AgentRun
 from deepgym.models import Environment
 from deepgym.sandboxes import ExecResult
 from deepgym.sandboxes.protocol import SandboxResources
+from tests.harbor_folder_support import UNPACKS
 from tests.test_harbor import HELLO
 from tests.test_harbor_isolation import _ENCODED, _PASS, _box, _FakeClient, _inner
 from tests.test_harbor_task_config import task_folder
@@ -166,7 +167,7 @@ def test_verifier_cwd_keeps_artifact_paths_and_baked_tests(
     assert test_dirs == ['/grader']
     staged = next(_inner(cmd) for cmd in grader.commands if 'tar -xzf' in cmd)
     assert '-C /tests' in staged and 'rm -rf /tests' not in staged
-    restore = next(_inner(cmd) for cmd in grader.commands if 'unpack' in cmd)
+    restore = next(_inner(cmd) for cmd in grader.commands if UNPACKS in cmd)
     assert '/app/answer' in restore and '/grader/answer' not in restore
 
 

@@ -15,6 +15,7 @@ import pytest
 from deepgym.harbor import HarborEnvironment, export_environment
 from deepgym.harbor.artifacts import install, pack, unpack
 from deepgym.models import Action, MultiTurnEnvironment
+from tests.harbor_folder_support import UNPACKS
 from tests.test_harbor_export import run_exported_parser
 from tests.test_harbor_export_multi_turn import _FAILS, _fix_amounts
 from tests.test_harbor_isolation import _FakeClient, _inner
@@ -51,7 +52,7 @@ def test_exported_multi_turn_task_is_graded_in_its_own_image(
     HarborEnvironment.from_dir(folder).run_with_deepgym(client, 'true')  # type: ignore[arg-type]
 
     assert client.images == ['environment', 'tests']
-    restore = next(_inner(cmd) for cmd in client.boxes[1].commands if 'unpack' in cmd)
+    restore = next(_inner(cmd) for cmd in client.boxes[1].commands if UNPACKS in cmd)
     assert f'install {shlex.quote(json.dumps([["/app", []]]))}' in restore
 
 

@@ -2267,7 +2267,7 @@ def test_daytona_session_runs_agent_and_verifier_as_separate_users(
     assert step.startswith('/usr/bin/sudo -n -E /bin/sh -c')
     assert f'{_CONTAINED_AGENT_PREFIX} --reuid=997' in step
     assert not any('SECRET' in c for c in box.events), 'verifier code must not be in a command'
-    score = next(c for c in box.events if '/opt/deepgym-verifier/' in c and 'python3' in c)
+    score = next(c for c in box.events if 'python3 -I /opt/deepgym-verifier/' in c)
     assert '--reuid=996' in score
     staged = [path for path, data in box.uploads.items() if b'SECRET' in data]
     assert staged and all(path.startswith('/tmp/tmp.stage/') for path in staged)

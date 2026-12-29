@@ -42,6 +42,7 @@ from deepgym import answer_clock
 from deepgym.bwrap_help import BWRAP_PROBE, ON_WINDOWS, bwrap_help
 from deepgym.exceptions import SandboxError
 from deepgym.folder_links import links_to
+from deepgym.image_python import GYM_PYTHON, new_enough
 from deepgym.leftovers import delete_folder
 from deepgym.local_reads import (
     below,
@@ -97,6 +98,7 @@ def ids_are_exclusive(*users: str) -> str:
 SANDBOX_SETUP = f"""
 set -e
 {READ_CAPS}
+[ -z "$(command -v python3)" ] || {new_enough(GYM_PYTHON)}
 if [ "$(id -u)" = 0 ]; then SUDO=; else SUDO="sudo -n"; fi
 id {SOLVER_USER} >/dev/null 2>&1 || \\
   $SUDO useradd --system --no-create-home --shell /usr/sbin/nologin {SOLVER_USER}

@@ -1,14 +1,13 @@
 """Find the paths of an image that lead into what a grader is handed.
 
-A Harbor grader runs this standalone in the sandbox as root (``python3 -I -S -c SOURCE PLACES
-PATHS``, two lists of absolute paths), stdlib only, before anything is put in PLACES. It prints
-:data:`SAID` and what :func:`find` returns. The lists are written as in Python, since a small one,
-such as Debian's ``python3-minimal``, has no ``json``.
+A Harbor grader runs this standalone in the sandbox as root (``python3 -I -S -c SOURCE PLACE... --
+PATH...``, all absolute), stdlib only, before anything is put in a PLACE. It prints :data:`SAID` and
+what :func:`find` returns, as Python writes it, since a small one, such as Debian's
+``python3-minimal``, has no ``json``.
 """
 
 from __future__ import annotations
 
-import ast
 import os
 import sys
 from collections.abc import Iterator, Sequence
@@ -51,5 +50,6 @@ def _steps(path: str) -> Iterator[str]:
 
 
 if __name__ == '__main__':
-    found = find(*map(ast.literal_eval, sys.argv[1:]))
+    cut = sys.argv.index('--')
+    found = find(sys.argv[1:cut], sys.argv[cut + 1 :])
     print(f'\n{SAID}{ascii([*found])}')

@@ -8,9 +8,10 @@ import shutil
 import stat
 import sys
 import tarfile
+import zlib  # noqa: F401 - tarfile asks for it later, when it is too late to say what is missing
 from collections.abc import Sequence
 from pathlib import Path
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 
 CONFLICT_EXIT = 65
 """Submitted output conflicts with a verifier directory whose contents must survive."""
@@ -20,7 +21,13 @@ class ArtifactConflictError(ValueError):
     """The submission's type conflicts with an image path that must be preserved."""
 
 
-Selections = Sequence[tuple[str, Sequence[str]]]
+if TYPE_CHECKING:  # Python before 3.9 can't make this type.
+    Selections = Sequence[tuple[str, Sequence[str]]]
+
+
+def _is_within(path: Path, folder: Path) -> bool:
+    """``Path.is_relative_to``, which Python has since 3.9."""
+    return folder == path or folder in path.parents
 
 
 def _excluded(path: Path, root: Path, patterns: Sequence[str]) -> bool:
@@ -44,7 +51,7 @@ def _declared_file_target(link: Path, patterns: Sequence[str]) -> Path | None:
         if output_dir == Path('/'):
             raise ValueError('no containing output directory')
         target = link.resolve(strict=True)
-        if not target.is_relative_to(output_dir):
+        if not _is_within(target, output_dir):
             raise ValueError('target is outside the output directory')
         if _excluded(target, output_dir, patterns):
             raise ValueError('target is excluded')
@@ -78,14 +85,14 @@ class _Packed:
 
     def describe(self, root: Path) -> str:
         """What *root* holds of it, and what of *root* stays out."""
-        below = [size for path, size in self.paths.items() if path.is_relative_to(root)]
+        below = [size for path, size in self.paths.items() if _is_within(path, root)]
         sizes = [size for size in below if size is not None]
         said = f'{_count(len(sizes), "file")}, {_count(sum(sizes), "byte")}'
-        if any(path.is_relative_to(root) for path in self.apart):
+        if any(_is_within(path, root) for path in self.apart):
             said += ' beside what the task declares there'
         kinds: dict[str, list[Path]] = {}
         for path, kind in self.left_out.items():
-            if path.is_relative_to(root):
+            if _is_within(path, root):
                 kinds.setdefault(kind, []).append(path)
         for kind, paths in kinds.items():
             which = 'the first ' if len(paths) > 1 else ''
@@ -182,7 +189,7 @@ def unpack(artifacts: Selections, stream: BinaryIO, stage: Path) -> None:
                 raise ValueError(f'invalid artifact archive path: {item.name}')
             path = Path('/') / rel
             if not any(
-                path.is_relative_to(name) and not _excluded(path, Path(name), patterns)
+                _is_within(path, Path(name)) and not _excluded(path, Path(name), patterns)
                 for name, patterns in artifacts
             ):
                 raise ValueError(f'undeclared artifact member: {path}')

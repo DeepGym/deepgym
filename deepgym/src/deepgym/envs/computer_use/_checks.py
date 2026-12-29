@@ -371,7 +371,7 @@ def _date_styles(archive: zipfile.ZipFile, part: str | None) -> tuple[dict[int, 
     if any(len(code) > 255 for code in custom.values()):  # longer than any real one
         raise ValueError('a number format code is too long')
     kinds = {fmt_id: 'date' for fmt_id in _DATE_FORMAT_IDS - set(custom)}
-    kinds |= dict.fromkeys(_DURATION_FORMAT_IDS - set(custom), 'duration')
+    kinds.update(dict.fromkeys(_DURATION_FORMAT_IDS - set(custom), 'duration'))
     for fmt_id, code in custom.items():  # openpyxl's is_date_format, then is_timedelta_format
         first = code.split(';')[0]
         if re.search(r'(?<![_\\])[dmhysDMHYS]', _FORMAT_NOISE.sub('', first)):

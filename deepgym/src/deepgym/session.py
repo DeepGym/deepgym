@@ -61,6 +61,7 @@ from deepgym.exceptions import (
 )
 from deepgym.file_listing import LISTING_SCRIPT, FileStat, parse_listing
 from deepgym.hidden_kept import hidden_into
+from deepgym.image_python import ImagePython, new_enough, source_of
 from deepgym.json_reading import read_json, read_json_whole
 from deepgym.judge import (
     DEADLINE_GRACE_S,
@@ -686,8 +687,7 @@ def _standalone(helper: str, *args: str) -> str:
     """Invoke the library file *helper* (relative to this package; stdlib only) standalone
     with a trusted interpreter inside the sandbox. Isolated (``-I``), so neither the work
     directory it runs in nor any variable puts a module of the agent's ahead of the stdlib."""
-    source = (Path(__file__).parent / helper).read_text(encoding='utf-8')
-    return shlex.join(['python3', '-I', '-S', '-c', source, *args])
+    return shlex.join(['python3', '-I', '-S', '-c', source_of(helper), *args])
 
 
 def _artifact_command(operation: str, artifacts: _ArtifactPaths, *apart: str) -> str:
@@ -719,6 +719,7 @@ class SandboxBackend:
 
     With *packs*, setup also requires tar and gzip, with which Harbor's files are handed over.
     With *by_path*, files are taken from the work directory, or put into it, by its path.
+    What the run *needs* of the image's python3 is tried there too.
 
     The agent owns the work directory, *workdir* (``/tmp/deepgym`` unless given), and
     everything already in it. Every command root runs here resolves binaries through
@@ -747,6 +748,7 @@ class SandboxBackend:
         reserved: Sequence[str] = (),
         packs: bool = False,
         by_path: bool = False,
+        needs: ImagePython = ImagePython(),
     ) -> None:
         self._sandbox = sandbox
         self.from_snapshot = False
@@ -769,6 +771,7 @@ class SandboxBackend:
             users = sandbox.exec(
                 trusted(
                     'set -eu\n'
+                    f'{new_enough(needs.oldest)}\n'
                     "command -v setpriv >/dev/null || { echo 'the image has no setpriv. Install "
                     "util-linux in it, or on Ubuntu 18.04 the package setpriv'; exit 1; }\n"
                     f'{READ_CAPS}'
@@ -896,7 +899,7 @@ class SandboxBackend:
             by_path = by_path or bool(own_workdir and self._agent_namespace)
             # The last command before the agent acts. The agent owns its work directory by now,
             # which no folder on TRUSTED_PATH may lead into.
-            self._check_path(*self._starts(by_path=by_path and vm_user is None))
+            self._check_path(*self._starts(needs, by_path=by_path and vm_user is None))
         except BaseException:
             self.close()
             raise
@@ -934,10 +937,11 @@ class SandboxBackend:
         """Command prefix that drops to *uid*/*gid* here (see :func:`drop_to`)."""
         return shlex.join(drop_to(self._setpriv, uid, gid, self._no_caps, allow_sudo=allow_sudo))
 
-    def _starts(self, *, by_path: bool) -> list[str]:
+    def _starts(self, needs: ImagePython, *, by_path: bool) -> list[str]:
         """Shell that refuses the sandbox unless the agent and a verifier can start a program there,
-        with the prefix that their commands get. Once the agent acts, one that does not start
-        counts as a failure of the agent's, whatever the image lacks.
+        with the prefix that their commands get, and python3 does what the run *needs*. Once the
+        agent acts, one that does not start counts as a failure of the agent's, whatever the image
+        lacks.
 
         With *by_path*, the agent has to enter its work directory by the path too. Any other agent
         starts in there, and can work below a folder that is closed to it.
@@ -946,14 +950,16 @@ class SandboxBackend:
         blocks the sudo that starts it, and the runtime tries it before it runs any such code.
         """
         agent = self._as_agent
-        starts = []
+        # As root first, whose python3 may keep what it loads compiled: that makes the others fast.
+        load = needs.load(self._runtime_env.get('DEEPGYM_RUNTIME'))
+        starts = [must_start("image's python3", load)]
         if by_path:
             above = map(str, reversed(PurePosixPath(self._workdir).parents))
             enters = shlex.join(['bash', '-c', _ENTERS, 'bash', self._workdir, *above])
             starts.append(must_start('agent', f'{self._offline}{agent} {enters}'))
             agent = self._as_agent_in_workdir
         for user, prefix in (('agent', agent), ('verifier', self._as_verifier)):
-            starts.append(must_start(user, f'{self._offline}{prefix} sh -c :'))
+            starts.append(must_start(user, f'{self._offline}{prefix} {needs.start(user)}'))
         return starts
 
     def _check_path(self, *first: str) -> None:

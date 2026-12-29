@@ -14,6 +14,7 @@ from pydantic import BaseModel
 # those the sandbox could not hold (.failed), and whether a request had to wait for room.
 _PART = """
 import json, sys
+from contextlib import suppress
 from pathlib import Path
 
 
@@ -23,11 +24,10 @@ def _relay_poll(folder, room, budget, swept, read, held):
         return answer
     number = lambda path: path.name.split('.')[0]
     in_order = lambda paths: sorted(paths, key=lambda path: int(number(path)))
-    for path in folder.iterdir():
-        if number(path) in swept:
-            path.unlink(missing_ok=True)
-    for name in read:
-        (folder / f'{name}.taken').unlink(missing_ok=True)
+    over = [path for path in folder.iterdir() if number(path) in swept]
+    for path in [*over, *(folder / f'{name}.taken' for name in read)]:
+        with suppress(FileNotFoundError):  # missing_ok, which Python has since 3.8
+            path.unlink()
     answer['gone'] = [number(path) for path in folder.glob('*.gone')]
     lost = [path for path in folder.glob('*.taken') if number(path) not in held]
     size = 0

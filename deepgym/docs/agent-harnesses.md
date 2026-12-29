@@ -460,10 +460,9 @@ folder of the image's PATH that only root can change (a command line that names 
 path takes that path) is refused before its version is checked (see
 [Where the provider key goes](#where-the-provider-key-goes)): with no verdict
 on the agent's first action, as a `provider_error`, and graded 0 after an earlier step.
-The image's `python3` must be 3.10 or newer: the supervisor that starts the CLI runs on
-it. With an older one the run ends with no verdict on the agent's first action, and is
-graded 0 after an earlier step, and its error is `The CLI supervisor did not start:`
-followed by that interpreter's own `TypeError`.
+The supervisor that starts the CLI runs on the image's `python3`, for which the same holds as
+in [every session](sandboxes.md#per-environment-images): with one that is too old the run ends
+before the agent's first action, with no verdict.
 The tested releases are in `deepgym.agents.SUPPORTED_CLIS`. Each run checks the
 installed version inside the sandbox before launching the task: the tested release or a
 later one in its major version (below 1.0, its minor version) runs; anything else is

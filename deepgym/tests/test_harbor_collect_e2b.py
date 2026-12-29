@@ -10,10 +10,9 @@ import pytest
 
 from deepgym import DeepGym
 from deepgym.harbor import HarborEnvironment
-from deepgym.harbor.collect_runner import MARK
 from deepgym.harbor.images import agent_image
 from deepgym.sandboxes import ExecResult
-from tests.harbor_folder_support import failing
+from tests.harbor_folder_support import RUNS, failing
 from tests.test_harbor_collect import AGENT, BUILDER, WORKS, WRONG, account, calls, left
 from tests.test_harbor_isolation import _index
 from tests.test_harbor_snapshot import Service, snapshot_service  # noqa: F401
@@ -86,9 +85,9 @@ def test_on_the_graded_machine_a_hook_runs_as_an_agent_that_is_not_root(
     uid, variables = account(calls(box)[0])
     assert uid == ran_as and 'SUDO_UID' not in variables
     assert not any('chown -hR' in command for command in box.commands)
-    assert _index(box, 'agent.sh') < _index(box, MARK)
+    assert _index(box, 'agent.sh') < _index(box, RUNS)
     if service.strict:  # what the agent left running is there for the hook, and then stopped
-        assert _index(box, MARK) < _index(box, 'control.py stop')
+        assert _index(box, RUNS) < _index(box, 'control.py stop')
 
 
 def test_the_agents_phase_alone_runs_a_hook_as_the_images_user(
@@ -103,7 +102,7 @@ def test_the_agents_phase_alone_runs_a_hook_as_the_images_user(
 
 
 def test_nothing_is_graded_where_a_hook_may_still_run(tmp_path: Path, service: Service) -> None:
-    failing(service.agent, MARK, ExecResult(1, 'could not end them'))
+    failing(service.agent, RUNS, ExecResult(1, 'could not end them'))
     result = DeepGym(mode='e2b').run(_task(tmp_path, HOOK), 'true')
     assert result.score == 0 and result.has_verdict and 'could not end them' in result.output
     assert result.metrics is not None and result.metrics['failure_phase'] == 'collect'

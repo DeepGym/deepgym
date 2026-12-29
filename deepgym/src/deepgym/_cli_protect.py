@@ -8,6 +8,8 @@ files it holds open, its output among them. So the CLI's own tools, which run as
 user, cannot get into the CLI's process, nor can a process an earlier step left running.
 """
 
+from __future__ import annotations
+
 import os
 import runpy
 import shutil
@@ -60,7 +62,8 @@ def _point_at_copies(config: dict, sealed: dict) -> None:
         raise OSError(f'fs.suid_dumpable is {dumpable}, not 0 or 2: the agent could reach the CLI')
 
     def root_only(path: str) -> Path:  # where *path* leads, if root alone can change it
-        if not path.startswith('/') or (real := sealed['resolve'](path)) is None:
+        real = sealed['resolve'](path) if path.startswith('/') else None
+        if real is None:
             raise FileNotFoundError(f'{path} is not an absolute path that exists')
         return Path(real)
 
@@ -88,8 +91,9 @@ def _point_at_copies(config: dict, sealed: dict) -> None:
         package, target = _CODEX_PLATFORMS[os.uname().machine]
         homes = [folder / 'node_modules' / package for folder in program.parents]
         home = next((h for h in homes if (h / 'package.json').is_file()), program.parents[1])
-        config['env'] |= {'CODEX_MANAGED_BY_NPM': '1',
-                          'CODEX_MANAGED_PACKAGE_ROOT': str(program.parents[1])}  # fmt: skip
+        config['env'].update(
+            CODEX_MANAGED_BY_NPM='1', CODEX_MANAGED_PACKAGE_ROOT=str(program.parents[1])
+        )
         program = root_only(str(home / 'vendor' / target / 'bin' / 'codex'))
         # The other program in its folder, and its parts beside that folder (its search
         # tool, say), are where Codex looks for them.

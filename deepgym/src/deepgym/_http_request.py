@@ -9,10 +9,11 @@ follows no redirect: the request line carries exactly the target the host built,
 host and port it named. Stdlib only, as the image's python3 runs it.
 """
 
+from __future__ import annotations
+
 import base64
 import http.client
 import json
-import ssl
 import sys
 import time
 
@@ -57,6 +58,8 @@ def main() -> int:
     """
     spec = json.load(sys.stdin)
     if spec['scheme'] == 'https':
+        import ssl  # Not every Python has it, and http needs none of it.
+
         context = ssl.create_default_context()
         connection = http.client.HTTPSConnection(spec['host'], spec['port'], context=context)
     else:

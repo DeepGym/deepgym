@@ -124,9 +124,6 @@ def test_supervisor_rejects_wrong_version_before_egress_or_inference(monkeypatch
     monkeypatch.setattr(
         _cli_worker.threading, 'Thread', lambda **kwargs: SimpleNamespace(start=lambda: None)
     )
-    monkeypatch.setattr(_cli_worker.os, 'pidfd_open', lambda pid: 123, raising=False)
-    monkeypatch.setattr(_cli_worker.signal, 'pidfd_send_signal', lambda *args: None, raising=False)
-    monkeypatch.setattr(_cli_worker.os, 'close', lambda fd: None)
     monkeypatch.setattr(
         _cli_worker.subprocess,
         'run',

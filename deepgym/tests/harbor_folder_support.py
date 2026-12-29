@@ -14,6 +14,9 @@ from tests.test_sandboxes import FakeSandbox
 
 FOLDER = '/logs/artifacts'
 HOLDS_TWO = (f'ls -A {FOLDER}', '2\n')
+# Only the commands that run the hooks, pack the outputs and unpack them hold these. The setup has
+# already loaded their programs.
+RUNS, PACKS, UNPACKS = '[{"argv"', " pack '", " unpack '"
 
 
 def grader() -> FakeSandbox:

@@ -20,7 +20,7 @@ from deepgym.harbor.collect_runner import KEPT_BYTES, MARK
 from deepgym.models import RunResult
 from deepgym.sandboxes import ExecResult
 from deepgym.traces.schema import environment_sha256
-from tests.harbor_folder_support import FOLDER, failing, graded
+from tests.harbor_folder_support import FOLDER, RUNS, failing, graded
 from tests.test_harbor import HELLO
 from tests.test_harbor_isolation import _ENCODED, _box, _index, _inner
 from tests.test_harbor_task_config import task_folder
@@ -39,7 +39,7 @@ def left(*reports: dict[str, object], more: str = '') -> FakeSandbox:
     image = ('/usr/bin/env -0', 'WORDS=two words\0GOCACHE=/root/.cache\0BASH_ENV=/x\0')
     closed = ('stat -L', '\0x/root/.cache\0')  # to an account that DeepGym made
     account_ = ('getent passwd', f'{BUILDER}:{BUILDER}:/home/builder')
-    return _box((MARK, said), image, closed, account_, _ENCODED)
+    return _box((RUNS, said), image, closed, account_, _ENCODED)
 
 
 def hooks(*tables: dict[str, object], **update: object) -> dict[str, object]:
@@ -49,7 +49,7 @@ def hooks(*tables: dict[str, object], **update: object) -> dict[str, object]:
 
 def calls(box: FakeSandbox) -> list[dict[str, object]]:
     """What the program that runs the hooks in *box* was given."""
-    said = box.commands[_index(box, MARK)]
+    said = box.commands[_index(box, RUNS)]
     while not said.startswith('[{'):  # each shell in between quotes it once more
         said = shlex.split(said)[-1]
     return json.loads(said)
@@ -57,7 +57,7 @@ def calls(box: FakeSandbox) -> list[dict[str, object]]:
 
 def lent(box: FakeSandbox) -> list[str]:
     """The agent's user and the paths that this program was given for root's hooks."""
-    said = shlex.split(_inner(box.commands[_index(box, MARK)]))
+    said = shlex.split(_inner(box.commands[_index(box, RUNS)]))
     return said[said.index('-c') + 2 : -1]
 
 
@@ -119,7 +119,7 @@ def test_they_run_after_the_script_and_before_its_outputs_are_taken(
     update = hooks({'command': 'first'}, {'command': "it's $HOME", 'timeout_sec': 1.5})
     result, _ = graded(local_dg, monkeypatch, box, update)
     assert result.passed and result.stderr == 'test log'
-    script, ran = _index(box, 'agent.sh'), _index(box, MARK)
+    script, ran = _index(box, 'agent.sh'), _index(box, RUNS)
     assert script < ran < _index(box, '-C /app -czf')
     assert [call['argv'][-3:] for call in calls(box)] == [
         ['bash', '-c', 'first'],
@@ -134,7 +134,7 @@ def test_beside_an_offline_agent_they_are_offline(
     box = left(WORKS)
     box.network_blocked = False  # so the agent gets a network of its own, with nobody in it
     graded(local_dg, monkeypatch, box, hooks({'command': 'x'}))
-    assert OFFLINE in box.commands[_index(box, MARK)]
+    assert OFFLINE in box.commands[_index(box, RUNS)]
 
 
 def test_their_program_has_the_time_of_them_all(
@@ -144,7 +144,7 @@ def test_their_program_has_the_time_of_them_all(
     run = box.exec
 
     def noted(command: str, **options: object) -> ExecResult:
-        limits.extend([options['timeout']] if MARK in command else [])
+        limits.extend([options['timeout']] if RUNS in command else [])
         return run(command, **options)
 
     monkeypatch.setattr(box, 'exec', noted)
@@ -158,7 +158,7 @@ def test_a_task_without_hooks_runs_nothing_more(
 ) -> None:
     box = left()
     graded(local_dg, monkeypatch, box)
-    assert not any(MARK in command or 'chown -hR' in command for command in box.commands)
+    assert not any(RUNS in command or 'chown -hR' in command for command in box.commands)
 
 
 @pytest.mark.parametrize(
@@ -193,7 +193,7 @@ def test_beside_an_isolated_agent_each_runs_as_the_task_says(
     # The agent's user reads the outputs, and only another account of the image needs the folder.
     owned = [_inner(c) for c in box.commands if 'chown -hR' in _inner(c)]
     assert owned == ([] if uid == AGENT else [f'chown -hR {AGENT} {FOLDER} /out/dump.sql'])
-    opened = _inner(box.commands[_index(box, MARK)]).startswith(f'chmod 777 {FOLDER}; ')
+    opened = _inner(box.commands[_index(box, RUNS)]).startswith(f'chmod 777 {FOLDER}; ')
     assert opened is (uid == BUILDER)
 
 
@@ -270,7 +270,7 @@ def test_without_one_that_can_run_nothing_is_started(
     box = left()
     result, _ = graded(local_dg, monkeypatch, box, hooks({'command': 'dump', 'service': 'db'}))
     assert 'did not run' in result.stderr
-    assert not any(MARK in command for command in box.commands)
+    assert not any(RUNS in command for command in box.commands)
 
 
 @pytest.mark.parametrize('code', [1, 0])
@@ -278,7 +278,7 @@ def test_one_that_nothing_is_known_of_is_named_and_the_run_goes_on(
     local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch, code: int
 ) -> None:
     broken = ExecResult(code, f'{MARK}{json.dumps(WORKS)}\nTraceback: no memory')
-    box = failing(left(), MARK, broken)
+    box = failing(left(), RUNS, broken)
     update = hooks({'command': 'first'}, {'command': 'second'})
     result, _ = graded(local_dg, monkeypatch, box, update)
     assert result.passed and '`first`' not in result.stderr
@@ -298,7 +298,7 @@ def test_a_failed_hook_is_named_also_where_the_outputs_cannot_be_taken(
 def test_a_sandbox_that_dies_under_a_hook_says_so(
     local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    box = failing(left(), MARK, SandboxDiedError('out of memory'))
+    box = failing(left(), RUNS, SandboxDiedError('out of memory'))
     result: RunResult
     result, _ = graded(local_dg, monkeypatch, box, hooks({'command': 'dump'}))
     assert result.score == 0 and result.has_verdict

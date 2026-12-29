@@ -16,6 +16,7 @@ from deepgym.harbor.outcomes import failure_metrics, with_conditions
 from deepgym.harbor.output_folder import collect_undeclared, make_folder
 from deepgym.harbor.snapshot import Snapshot, check_snapshot_workdir
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask
+from deepgym.image_python import ImagePython
 from deepgym.models import HarborConditions, RunResult
 from deepgym.sandboxes import Sandbox
 from deepgym.sandboxes.image_steps import setup_failure
@@ -91,6 +92,7 @@ def agent_backend(
         # A grader with this image unpacks the tests in it. For one of its own, Python packs here.
         packs=packs or not task.has_own_grader,
         by_path=task.takes_from(workdir),
+        needs=ImagePython.for_harbor(task, workdir, conditions),
     )
     try:
         backend.output_dir = make_folder(backend, task.name)

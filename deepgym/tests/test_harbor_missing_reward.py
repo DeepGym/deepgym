@@ -15,6 +15,7 @@ from deepgym.harbor.grading import grade
 from deepgym.harbor.reward_file import read_reward_command
 from deepgym.harbor.task import HarborArtifact
 from deepgym.sandboxes import ExecResult, SandboxTimeoutError
+from tests.harbor_folder_support import UNPACKS
 from tests.test_harbor import HELLO
 from tests.test_harbor_isolation import _ENCODED, _WORKSPACE, _box
 
@@ -200,7 +201,7 @@ def test_harbor_restore_failure_is_judged(
     grader_exec = grader.exec
 
     def fail_unpack(command: str, **kwargs: object) -> ExecResult:
-        if ('unpack' if declared else 'tar -xzpf') in command:
+        if (UNPACKS if declared else 'tar -xzpf') in command:
             if isinstance(failure, Exception):
                 raise failure
             return ExecResult(1, failure)

@@ -47,6 +47,7 @@ from deepgym.harbor.snapshot import (
 )
 from deepgym.harbor.task import HARNESS_PATHS, STAGING_DIR, HarborTask, pack_files
 from deepgym.harbor.tests_env import tests_env
+from deepgym.image_python import ImagePython
 from deepgym.models import VerifierResult
 from deepgym.sandbox import (
     ExecutionResult,
@@ -163,6 +164,7 @@ def grade(
             public_network=task.verifier_network == 'public',
             reserved=HARNESS_PATHS,
             packs=True,
+            needs=ImagePython.for_harbor(task, workdir),
         )
     try:
         dedicated = task.has_own_grader

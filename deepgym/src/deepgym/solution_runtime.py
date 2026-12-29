@@ -111,6 +111,9 @@ _CONFINE_GRACE_S = 3
 """Seconds past the deadline a confined judge gets; the host waits 5 (DEADLINE_GRACE_S)."""
 
 
+_cache = functools.lru_cache(maxsize=None)  # functools.cache, which Python has since 3.9
+
+
 class SolutionError(Exception):
     """Raise when the solution failed: it raised, exited, hung, died or broke the protocol.
 
@@ -161,7 +164,7 @@ def _unless_cut_off(call: Callable[[], _Told]) -> _Told:
         raise
 
 
-@functools.cache
+@_cache
 def _marked(kind: type[Exception], base: type[SolutionError] = SolutionError) -> type[Exception]:
     """Return *kind* as a *base* too (see :class:`SolutionError`)."""
     itself = {'__module__': kind.__module__, '__reduce__': _handed_over}
@@ -302,11 +305,12 @@ def _told() -> dict[str, str]:
         name: value
         for name, value in os.environ.items()
         if name == 'PATH' or name.startswith('DEEPGYM_')
-    } | getattr(sys.modules['__main__'], '_dg_told', {})
+    }
+    told.update(getattr(sys.modules['__main__'], '_dg_told', {}))
     if 'DEEPGYM_ISOLATION' not in told:
         folder = os.path.dirname(os.path.abspath(__file__))
         with contextlib.suppress(OSError), open(f'{folder}/.told', encoding='utf-8') as note:
-            told |= json.load(note)  # An error if it is empty, since the disk was full then.
+            told.update(json.load(note))  # An error if empty, since the disk was full then.
     return told
 
 
@@ -399,7 +403,7 @@ def _macos_profile(
     )
 
 
-@functools.cache
+@_cache
 def _import_blocker() -> str:
     """A module that refuses to import, bound over each hidden package's ``__init__.py``."""
     path = os.path.join(os.path.dirname(_runtime()), '_hidden_package.py')
@@ -624,8 +628,8 @@ if solution:
     os.closerange(3, max(map(int, os.listdir('/proc/self/fd'))) + 1)
     while (ended := os.wait())[0] != solution:
         pass
-    code = os.waitstatus_to_exitcode(ended[1])
-    os._exit(code if code >= 0 else 128 - code)
+    how = ended[1]
+    os._exit(os.WEXITSTATUS(how) if os.WIFEXITED(how) else 128 + os.WTERMSIG(how))
 os.close(closed)
 os.read(wait, 1)
 """
@@ -1286,7 +1290,7 @@ def _others_at_work(notes: tuple[str, str] | None, ended: Collection[int]) -> li
     for name in _ask(lambda: os.listdir(folder)) or ():
         if not name.startswith(run):
             continue
-        pid, since, starter, began = name.removeprefix(run).split('-')
+        pid, since, starter, began = name[len(run) :].split('-')
         at_work = _is_there(int(pid), since) and _runs(int(starter), began)
         if int(pid) in ended or not at_work:
             _ask(functools.partial(os.unlink, f'{folder}/{name}'))
@@ -1347,7 +1351,7 @@ def _start_watcher() -> None:
         return
     # What _sweep_solver_user needs. The rest of the judge's variables are its alone.
     needs = 'DEEPGYM_ISOLATION', 'DEEPGYM_PYTHON', 'DEEPGYM_NOTES', 'DEEPGYM_BEGAN'
-    env = _launchers_env() | {name: _TOLD[name] for name in needs if name in _TOLD}
+    env = {**_launchers_env(), **{name: _TOLD[name] for name in needs if name in _TOLD}}
     with _start_lock:  # Threads may have their first solutions at once.
         if _watcher is None:
             _watcher = subprocess.Popen(
@@ -1722,8 +1726,8 @@ class _Meter:
             waited = max(waited, now - self.since)
         waited = max(0.0, min(waited, now - self.at - _more(self._ran, solution.ran)))
         self.wait.add(waited)
-        self._told |= solution.waited
-        self._ran |= solution.ran
+        self._told.update(solution.waited)
+        self._ran.update(solution.ran)
         if solution.wants != (self.since is not None):
             self._steady = now
         self.since, self.thread, self.at = now if solution.wants else None, solution.thread, now
@@ -1963,7 +1967,7 @@ def _by_a_handler(exc: BaseException) -> bool:
 def _linux_usage(roots: Iterable[int], beside: Iterable[int]) -> _Usage:
     # The judge's control group counts what each program in it used, also one that nobody saw end.
     [line] = [e for e in _read('/proc/self/cgroup').splitlines() if e.startswith('0::')]
-    group = f'/sys/fs/cgroup{line.removeprefix("0::")}'
+    group = f'/sys/fs/cgroup{line[len("0::") :]}'
     # Who has just ended is not in the list any more, but still has a clock until its parent knows.
     there = {*map(int, _read(f'{group}/cgroup.procs').split()), *beside}
     solutions, ours = _linux_solutions_twice(roots)
@@ -2114,7 +2118,7 @@ def _session(pid: int) -> str:
     return ''
 
 
-@functools.cache
+@_cache
 def _macos() -> tuple[Any, int, float]:
     """The system's library, the number by which it knows this machine, and the seconds of one of
     the units that it counts CPU time in."""
@@ -2658,6 +2662,11 @@ _FILE_OPS = re.compile(r'(?:new|deleted) file mode |(?:rename|copy) (?:from|to) 
 _LINE = re.compile(r'.*\n|.+\Z')
 
 
+def _without(text: str, end: str) -> str:
+    """``str.removesuffix``, which Python has since 3.9."""
+    return text[: -len(end)] if text.endswith(end) else text
+
+
 def _diff_path(header: str) -> str:
     """File name from a ``--- a/x`` or ``+++ b/x`` line, without the a/ or b/ prefix.
 
@@ -2950,7 +2959,7 @@ def _hunk_rows(lines: list[str], newline: str) -> list[tuple[str, str]]:
             tag, body = (line[0], line[1:]) if line else (' ', '')
             rows.append((tag, body + newline if tag == '+' else body))
         elif rows and rows[-1][0] == '+':  # "\ No newline at end of file" for the line before
-            rows[-1] = ('+', rows[-1][1].removesuffix(newline))
+            rows[-1] = ('+', _without(rows[-1][1], newline))
     return rows
 
 
@@ -3087,7 +3096,7 @@ def _patched(patch: str, files: dict[str, str]) -> tuple[dict[str, str], list[st
     """Read *patch* as :func:`apply_patch` does. Return the files that it edits, as it leaves them,
     how the header of each hunk that was read by its lines counts them wrong, and which hunks
     stand behind a blank line. A reader that goes by the counts loses both, or what follows."""
-    lines = [line.removesuffix('\n').removesuffix('\r') for line in _LINE.findall(patch)]
+    lines = [_without(_without(line, '\n'), '\r') for line in _LINE.findall(patch)]
     if any(_FILE_OPS.match(line) for line in lines):
         raise ValueError('creating, deleting, renaming or copying files is not supported')
     # One for each file the patch edits, kept for all of its blocks for that file.
@@ -3738,13 +3747,13 @@ def _serve(solution_path: str, root: str | None = None) -> None:
                 else:
                     # A top-level file named like a module this process already loaded
                     # (json.py, say) would import as that module, not as the file.
-                    tops = {entry.removesuffix('.py') for entry in os.listdir(root)}
+                    tops = {_without(entry, '.py') for entry in os.listdir(root)}
                     if taken := sorted(tops & sys.modules.keys()):
                         raise ImportError(
                             f'files {taken} name modules the runtime already loaded; rename them'
                         )
                     name = os.path.splitext(os.path.relpath(solution_path, root))[0]
-                    name = name.replace(os.sep, '.').removesuffix('.__init__')  # pkg, once
+                    name = _without(name.replace(os.sep, '.'), '.__init__')  # pkg, once
                     sys.path.insert(0, root)
                     module = importlib.import_module(name)
                 handles[message['first']] = module

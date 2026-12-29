@@ -1,5 +1,7 @@
 """Keep every session agent process in one kernel-owned lifetime (sandbox-only)."""
 
+from __future__ import annotations
+
 import json
 import os
 import select
@@ -8,6 +10,35 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+# System calls that Python has a function for since 3.9: the same numbers on every machine.
+_PIDFD_SEND_SIGNAL, _PIDFD_OPEN = 424, 434
+
+
+def _system_call(number: int, *args: int | None) -> int:
+    """Make the call *number*, which returns -1 for an error."""
+    import ctypes  # Not every Python has it, and one since 3.9 needs none of this.
+
+    returned = ctypes.CDLL(None, use_errno=True).syscall(number, *args)
+    if returned == -1:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    return returned
+
+
+def _open(pid: int) -> int:
+    """A descriptor of the process *pid*, which no later process with that number gets."""
+    if hasattr(os, 'pidfd_open'):
+        return os.pidfd_open(pid)
+    return _system_call(_PIDFD_OPEN, pid, 0)
+
+
+def _send(descriptor: int, signum: int) -> None:
+    """Send *signum* to the process of *descriptor*."""
+    if hasattr(signal, 'pidfd_send_signal'):
+        signal.pidfd_send_signal(descriptor, signum)
+    else:
+        _system_call(_PIDFD_SEND_SIGNAL, descriptor, signum, None, 0)
 
 
 def keep(directory: Path) -> None:
@@ -41,9 +72,9 @@ def create(directory: Path, uid: int) -> None:
     """
     if uid <= 0:
         raise ValueError('Refusing to contain root as an agent')
-    descriptor = os.pidfd_open(os.getpid())
+    descriptor = _open(os.getpid())
     try:
-        signal.pidfd_send_signal(descriptor, 0)
+        _send(descriptor, 0)
     finally:
         os.close(descriptor)
     wrapper = subprocess.Popen(
@@ -147,12 +178,12 @@ def stop(directory: Path) -> None:
     if (directory / 'stopped').exists():
         verify_empty(identity['uid'])
         return
-    descriptor = os.pidfd_open(identity['pid'])
+    descriptor = _open(identity['pid'])
     try:
         actual = Path(f'/proc/{identity["pid"]}/ns/pid').stat().st_ino
         if actual != (directory / 'pid').stat().st_ino:
             raise RuntimeError('Agent namespace init identity changed; refusing PID reuse')
-        signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+        _send(descriptor, signal.SIGKILL)
         if not select.select([descriptor], [], [], 10)[0]:
             raise RuntimeError('Agent PID namespace did not terminate')
     finally:

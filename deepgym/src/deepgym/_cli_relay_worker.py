@@ -11,6 +11,8 @@ and the host stops that response; a request the sandbox cannot hold leaves a ``.
 and the host ends the run. Standard library only.
 """
 
+from __future__ import annotations
+
 import contextlib
 import json
 import os

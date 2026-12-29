@@ -124,9 +124,8 @@ def _agents(
         return {*paths} - {*roots}, set()
     declared = task.resolved_artifacts(workdir)
     handed = [backend.workdir] if declared is None else [source for source, _ in declared]
-    places = ascii([backend.output_dir, *handed])
     asked = backend.exec_trusted(
-        _standalone('harbor/handed_in.py', places, ascii(paths)), timeout=60
+        _standalone('harbor/handed_in.py', backend.output_dir, *handed, '--', *paths), timeout=60
     )
     if not (said := _SAID.search(asked.output)):
         raise SandboxError(f"Could not look up the image's paths: {asked.output}")

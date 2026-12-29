@@ -1,7 +1,10 @@
 """Offline kernel-model regressions for session-wide process containment."""
 
 import json
+import os
 import signal
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -250,3 +253,21 @@ def test_a_zombie_is_not_a_survivor(kernel: KernelModel) -> None:
     (kernel.proc / '950' / 'status').write_text('Uid:\t996\t996\t996\t996\nState:\tZ (zombie)\n')
 
     _pid_namespace.verify_empty(996)
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='needs the calls of a Linux kernel')
+def test_a_python_before_3_9_makes_the_calls_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    # For this file alone: since 3.15, Popen.wait() makes one of the calls as well.
+    monkeypatch.setattr(_pid_namespace, 'os', SimpleNamespace(strerror=os.strerror))
+    monkeypatch.setattr(_pid_namespace, 'signal', SimpleNamespace())
+    program = subprocess.Popen(['sleep', '60'])
+    descriptor = _pid_namespace._open(program.pid)
+    try:
+        _pid_namespace._send(descriptor, signal.SIGKILL)
+        assert program.wait(10) == -signal.SIGKILL
+        with pytest.raises(ProcessLookupError):
+            _pid_namespace._send(descriptor, 0)
+    finally:
+        os.close(descriptor)
+    with pytest.raises(ProcessLookupError):
+        _pid_namespace._open(program.pid)

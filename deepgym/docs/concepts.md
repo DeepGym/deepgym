@@ -79,9 +79,9 @@ env = Environment(task=..., verifier_code=..., image='python:3.11-slim')
 
 - Docker, Apple container, Modal and Daytona pull it from a registry; E2B treats it as a
   template id. On Daytona a `snapshot` wins.
-- The image must run as root and have python3, bash, useradd and util-linux (setpriv,
-  unshare, nsenter, mount). The official `python` images do; plain `debian` and `ubuntu`
-  images lack python3, and Alpine lacks more.
+- The image must run as root and have python3 (3.8 or later), bash, useradd and util-linux
+  (setpriv, unshare, nsenter, mount). The official `python` images do; plain `debian` and
+  `ubuntu` images lack python3, and Alpine lacks more.
 - Root in the sandbox runs the image's binaries, so only use images you trust.
 
 ## Verifiers

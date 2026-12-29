@@ -145,9 +145,7 @@ def test_cli_egress_keeps_agent_root_services_and_verifier_offline(monkeypatch) 
     root = next(command for command in box.events if 'root-service-marker' in command)
     agent = next(command for command in box.events if 'agent-setup-marker' in command)
     verifier = next(
-        command
-        for command in box.events
-        if '/opt/deepgym-verifier/' in command and 'python3' in command
+        command for command in box.events if 'python3 -I /opt/deepgym-verifier/' in command
     )
     for command in (root, agent, verifier):
         assert '/usr/bin/nsenter --net=/opt/deepgym-netns --' in command

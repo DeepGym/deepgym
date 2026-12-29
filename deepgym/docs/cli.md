@@ -166,7 +166,7 @@ code is 130. If it has sandboxes to delete, it says how many, and that can take 
 second Ctrl-C does not wait for that: the command ends at once and names those that may still run.
 One that has no name yet is `one that was starting`. In Docker,
 `docker ps -a --filter label=deepgym=1` lists all containers of DeepGym, also those of other
-commands that are running, and `docker rm -f ID` ends one. The page Sandboxes of the
+commands that are running, and `docker rm -f -v ID` ends one. The page Sandboxes of the
 [DeepGym UI](console.md) does the same for containers that run. A cloud sandbox can run on for up to
 a day and cost money: end it in your provider's own list.
 

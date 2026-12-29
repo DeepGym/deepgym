@@ -176,7 +176,7 @@ def test_docker_runs_offline_and_removes_with_rm(cli_calls: list[list[str]]) -> 
         '/usr/bin/timeout', '--kill-after=2', '5', '/bin/sh', '-c', 'echo hi',
     ]  # fmt: skip
     assert upload[:3] == ['docker', 'exec', '--interactive']
-    assert delete == ['docker', 'rm', '--force', box.id]
+    assert delete == ['docker', 'rm', '--force', '--volumes', box.id]
     assert box.network_blocked
 
 

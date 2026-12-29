@@ -25,7 +25,8 @@ class DockerContainer(CliContainer):
     )
     start = 'Docker does not answer. Start it (`docker info` says what is wrong).'
     run_flags = ('--network', 'none', '--pids-limit', '512', '--security-opt', 'no-new-privileges')
-    delete_args = ('rm', '--force')
+    # --volumes: a folder that the image declares as a volume, such as a database's, goes too.
+    delete_args = ('rm', '--force', '--volumes')
     list_args = ('ps', '--filter', 'label=deepgym=1', '--format', '{{json .}}')
     network_blocked = True
 

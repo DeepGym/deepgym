@@ -329,7 +329,8 @@ class PatchVerifier:
         Pro images), so its annotations are postponed and it uses nothing newer. A vendored
         TOML parser is inlined as ``_VENDORED_TOML`` and exec'd only when the image's Python
         lacks ``tomllib`` (before 3.11), so the config comparison matches the tools either
-        way; see :func:`_vendored_toml_source`.
+        way; see :func:`_vendored_toml_source`. The script leaves the repository that it clones
+        in the temp folder, so run it in a sandbox that is deleted afterwards.
         """
         toml = _vendored_toml_source()
         header = (

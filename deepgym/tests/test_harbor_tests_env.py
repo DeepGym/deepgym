@@ -3,6 +3,7 @@ write. The program that looks up the paths runs here, on folders and links of th
 
 from __future__ import annotations
 
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -263,6 +264,18 @@ def test_a_file_is_only_roots_with_what_is_beside_it(
         check = f'import sys; sys.exit(sys.argv[1] != {str(sealed)!r})'
         monkeypatch.setattr(session_module, '_SEALED_PATH_CHECK', check)
         assert backend.only_roots(paths) == expected
+
+
+def test_a_python_without_json_can_look_them_up() -> None:
+    """Debian's python3-minimal has none, and grades a task that declares no outputs."""
+    machine = Machine({'PYTHONPATH': '/app:/opt/lib'})
+    look = machine.exec_trusted
+    first = 'import sys; sys.modules["json"] = None; del sys.argv[0]; exec(sys.argv[0])'
+    machine.exec_trusted = lambda command, timeout: look(  # type: ignore[method-assign]
+        command.replace(' -c ', f' -c {shlex.quote(first)} ', 1), timeout
+    )
+    env, _ = variables(machine, HarborTask.from_dir(HELLO), '/app', resumed=False)
+    assert env['PYTHONPATH'] == '/opt/lib'
 
 
 def test_a_failed_lookup_is_not_taken_for_an_empty_one() -> None:

@@ -18,7 +18,7 @@ since that would lead into each folder that the tests enter.
 
 from __future__ import annotations
 
-import json
+import ast
 import re
 from collections.abc import Sequence
 
@@ -105,11 +105,11 @@ def _agents(
         return {*paths} - {*roots}, set()
     declared = task.resolved_artifacts(workdir)
     handed = [backend.workdir] if declared is None else [source for source, _ in declared]
-    places = json.dumps([backend.output_dir, *handed])
+    places = ascii([backend.output_dir, *handed])
     asked = backend.exec_trusted(
-        _standalone('harbor/handed_in.py', places, json.dumps(paths)), timeout=60
+        _standalone('harbor/handed_in.py', places, ascii(paths)), timeout=60
     )
     if not (said := _SAID.search(asked.output)):
         raise SandboxError(f"Could not look up the image's paths: {asked.output}")
-    within, above = json.loads(said[1])
+    within, above = ast.literal_eval(said[1])
     return set(within), set(above)

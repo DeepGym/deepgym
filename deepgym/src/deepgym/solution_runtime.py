@@ -587,11 +587,28 @@ _guard = ''
 """What :func:`_own_process_1` gave, if it works here: the preflight has tried."""
 
 
+class _LockOn314(type(threading.RLock())):
+    """An ``RLock`` for Python 3.14, where ``with`` keeps one for good if a signal handler raises
+    just as it has got it, as one for an alarm may (python/cpython#148874)."""
+
+    def __enter__(self) -> bool:
+        before = self._recursion_count()
+        try:
+            return self.acquire()
+        except BaseException:
+            if self._recursion_count() > before:
+                self.release()
+            raise
+
+
+_RLock = _LockOn314 if sys.version_info[:2] == (3, 14) else threading.RLock
+
+
 def lock_over_forks() -> threading.RLock:
     """A lock for whose turn a fork waits as well. Otherwise its child could find the lock held by a
     thread that it does not have, and wait forever. A signal handler may fork while its own thread
     has the lock, so that may take it twice."""
-    lock = threading.RLock()
+    lock = _RLock()
     if hasattr(os, 'register_at_fork'):  # not on Windows
         os.register_at_fork(
             before=lock.acquire, after_in_parent=lock.release, after_in_child=lock.release
@@ -2995,7 +3012,7 @@ class _Turns:
     """
 
     def __init__(self) -> None:
-        self._inside = threading.RLock()
+        self._inside = _RLock()
         self._last = threading.Lock()
         """Which the one that came last holds until it has left."""
         self._here: set[int] = set()

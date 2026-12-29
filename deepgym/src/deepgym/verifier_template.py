@@ -322,6 +322,19 @@ def _dg_consulted():
     return _dg_touched or (runtime is not None and runtime.consulted())
 
 
+def _dg_failed_there(error):
+    """Whether the verifier crashes over what the answer did in another process than this one.
+
+    In a process that the verifier starts, a start of the answer that fails never counts against
+    the answer, nor does a time limit; what the answer itself does there (an error, an end) does."""
+    runtime = _dg_sys.modules.get("deepgym_solution")
+    return (
+        runtime is not None
+        and isinstance(error, runtime.SolutionError)
+        and not error.excused
+    )
+
+
 def _dg_crashed(kind, value, tb):
     """Report an uncaught exception: a judged 0 once the policy's output is in play, else a
     verifier error."""
@@ -329,7 +342,7 @@ def _dg_crashed(kind, value, tb):
     runtime = _dg_sys.modules.get("deepgym_solution")
     launch = runtime is not None and issubclass(kind, runtime.LaunchError)
     full = launch and issubclass(kind, runtime.SandboxFullError)
-    if _dg_consulted() and not launch:
+    if (_dg_consulted() or _dg_failed_there(value)) and not launch:
         details = f"The verifier crashed handling the solution: {kind.__name__}: {value}"
         timeout = runtime is not None and isinstance(value, runtime.SolutionTimeoutError)
         error_type = "solution_timeout" if timeout else "solution_error"  # still a verdict

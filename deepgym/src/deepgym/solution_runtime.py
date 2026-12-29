@@ -47,7 +47,9 @@ Every outcome of a solution call gets exactly one classification:
   wait no longer (see :func:`_until_it_starts`). Provider and transport failures, and the
   verifier's own setup failing before it starts the solution, are no verdict outside this
   file.
-* Anything else, once solution code has run (see :func:`consulted`): solution fault.
+* Anything else, once solution code has run (see :func:`consulted`): solution fault. But if only
+  other processes of the verifier have had the solution, as in a pool, a later start that fails
+  there and a time limit are no verdict (see :attr:`SolutionError.excused`).
 
 So a solution can't dodge its score by breaking the verifier. Load test data before
 the solution: a verifier that fails after starting it scores 0.
@@ -116,6 +118,10 @@ class SolutionError(Exception):
     (``TimeoutError``, or ``subprocess.TimeoutExpired`` from :func:`run_solution`).
     """
 
+    excused = False
+    """Whether it may be no fault of the solution's in a process that the verifier started: the
+    machine did not start the solution again, or was too busy for it to keep a time limit."""
+
 
 class SolutionTimeoutError(SolutionError):
     """Raise when the solution runs past its time limit: a judged 0, never a verifier error.
@@ -123,11 +129,28 @@ class SolutionTimeoutError(SolutionError):
     Also a ``TimeoutError``, or ``subprocess.TimeoutExpired`` from :func:`run_solution`.
     """
 
+    excused = True
+
 
 @functools.cache
 def _marked(kind: type[Exception], base: type[SolutionError] = SolutionError) -> type[Exception]:
     """Return *kind* as a *base* too (see :class:`SolutionError`)."""
-    return type(kind.__name__, (kind, base), {'__module__': kind.__module__})
+    itself = {'__module__': kind.__module__}
+    if not base.excused:  # Else a verifier that catches it from a pool would count it.
+        itself['__reduce__'] = _handed_over
+    return type(kind.__name__, (kind, base), itself)
+
+
+def _handed_over(error: Exception) -> tuple:
+    """What :mod:`pickle` writes of an error of a :func:`_marked` type, which it can't find by its
+    name. So a verifier can start the solution in processes of its own, as in a pool of them."""
+    kind = type(error).__bases__[0]
+    _, args, *state = kind.__reduce__(error)
+    return _taken_over, (kind, args), *state
+
+
+def _taken_over(kind: type[Exception], args: tuple) -> Exception:
+    return _marked(kind)(*args)
 
 
 class LaunchError(BaseException):
@@ -946,8 +969,15 @@ def _launch_failure(reason: str, said: bytes = b'') -> BaseException:
     if _NOT_ALONE in words:
         return NoNamespaceError(f'could not start the solution: no network for it ({reason})')
     if _consulted:
-        return SolutionError(f'could not start the solution again: {reason}')
+        return _not_started_again(f'could not start the solution again: {reason}')
     return LaunchError(f'could not start the solution: {reason}')
+
+
+def _not_started_again(reason: str) -> SolutionError:
+    """The error of a start that fails when solution code has run before."""
+    error = SolutionError(reason)
+    error.excused = True
+    return error
 
 
 _Started = TypeVar('_Started')
@@ -984,7 +1014,7 @@ def _until_it_starts(start: Callable[[], _Started]) -> _Started:
             pause = min(1.0, 2 * pause) * (0.5 + os.urandom(1)[0] / 255)
             if _put_off() + pause + _ONE_MORE_START_S > _stretch():
                 if _consulted and not _filter() and not _guard:
-                    raise SolutionError(str(exc)) from exc
+                    raise _not_started_again(str(exc)) from exc
                 raise
         time.sleep(pause)
         _clock.leave_out(began)

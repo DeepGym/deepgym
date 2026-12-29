@@ -2,6 +2,45 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.26 (2026-12-29)
+
+Two repairs concern everybody who trains or tests agents, so please upgrade before your next run.
+
+- **If your agents work in sandboxes, above all on E2B or Daytona:** this version keeps an agent apart from the grading of its own work in one more place. We know of no run in which an agent made use of that. To be sure of yours, look at runs whose score surprises you before you train on them.
+- **If your verifier starts a program of its own with `env=`, and that program runs the answer:** the answer now has the same limits there as everywhere else. In earlier versions one that was too slow could pass, and a right one could be cut off. Grade the answers of such a gym again.
+
+In local mode, an agent's session takes a verifier of any size now, and its `bash` commands may have any length in every mode. One Ctrl-C ends a command at once and leaves nothing running. Which scores to grade again comes first, then what else you may have to do.
+
+**Scores to grade again.** In these cases earlier versions gave right answers a 0, or less than they had earned. If one is yours, let this version grade them again: [a short program](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/traces.md#grade-saved-answers-again) does it for saved answers of one turn, and an agent's session has to run again. If you trained on many such scores, go back to a checkpoint from before them.
+
+| Your case | What happened to right answers | How to find them |
+|---|---|---|
+| **An agent's session in local mode,** if the verifier has more than about 80 KB on Linux, or 750 KB on a Mac | With verl's session tool, every answer scored 0. `run_episode` stopped with an error, or gave 0 if it was the step verifier that was too big. That was so since 0.5.0 | `grep -rl 'Argument list too long' ~/.deepgym/traces` |
+| **An agent that writes big files with `bash`,** or whose command has a null byte | One command of more than 128 KB, such as a heredoc with a 200 KB Python file, ended the session with a 0 (`policy_sandbox_failure`), whatever the agent had done until then. In local mode on a Mac it took 1 MB. In a sandbox it could take less if the text has many single quotes, as Python code often has: on E2B 45 to 60 KB. A null byte in a command did the same, however short it was. That was so since 0.5.0 | `grep -rli -e 'argument list too long' -e 'embedded null byte' -e 'sh: invalid argument' ~/.deepgym/traces` lists the runs to repeat |
+| **On Python 3.14, a verifier that calls the answer in several threads and sets an alarm** with `signal.alarm()` or `signal.setitimer()`. In a sandbox, the image's Python counts, not the one you run DeepGym on | It could stand still until its time limit, so a right answer scored 0. [A fault in Python 3.14](https://github.com/python/cpython/issues/148874) kept a lock closed for good if the alarm went off just as a thread got it. DeepGym opens it again now | Grade each answer of such a verifier again whose `error_type` is `solution_timeout` |
+
+**Upgrading from 0.8.25.** Each point says whom it concerns. If none is your case, there is nothing more to do: approvals stay valid (QA rules version 9), and programs that read traces need no change (schema 1.7, no new `error_type`).
+
+1. **If a program of yours ends a DeepGym command with Ctrl-C** (`SIGINT`), the command ends at once now, with exit code 130, also with Docker. What it had not graded by then has no result.
+2. **If your program leaves a local session open,** the session's folders are deleted when the program ends. If you need the files that the agent wrote, copy them before that.
+3. **If you call `deepgym.cli.main()` in a Python program of your own,** a Ctrl-C during that call deletes every sandbox that this program has open, also those that it had opened itself.
+4. **If you run sessions in Docker, and your verifier starts a program with `env=` that runs the answer,** that program ends with `could not start the solution` now, as the verifier itself does there. Run these sessions on E2B or Daytona, or in local mode.
+5. **If agents of yours start programs from `~/bin` or `~/.local/bin` on E2B, or rely on exports in `~/.profile` there,** such a command has to begin with `. ~/.profile` now.
+6. **If you have exported an environment to Harbor,** and its verifier starts a program of its own with `env=`, sets a `PATH` before its imports or is the one for Python 3.14 in the table, export it again, into a new folder. Each task holds a copy of the old code.
+
+### Changed
+
+- One Ctrl-C ends a command within a second or two, with exit code 130. Until now some took three: `screen` waited for the attempts that ran, and `check`, `qa`, `run-batch`, `eval` and the gate of `deepgym build` also ran all that was still queued. With Docker, they graded first what they had begun, which took 18 seconds in our trial of `run-batch`. Now they end at once there too. Only `deepgym console` and `deepgym serve` still wait until the runs that are going on are over. An attempt that `screen` cuts off has no result. If it leaves a trace, that holds the model's answer or the steps that an agent had finished, and no verdict.
+- On E2B, a program in the agent's `~/bin` or `~/.local/bin` is started by its path now, as in Docker. To start it by its name, or to use exports from `~/.profile`, begin the command with `. ~/.profile`.
+
+### Fixed
+
+- Ctrl-C leaves no container and no sandbox behind. Before, some could run on, most often after `run-batch`, `eval` and `screen`. Now the command deletes them and says how many, which can take a little longer. A second Ctrl-C ends it at once, and it names those that may still run.
+- A local session that your program does not close leaves no folders behind when the program ends, also after Ctrl-C. Before, they stayed in the temporary folder, with the files that the agent had written.
+- In Docker, each run, check or session left a volume behind if its image declares one, as `postgres` does. All that was written there stayed on your disk. Now the volume goes with its container. Volumes from before are still there: `docker volume ls --filter dangling=true` lists all that no container uses, also those of other programs.
+- A verifier may set a `PATH` of its own before its imports too. Until now, each answer ended with `sandbox_error` and no verdict if folders of the system such as `/usr/bin` were missing in it.
+- A null byte in a `bash` command of an agent no longer ends the session with a 0. Bash leaves it out, and on Linux it says so.
+
 ## 0.8.25 (2026-12-29)
 
 Right answers no longer lose points with certain kinds of verifiers, a mode that DeepGym doesn't know is an error, and with verl an empty `mode:` in the config of the session tool no longer runs a model's commands on the training machine. Which scores to grade again comes first, then what else you may have to do.

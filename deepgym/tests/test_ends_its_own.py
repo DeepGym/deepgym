@@ -81,11 +81,11 @@ runtime._start_watcher, runtime._watch_group = lambda: None, lambda group: None 
 def script(n, *args, **options):
     return run_solution('answer.py', args, input=str(n), **options).stdout == f'{n}\\n'
 
-def goes_on(beat='beat'):
-    last, end = open(beat).read(), time.monotonic() + 2  # On a busy machine it may take a while.
-    while (same := open(beat).read() == last) and time.monotonic() < end:
+def goes_on(beat='beat'):  # Only a beat that begins after the question counts.
+    asked, end = time.time(), time.monotonic() + 2  # On a busy machine it may take a while.
+    while (old := float(open(beat).read()) < asked) and time.monotonic() < end:
         time.sleep(0.01)
-    return not same
+    return not old
 
 """
 

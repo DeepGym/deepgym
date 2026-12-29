@@ -108,6 +108,20 @@ never become test commands: the tests that run are `test_commands`, or else the 
   first one runs. If one installs a program that a later one needs, join the two with `&&` in one
   command.
 
+### What is left out of a diff
+
+A build or a test run leaves files behind, and a diff often brings them along. In SWE-bench Pro
+and MiMo tasks these files are left out of it, and the run's `output` names them:
+
+- a binary file of which the diff only says that it differs, as plain `git diff` writes it. Git
+  can't apply that;
+- what Python compiled (`.pyc`, `__pycache__`), and in a test folder other compiled files too,
+  such as `.o` and `.jar`;
+- in SWE-bench Pro every binary file, as in the benchmark's own evaluation.
+
+A diff of nothing else scores 0.0 with `error_type='invalid_patch'`. If an answer to a MiMo task
+needs a binary file, its diff must hold it: `git diff --binary`.
+
 ### Test infrastructure guard
 
 SWE-bench Pro and MiMo tasks check every other path the diff touches before running the

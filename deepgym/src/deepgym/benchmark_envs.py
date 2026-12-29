@@ -366,7 +366,14 @@ class PatchVerifier:
             from pathlib import Path
 
 
+            _LEFT_OUT = []  # the files that _leave_out took out of the patch
+
+
             def _emit(result: dict, exit_code: int) -> int:
+                if _LEFT_OUT:
+                    named = _tail(', '.join(_LEFT_OUT[:5]))
+                    more = f' and {len(_LEFT_OUT) - 5} more' if len(_LEFT_OUT) > 5 else ''
+                    result['details'] += f'\\nLeft out of the patch, as binary or compiled: {named}{more}'
                 print(json.dumps(result))
                 return exit_code
 
@@ -669,6 +676,8 @@ class PatchVerifier:
                 'py', 'pyi', 'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'mts', 'cts', 'go', 'rb',
                 'rs', 'java', 'kt', 'kts', 'php', 'sh', 'bash', 'c', 'cc', 'cpp', 'h', 'hpp',
             }
+            # Compiled code: no part of an answer in a test directory. Elsewhere a fix may bring some.
+            _COMPILED_EXTS = {'.a', '.class', '.dll', '.jar', '.node', '.o', '.phar', '.so', '.syso', '.wasm'}
             _JS_TOOLS = {
                 'jest', 'vitest', 'vite', 'karma', 'babel', 'ava', 'playwright', 'cypress',
                 'mocha', 'nyc', 'wdio',
@@ -698,6 +707,36 @@ class PatchVerifier:
             def _components(rel: str) -> list[str]:
                 # Lowercased path components, dropping '' and '.' (git -z paths are raw, normalized).
                 return [part for part in rel.lower().split('/') if part not in ('', '.')]
+
+
+            def _is_compiled(rel: str) -> bool:
+                # Whether *rel* is what Python compiled, or other compiled code in a test directory.
+                *dirs, name = _components(rel) or ['']
+                ext = posixpath.splitext(name)[1]
+                in_tests = any(part in _TEST_DIRS for part in dirs)
+                return '__pycache__' in dirs or ext in ('.pyc', '.pyo') or (in_tests and ext in _COMPILED_EXTS)
+
+
+            def _leave_out(patch: str, all_binary: bool) -> str:
+                # *patch* without what a build or a test run left behind: compiled files, and binary
+                # ones of which git wrote only that they differ, as it can't apply those. With
+                # *all_binary* no binary file stays, as in SWE-bench Pro's own evaluation. _LEFT_OUT
+                # names what is gone.
+                kept = []
+                for section in re.split('(?=^diff --git )', patch, flags=re.MULTILINE):
+                    # From `diff --git a/old b/new`, of which git quotes a name with special characters.
+                    names = [name.rstrip('"') for name in re.split(' "?[a-z]/', section.partition('\\n')[0])]
+                    binary = re.search('^(Binary files .* differ|GIT binary patch)$', section, re.MULTILINE)
+                    # git can delete a file by its full id alone.
+                    deletes = re.search(r'^index [0-9a-f]{40,}\\.\\.0{40,}$', section, re.MULTILINE)
+                    applies = not binary or binary[1] == 'GIT binary patch' or deletes
+                    if section.startswith('diff --git ') and (
+                        any(map(_is_compiled, names)) or not applies or (binary and all_binary)
+                    ):
+                        _LEFT_OUT.append(names[-1])
+                    else:
+                        kept.append(section)
+                return ''.join(kept)
 
 
             def _is_test_file(name: str) -> bool:
@@ -736,6 +775,8 @@ class PatchVerifier:
                     return 'inside a virtualenv'
                 if _is_test_file(name):
                     return 'test file or test configuration'
+                if _is_compiled(rel):
+                    return 'compiled code'
                 # A test setup file runs inside the test process, but ordinary modules are named
                 # *.setup.* too (src/i18n.setup.ts): refuse one named for a test tool or kept in
                 # a test directory.
@@ -1051,7 +1092,10 @@ class PatchVerifier:
                 _restore_rust_env()
                 task = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
                 patch_path = Path(sys.argv[2])
-                patch_text = patch_path.read_text(encoding='utf-8').strip()
+                # Read and written as bytes, which keeps CRLF line ends.
+                patch_text = _leave_out(patch_path.read_bytes().decode('utf-8'), task.get('leave_out_binary', False))
+                if _LEFT_OUT:
+                    patch_path.write_bytes(patch_text.encode('utf-8'))
 
                 test_commands = task.get('test_commands') or []
                 blank = any(not command.strip() for command in test_commands)
@@ -1078,7 +1122,7 @@ class PatchVerifier:
                         1,
                     )
 
-                if not patch_text:
+                if not patch_text.strip():
                     return _emit(
                         {
                             'schema_version': '1.0',
@@ -1635,6 +1679,7 @@ class SWEBenchProEnvironment(Environment):
             'setup_commands': task.before_repo_set_cmd,
             'test_commands': self._build_test_commands(task),
             'timeout': self.timeout,
+            'leave_out_binary': True,
         }
         return _execute_runner(
             self,
@@ -1659,7 +1704,8 @@ class RepoPatchEnvironment(Environment):
     ``test_command``; after the patch, every exit is scored. A diff that touches any
     other test infrastructure (tests and their helper code, conftest.py, runner config,
     installed dependencies) scores 0.0 with ``error_type='test_infra_tampering'``; data
-    fixtures the tests read may change.
+    fixtures the tests read may change. What a build left behind is left out of the diff
+    and named in the output: compiled files, and binary ones that the diff doesn't hold.
 
     The runner and the tests run as root in the sandbox booted from ``image``:
     these test scripts expect root's toolchains and caches (``/root/go``,

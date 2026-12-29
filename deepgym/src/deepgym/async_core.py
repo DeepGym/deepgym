@@ -28,6 +28,7 @@ from deepgym.exceptions import (
     TimeoutError,
     VerifierError,
 )
+from deepgym.json_reading import whole_text
 from deepgym.judge import SANDBOX_SETUP, JudgeJob, longest_run, sandbox_judge, sandbox_uploads
 from deepgym.key_check import check_key
 from deepgym.models import (
@@ -175,7 +176,8 @@ class AsyncDeepGym:
 
         Args:
             env: The environment specification.
-            model_output: The model-generated solution source code.
+            model_output: The model-generated solution source code, read as by
+                :meth:`DeepGym.run`.
             **kwargs: Per-sample routing/task metadata for benchmark-backed and
                 mixed environments (same as :meth:`DeepGym.run`).
 
@@ -194,6 +196,7 @@ class AsyncDeepGym:
                 'Multi-turn environments need an agent: use dg.run_episode()'
             )
         env = route_single_run(env, kwargs)
+        model_output = whole_text(model_output)
         if hasattr(env, 'run_with_deepgym'):
             if self._api_url is not None:
                 raise IncompatibleTaskError(

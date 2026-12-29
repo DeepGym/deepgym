@@ -51,6 +51,7 @@ from deepgym.models import (
     Observation,
     RunResult,
     Trajectory,
+    WholeText,
     stated_difficulty,
 )
 from deepgym.sandboxes import SandboxImage
@@ -273,7 +274,7 @@ class TraceMessage(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     role: MessageRole
-    content: str
+    content: WholeText
     token_ids: tuple[int, ...] | None = None
     logprobs: tuple[FiniteFloat, ...] | None = None
     weight_version: str | None = Field(default=None, min_length=1)

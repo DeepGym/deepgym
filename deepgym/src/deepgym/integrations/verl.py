@@ -40,6 +40,7 @@ from typing import Any
 from deepgym.adversarial import defined_names, loaded_names, public_names
 from deepgym.core import DeepGym
 from deepgym.exceptions import NoVerdictError
+from deepgym.json_reading import whole_text
 from deepgym.models import Environment, RunResult
 from deepgym.registry import load_environment
 from deepgym.sandboxes import Mode
@@ -79,9 +80,10 @@ def extract_code(response: str, env: Environment) -> str:
     not what runs. With neither, or a verifier file that can't be read (grading then has
     no verdict), it is the last fenced code block, and with no fenced code block the whole
     response. Special tokens at the end (e.g. ``<|im_end|>``, ``</s>``), which decoding
-    with ``skip_special_tokens=False`` leaves, are dropped first.
+    with ``skip_special_tokens=False`` leaves, are dropped first, and half a character is
+    U+FFFD, as in the code that runs.
     """
-    response = _drop_trailing_special_tokens(response)
+    response = _drop_trailing_special_tokens(whole_text(response))
     blocks = _FENCED_BLOCK.findall(response)
     if len(blocks) < 2:  # nothing to choose between: the verifier is not read
         return blocks[-1] if blocks else response

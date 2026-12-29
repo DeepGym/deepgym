@@ -59,13 +59,18 @@ def test_a_long_command_runs_as_a_short_one(session: Session) -> None:
     assert whole
 
 
-@pytest.mark.parametrize(('word', 'said'), [('a\0b', 'ab'), ('a\ud83db', 'a?b')])
+@pytest.mark.parametrize(('word', 'said'), [('a\0b', 'ab'), ('a\ud83db', 'a\ufffdb')])
 def test_a_command_may_have_what_no_command_line_takes(
     session: Session, word: str, said: str
 ) -> None:
     text, exit_code = _step(session, f'echo {word}; exit 3')
 
     assert (text.splitlines()[0], exit_code) == (said, 3)
+
+
+def test_a_command_of_the_environment_may_have_it_too(session: Session) -> None:
+    """Such as its setup script, which is no action: a half of a character reads as '?' there."""
+    assert session._backend.exec('echo a\ud83db; exit 3', 10) == (3, 'a?b\n')
 
 
 @pytest.mark.parametrize('session', ['sandbox'], indirect=True)

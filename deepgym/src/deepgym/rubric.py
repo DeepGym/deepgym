@@ -39,7 +39,7 @@ from deepgym.exceptions import DeepGymError
 from deepgym.integrations.reward import Completion, MaskedRate, _answer_text, reward
 from deepgym.integrations.zai import Completion as ChatCompletion
 from deepgym.integrations.zai import ZaiChatClient
-from deepgym.json_reading import read_json
+from deepgym.json_reading import read_json, whole_json
 from deepgym.models import BatchResult, RunResult
 from deepgym.worker_pool import WorkerPool
 
@@ -380,7 +380,7 @@ class RubricReward:
             for cid, check in zip(self.rubric.ids, self.rubric.checks)
         ]
         payload = {'task': self.task, 'checks': checks, 'answer': answer}
-        return json.dumps(payload, ensure_ascii=False)
+        return json.dumps(whole_json(payload), ensure_ascii=False)
 
     def _scored(self, met: Sequence[bool], start: float) -> RunResult:
         """Score the judge's verdicts *met*: 0 if a gate fired, else the clamped point share."""

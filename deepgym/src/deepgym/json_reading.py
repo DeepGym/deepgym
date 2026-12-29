@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TypeVar
 
 from pydantic import JsonValue
 
@@ -20,17 +20,31 @@ _TOO_DEEP = 'nested too deep to read'
 # Half a character: a lone surrogate, which a JSON escape can spell and no UTF-8 text can hold.
 _HALF = re.compile('[\ud800-\udfff]')
 
+_Value = TypeVar('_Value')
 
-def whole_characters(value: JsonValue, text: str) -> JsonValue:
-    """*value*, read from JSON *text*, with each half a character in its keys and strings as
-    U+FFFD, as invalid UTF-8 reads, so it can be stored. Walked only when *text* escapes one."""
-    if '\\u' not in text:
-        return value
+
+def whole_text(text: _Value) -> _Value:
+    """*text* with each half a character as U+FFFD, as invalid UTF-8 reads, so it can be stored.
+    Two halves side by side that make one character, as a stream can leave them, become it.
+    What is no string, such as bytes, comes back as it is."""
+    if not isinstance(text, str) or not _HALF.search(text):
+        return text
+    return text.encode('utf-16-le', 'surrogatepass').decode('utf-16-le', 'replace')
+
+
+def whole_json(value: JsonValue) -> JsonValue:
+    """*value* with its keys and strings as :func:`whole_text` gives them."""
 
     def whole(string: str, _path: KeyPath) -> str:
-        return _HALF.sub('\N{REPLACEMENT CHARACTER}', string)
+        return whole_text(string)
 
     return map_json(value, whole, whole)
+
+
+def whole_characters(value: JsonValue, text: str) -> JsonValue:
+    """*value*, read from JSON *text*, as :func:`whole_json` gives it. Walked only when *text*
+    escapes a character."""
+    return whole_json(value) if '\\u' in text else value
 
 
 def read_json(

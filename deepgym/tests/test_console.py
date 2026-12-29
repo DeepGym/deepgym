@@ -274,6 +274,17 @@ class TestRuns:
         assert run['reference'] is False
         assert {case['passed'] for case in run['result']['cases']} == {True, False}
 
+    def test_a_solution_with_half_a_character_is_graded(self, client: TestClient) -> None:
+        solution = 'def reverse_string(s):\n    return s[::-1]  # \ud83d'
+        raw = json.dumps({'environments': ['reverse_string'], 'solution': solution})
+        headers = {'Content-Type': 'application/json'}
+        (queued,) = client.post('/api/runs', content=raw, headers=headers).json()
+
+        run = _wait_finished(client, queued['id'])
+
+        assert run['score'] == 1.0
+        assert run['solution'] == solution.replace('\ud83d', '\N{REPLACEMENT CHARACTER}')
+
     def test_small_eval_shares_a_group(self, client: TestClient) -> None:
         # Gyms that are no starter examples: the API never lists an example's runs.
         body = {'environments': ['oss_python_fixes/empty_range', 'cyber/cve_2021_44228_log_triage']}

@@ -17,6 +17,7 @@ from deepgym.agents.providers import response_usage, stream_cut
 from deepgym.error_text import error_text
 from deepgym.harbor import HarborEnvironment
 from deepgym.integrations.verl import extract_code
+from deepgym.json_reading import whole_json
 from deepgym.models import Action, Environment, HarborConditions, Observation, RunResult
 from deepgym.sandbox import error_result
 from deepgym.traces import Provenance, Trace, TraceMessage, TraceStep, redact_trace
@@ -109,7 +110,7 @@ def grade_and_trace(
     if answer.response:
         messages = (
             TraceMessage(role='user', content=env.task if prompt is None else prompt),
-            TraceMessage(role='assistant', content=json_text(answer.response)),
+            TraceMessage(role='assistant', content=json_text(whole_json(answer.response))),
         )
         step = TraceStep(
             index=1,

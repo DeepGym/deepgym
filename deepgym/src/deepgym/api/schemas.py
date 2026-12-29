@@ -16,6 +16,7 @@ from deepgym.models import (
     MultiTurnEnvironment,
     Observation,
     VerifierMode,
+    WholeText,
     stated_difficulty,
 )
 from deepgym.reward_qa import VerifierAuditReport
@@ -96,7 +97,7 @@ class RunRequest(BaseModel):
     """Request body for a single episode run."""
 
     environment: APIEnvironment
-    model_output: str = Field(
+    model_output: WholeText = Field(
         ..., max_length=500_000, description='Model-generated solution source code.'
     )
 
@@ -104,7 +105,7 @@ class RunRequest(BaseModel):
 class RegisteredRunRequest(BaseModel):
     """Request body for running against a previously registered environment."""
 
-    model_output: str = Field(
+    model_output: WholeText = Field(
         ..., max_length=500_000, description='Model-generated solution source code.'
     )
 

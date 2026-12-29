@@ -26,6 +26,7 @@ from deepgym.exceptions import (
     SandboxUnreachableError,
 )
 from deepgym.harbor import HarborEnvironment
+from deepgym.json_reading import whole_text
 from deepgym.judge import JudgeJob
 from deepgym.key_check import check_key
 from deepgym.models import (
@@ -190,7 +191,8 @@ class DeepGym:
 
         Args:
             env: The environment specification.
-            model_output: Model-generated solution source code.
+            model_output: Model-generated solution source code. Half a character in it (a lone
+                surrogate, such as half an emoji) is graded as U+FFFD.
 
         Returns:
             A RunResult with score, pass/fail, stdout, stderr, timing, and
@@ -202,6 +204,7 @@ class DeepGym:
             )
         open_now.check_not_interrupted()
         env = route_single_run(env, kwargs)
+        model_output = whole_text(model_output)
         try:
             if hasattr(env, 'run_with_deepgym'):
                 return env.run_with_deepgym(self, model_output, **kwargs)  # type: ignore[return-value]

@@ -20,6 +20,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from typing import NamedTuple
 
 from deepgym.harmless_values import pressed_keys, record_id
+from deepgym.json_reading import whole_text
 from deepgym.known_tokens import KNOWN_TOKEN
 from deepgym.named_values import COLOUR, NamedValue, lines_with, named_values
 from deepgym.random_keys import WORD, aws_secrets, random_key
@@ -135,8 +136,7 @@ Found = str | Beside
 def decoded(code: str) -> str:
     """The character an escape's hex *code* spells (see U_HEX), half a character alone as
     U+FFFD: as a CLI event that holds one is stored (see json_reading.whole_characters)."""
-    halves = ''.join(chr(int(part, 16)) for part in code.split('\\u'))
-    return halves.encode('utf-16-le', 'surrogatepass').decode('utf-16-le', 'replace')
+    return whole_text(''.join(chr(int(part, 16)) for part in code.split('\\u')))
 
 
 def _high_entropy(value: str) -> bool:

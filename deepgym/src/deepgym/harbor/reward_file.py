@@ -9,7 +9,7 @@ import shlex
 import statistics
 
 from deepgym.exceptions import VerifierError
-from deepgym.json_reading import read_json
+from deepgym.json_reading import read_json, whole_json, whole_text
 from deepgym.models import SCORE_TOLERANCE, VerifierResult, checked_score
 from deepgym.sandboxes import ExecResult
 
@@ -65,7 +65,7 @@ def reward_result(listing: str, tests: ExecResult) -> VerifierResult:
         score=score,
         passed=score >= 1 - SCORE_TOLERANCE,
         details=f'{name}: {score:g}{mean} (tests/test.sh exit {tests.exit_code})',
-        reward_components=components,
+        reward_components=whole_json(components),  # after the mean: two names can become one
         metrics={'tests_exit_code': tests.exit_code},
     )
 
@@ -74,4 +74,4 @@ def _names(components: dict[str, float]) -> str:
     """The numbers' names, or how many they are where that is a line too long to read: the names
     are in the reward components."""
     many = len(components) > _NAMED
-    return f'its {len(components)} numbers' if many else ', '.join(components)
+    return f'its {len(components)} numbers' if many else whole_text(', '.join(components))

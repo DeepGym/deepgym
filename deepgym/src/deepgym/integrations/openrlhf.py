@@ -80,7 +80,7 @@ except ImportError as _exc:
         'FastAPI is required for the OpenRLHF integration. '
         'Install with: pip install "deepgym[server]"'
     ) from _exc
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from deepgym.answer_clock import AnswerClock, clocked
 from deepgym.core import DeepGym
@@ -88,6 +88,7 @@ from deepgym.error_text import error_text
 from deepgym.exceptions import VerifierError, error_type_for, is_infrastructure_failure
 from deepgym.integrations.reward import MaskedRate
 from deepgym.integrations.verl import extract_code
+from deepgym.json_reading import whole_text
 from deepgym.models import Environment, RunResult
 from deepgym.qa.evidence import first_line, why_unscored
 from deepgym.sandbox import build_run_result, error_result
@@ -136,7 +137,9 @@ MAX_REQUEST_CHARS = 64_000_000
 _TAIL = 256
 """Characters at the end of a prompt that locate the response when its front was cut."""
 
-_Text = Annotated[str, Field(max_length=MAX_TEXT_CHARS)]
+_Text = Annotated[str, Field(max_length=MAX_TEXT_CHARS), BeforeValidator(whole_text)]
+"""A text of a request. Half a character in it is replaced before its length is checked, which
+would refuse the whole request for it."""
 
 
 def _response(query: str, prompt: str) -> str | None:

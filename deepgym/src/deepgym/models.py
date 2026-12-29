@@ -12,10 +12,12 @@ from datetime import datetime, timezone
 from enum import Enum
 from functools import cached_property
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
-from typing import Any, Literal, get_args
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     JsonValue,
@@ -30,6 +32,7 @@ from pydantic import (
 from deepgym.exceptions import InvalidScoreError
 from deepgym.file_content import FileContent
 from deepgym.hidden_kept import HiddenKept
+from deepgym.json_reading import whole_json, whole_text
 from deepgym.local_reads import kept_by_repositories
 from deepgym.text_reading import read_text
 from deepgym.tools import HttpTool
@@ -605,6 +608,12 @@ _TEXT_ACTIONS = frozenset({'type', 'key'})
 _SCROLL_DIRECTIONS = frozenset({'up', 'down', 'left', 'right'})
 
 
+WholeText = Annotated[str, BeforeValidator(whole_text)]
+"""An answer's or an agent's text, with U+FFFD for each half a character (a lone surrogate, such
+as half an emoji), which UTF-8 can't hold: so a sandbox runs the text that the trace shows. It is
+replaced first, as pydantic refuses such a text for a field with a length limit."""
+
+
 class Action(BaseModel):
     """Represent an agent action.
 
@@ -616,7 +625,7 @@ class Action(BaseModel):
     action_type: ActionType = 'code'
     """What to do. ``done`` ends the episode."""
 
-    content: str = ''
+    content: WholeText = ''
     """Code, shell command, file contents, text to type, key chord ('ctrl+s'),
     scroll direction (up/down/left/right), or with ``done`` the agent's final reply."""
 
@@ -635,16 +644,18 @@ class Action(BaseModel):
     to_y: int | None = Field(default=None, ge=0)
     """Drag end y."""
 
-    path: str | None = None
+    path: WholeText | None = None
     """Target path for write_file, relative to the work directory."""
 
     amount: int = Field(default=1, ge=1, le=60)
     """Scroll clicks, or seconds for wait."""
 
-    tool: str | None = None
+    tool: WholeText | None = None
     """Name of the declared tool a tool action calls."""
 
-    arguments: dict[str, JsonValue] = Field(default_factory=dict)
+    arguments: Annotated[dict[str, JsonValue], AfterValidator(whole_json)] = Field(
+        default_factory=dict
+    )
     """A tool action's arguments; the session checks them against the tool's routes."""
 
     @model_validator(mode='after')

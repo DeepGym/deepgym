@@ -169,11 +169,12 @@ single-turn harness and the QA difficulty probe run the same code from an answer
    block that redefines `decode` alone runs the full one. A block defines a name with a
    top-level `def`, `async def` or `class` of that name, or a top-level assignment to it
    (plain, annotated, or the name in a tuple target), so `parse_amount = _parse_amount`
-   counts and an import does not. A block that the grader's Python rejects, for its syntax,
-   a null byte or a lone surrogate, counts only its `def`, `async def` and `class` lines at
-   column 0 whose next line that is not blank is indented. Every supported Python rejects a
-   null byte or a lone surrogate before it parses anything, so those blocks are read the same
-   way everywhere. A block that only a newer Python parses (a 3.12 f-string, or 3.14's
+   counts and an import does not. A block that the grader's Python rejects, for its syntax
+   or a null byte, counts only its `def`, `async def` and `class` lines at column 0 whose
+   next line that is not blank is indented. Every supported Python rejects a null byte
+   before it parses anything, so such a block is read the same way everywhere. Half a
+   character (a lone surrogate) is no reason to reject one: it is read as U+FFFD, as in the
+   code that runs. A block that only a newer Python parses (a 3.12 f-string, or 3.14's
    `except A, B:`) is read the same way on an older grader only for names defined by such a
    line outside a string. A name defined any other way, such as by an alias
    (`solve = _solve`) or by a one-line `def` with no indented line after it, counts only on a

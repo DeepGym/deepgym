@@ -22,7 +22,7 @@ from deepgym.agents.base import TerminationReason, TokenPrices
 from deepgym.dataset import DatasetCounts, DatasetManifest, DatasetSpec
 from deepgym.dataset.manifest import MAX_FOLDER_BYTES
 from deepgym.labels import SQLITE_MAX_INT, Label, LabelSource, LabelType, Name, TargetKind
-from deepgym.models import Action, ActionType, RunResult, Trajectory
+from deepgym.models import Action, ActionType, RunResult, Trajectory, WholeText
 from deepgym.qa.trace_checks import TraceCheck, TraceFinding
 from deepgym.review_queues import ReviewLabel
 from deepgym.sandboxes import Mode
@@ -157,7 +157,7 @@ class RunCreate(BaseModel):
 
     environments: list[str] = Field(min_length=1, max_length=50)
     mode: RunMode = 'local'
-    solution: str | None = None
+    solution: WholeText | None = None
     """Solution source; None runs each environment's reference solution."""
 
 

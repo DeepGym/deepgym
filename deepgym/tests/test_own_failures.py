@@ -156,7 +156,7 @@ def _cannot_run(backend: LocalBackend, command: str, *args: object) -> None:
 @pytest.mark.parametrize(
     ('action', 'kind'),
     [
-        (Action(action_type='write_file', path='a.txt', content='\ud800'), 'UnicodeEncodeError'),
+        (Action(action_type='write_file', path='a\0.txt', content='a'), 'ValueError'),
         (_WRITES, 'OSError'),
     ],
     ids=['a text it holds', 'a call into the sandbox'],

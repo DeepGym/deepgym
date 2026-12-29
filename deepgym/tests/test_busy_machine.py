@@ -194,6 +194,7 @@ def test_a_call_ends_only_by_a_last_look(tmp_path: Path, monkeypatch: pytest.Mon
     _pretend(monkeypatch, tell)
     solution = load_solution(_module(tmp_path, _SLEEPS))
     solution_runtime._clock._due = math.inf
+    del looks[1:]  # those of a slow load
     for _ in range(20):
         solution.f(0)
     assert len(looks) == 1

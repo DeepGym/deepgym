@@ -386,9 +386,15 @@ class LocalBackend:
         return _joined(self._run(command, timeout, None, data))
 
     def _run(
-        self, command: str, timeout: float, env: dict[str, str] | None, data: str | None = None
+        self,
+        command: str,
+        timeout: float,
+        env: dict[str, str] | None,
+        data: str | None = None,
+        fds: tuple[int, ...] = (),
     ) -> VerifierOutput:
-        """Run *command* with bash in the temp directory, keeping stdout and stderr apart.
+        """Run *command* with bash in the temp directory and with the open files *fds*, keeping
+        stdout and stderr apart.
 
         Raises:
             SandboxTimeoutError: If the command exceeds *timeout* seconds, with its stdout.
@@ -407,7 +413,7 @@ class LocalBackend:
                 cwd=self._dir,
                 env=proc_env,
                 start_new_session=True,
-                pass_fds=held.pass_fds,
+                pass_fds=(*held.pass_fds, *fds),
             )
             self._groups.add(proc.pid)
             held.release(proc.pid)
@@ -450,7 +456,7 @@ class LocalBackend:
             raise SandboxError(f'Failed to write {path}: {exc}') from exc
 
     def verify(self, code: str, timeout: int, env: dict[str, str] | None = None) -> VerifierOutput:
-        """Run verifier *code* inline; it shares the agent's user here.
+        """Run verifier *code*; it shares the agent's user here.
 
         Code it loads through ``deepgym_solution`` runs in the local judge's sandbox, which
         reads the runtime and the agent's working directory: the files the agent wrote.
@@ -463,13 +469,17 @@ class LocalBackend:
             'DEEPGYM_LIMIT': str(timeout),
             'DEEPGYM_POLICY_DIR': str(self._dir),
         }
-        command = _inline_python(self.python, code)
         # That code runs in here. The verifier's own temporary folder stays the agent's, since it
         # may look there for a file of the agent's.
         scratch = tempfile.mkdtemp(prefix='deepgym_scratch_')
         runtime['DEEPGYM_SCRATCH'] = os.path.realpath(scratch)
+        env = {**runtime, **(env or {})}
         try:
-            return self._run(command, timeout + DEADLINE_GRACE_S, {**runtime, **(env or {})})
+            with _nameless_file(code.encode('utf-8')) as script:
+                loader = f"exec(compile(open({script}, 'rb').read(), '<verifier>', 'exec'))"
+                # There are verifiers that use base64 and leave its import to this line.
+                command = f'{self.python} -I -c "import base64;{loader}"'
+                return self._run(command, timeout + DEADLINE_GRACE_S, env, fds=(script,))
         finally:
             delete_folder(scratch)
 
@@ -2743,15 +2753,24 @@ def _reported(executed: ExecutionResult) -> VerifierOutput:
     return VerifierOutput(executed.exit_code, executed.verifier_result.model_dump_json(), '')
 
 
-def _inline_python(python: str, code: str) -> str:
-    """Build a command that runs *code* isolated (-I) without writing it to disk.
+@contextmanager
+def _nameless_file(content: bytes) -> Iterator[int]:
+    """Open a file that holds *content*, for a program that gets it by its number.
 
-    Verifiers never touch the sandbox filesystem, so an agent process can't swap
-    the file between upload and execution.
+    A command line is too short for a long verifier (on Linux an argument has 128 KB at most), and
+    a file with a name is one that the agent's processes could swap.
     """
-    encoded = base64.b64encode(code.encode('utf-8')).decode('ascii')
-    loader = f"import base64;exec(compile(base64.b64decode('{encoded}'),'<verifier>','exec'))"
-    return f'{python} -I -c "{loader}"'
+    import fcntl  # Unix only, like the local sandboxes
+
+    with tempfile.TemporaryFile() as file:
+        file.write(content)
+        file.seek(0)
+        # Above the standard files' numbers, in case this process has closed its own.
+        fd = fcntl.fcntl(file, fcntl.F_DUPFD_CLOEXEC, 3)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
 
 
 def _signals_done(output: str) -> bool:

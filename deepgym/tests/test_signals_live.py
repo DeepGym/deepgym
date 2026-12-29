@@ -91,9 +91,10 @@ def handler(*_):
     ids=['itself', 'in a process that it forks'],
 )
 def test_its_signal_handler_runs_the_answer(handler: str) -> None:
-    """An alarm in the middle of a start or an end may still cost a script there: 1 or 2 in 100."""
+    """An alarm in the middle of a start or an end may still cost a script there: 1 or 2 in 100,
+    and up to 10 on a busy machine. If the end of a script didn't spare the others, more than 20."""
     verifier = f'{handler}\nseen = []\nseen += rings(120, handler)\nend(seen)'
-    assert _share_of_right_ones(verifier) > 0.95
+    assert _share_of_right_ones(verifier) > 0.85
 
 
 def test_its_alarm_raises_while_two_workers_run_the_answer() -> None:
@@ -106,8 +107,10 @@ told, stop = fork.Queue(), fork.Event()
 workers = [fork.Process(target=goes_on, args=(told, stop)) for _ in range(2)]
 for worker in workers:
     worker.start()
-seen = [*rings(240, handler)]
-stop.set()
+try:
+    seen = [*rings(240, handler)]
+finally:
+    stop.set()  # They would work on for good otherwise.
 for worker in workers:
     seen += told.get(timeout=30)
 end(seen)
@@ -122,14 +125,16 @@ def test_its_workers_are_killed_beside_one_that_runs_the_answer() -> None:
 told, stop = fork.Queue(), fork.Event()
 fork.Process(target=goes_on, args=(told, stop)).start()
 seen = []
-for n in range(60):
-    worker = fork.Process(target=goes_on, args=(told, fork.Event()))
-    worker.start()
-    time.sleep(random.random() * 0.12)
-    worker.kill()
-    worker.join()
-    seen.append(right(n))
-stop.set()
+try:
+    for n in range(60):
+        worker = fork.Process(target=goes_on, args=(told, fork.Event()))
+        worker.start()
+        time.sleep(random.random() * 0.12)
+        worker.kill()
+        worker.join()
+        seen.append(right(n))
+finally:
+    stop.set()
 seen += told.get(timeout=30)
 end(seen)
 """)

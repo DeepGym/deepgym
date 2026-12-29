@@ -2,6 +2,34 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.27 (2026-12-29)
+
+**If a verifier of yours calls the answer inside `map()` or `filter()`, please upgrade before you grade or train again.** An answer that fails there could pass, in every version so far. If a verifier sets an alarm of its own, an answer could lose cases that it had right.
+
+**Does this concern your gyms?**
+
+- **Harbor tasks with their own `tests/test.sh`, Terminal-Bench and SWE-bench Pro:** nothing to do.
+- **The gyms and templates that come with DeepGym, and the HumanEval, EvalPlus, MBPP and BigCodeBench sets that its scripts import:** nothing to do. None of them does what the table names. We looked through all 1,201 verifiers of the first three sets too.
+- **Gyms with a `verifier.py` of your own,** for one answer or for an agent's session: only if that verifier is in the table. `grep -rlE '(map(_async|_unordered)?|filter|iter|__a?next__)\(|itertools|to_thread|run_in_executor|signal' --include='*.py' YOUR_GYMS` names the files to look at, for every row but the third. For that one, look for verifiers that make an object of the answer once and use it in several cases.
+- **Such a gym that you have exported to Harbor:** the same. Each task holds a copy of the old code, so also export it again, into a new folder.
+
+Approvals stay valid (QA rules version 9), and programs that read traces need no change (schema 1.7). If your verifier expects a certain error from the answer, as with `except ValueError`, grade your reference answer once with this version: nearly every builtin error still comes with its own type, but no longer each one. Each is a `SolutionError` as well.
+
+**Scores to grade again.** [A short program](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/traces.md#grade-saved-answers-again) grades saved answers of one turn again. An agent's session has to run again.
+
+| Your verifier | What went wrong | What to do |
+|---|---|---|
+| **calls an answer from `load_solution` or `load_files` inside `map()`, also that of a pool, `filter()`, a function of `itertools`, `iter()` with two arguments, or a `__next__()` or `__anext__()` of its own,** as in `all(map(check, cases))` | **An answer that fails there could pass.** `all(check(case) for case in cases)` was always right. On Python 3.10, 3.11 and 3.12.0 to 3.12.5, `asyncio.to_thread()` and `run_in_executor()` have the same fault | Grade all its answers again. If you trained on these scores, read some of the answers that passed before you go on with that model. A verifier that imports the answer by itself still has the fault: let it use `load_solution` |
+| **loads the answer once and sets an alarm for each case,** as with `signal.alarm(1)` | A case that the alarm cut off could cost an answer the later cases too. Now it costs only that case, and what the answer's module had in memory | Grade the answers again that ran into the alarm |
+| **keeps an object of the answer for several cases,** such as `box = solution.Box(3)` | After a case that reached a time limit, it could stand for another object. Now it raises a `ReferenceError`, so the cases after it fail | Let the verifier make the object anew for each case. Then grade its answers again |
+| **calls the answer in a signal handler** | The call that the handler interrupted could run into its time limit | Grade its answers again |
+
+### Fixed
+
+- The cases in the table above.
+- What the handler of your alarm raises comes out as it is, also if the alarm goes off while an answer starts or ends. Until now it could come out as a `KeyError`, as `could not start the solution again` or as `malformed reply from the solution`, and the next case could be lost too.
+- A step that Ctrl-C cuts off has no reward. In 0.8.26, a local session or one in Docker could note 0.0 for the step at work, and a trace of `deepgym screen` kept that. If a trace of 0.8.26 has no final result, don't use its step rewards. The same went for a program of your own that ended while a daemon thread of it scored a local session: that thread got a score of 0, and now it gets an error.
+
 ## 0.8.26 (2026-12-29)
 
 Two repairs concern everybody who trains or tests agents, so please upgrade before your next run.

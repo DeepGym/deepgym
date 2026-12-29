@@ -50,7 +50,8 @@ for module, functions in FUNCTIONS_OF_UNIX.items():
 for name in 'fcntl grp posix pwd pty resource syslog termios tty'.split():
     sys.modules[name] = None
 sys.platform, os.name, shutil.which = 'win32', 'nt', lambda *asked, **more: None
-pathlib.WindowsPath = pathlib.PosixPath  # what a Path is now
+# What a Path is now, in the module that has the class: Python 3.13 keeps it in one of its own.
+vars(sys.modules[pathlib.Path.__module__])['WindowsPath'] = pathlib.PosixPath
 """
 
 

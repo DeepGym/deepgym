@@ -1,14 +1,16 @@
 """JSON nested deeper than Python's stack is walked, redacted and copied without a
 RecursionError: a CLI event or a tool record can nest that deep and still parse."""
 
+import json
 import sys
+from bisect import bisect
 
 from pydantic import JsonValue, SecretStr
 
 from deepgym.json_redaction import redact_json
 from deepgym.json_walk import map_json
 from deepgym.redaction import redactor
-from deepgym.tools import HttpRoute, HttpTool, redact
+from deepgym.tools import REDACTED, HttpRoute, HttpTool, redact
 
 SECRET = 'a-secret-value-0123'
 DEPTH = sys.getrecursionlimit() * 3
@@ -70,7 +72,16 @@ def test_redact_json_matches_a_key_split_over_two_events() -> None:
     assert SECRET[:9] not in str(first) and SECRET[9:] not in str(second)
 
 
+def _refused(levels: int) -> bool:
+    try:
+        json.loads('[' * levels + ']' * levels)
+    except RecursionError:
+        return True
+    return False
+
+
 def test_a_tool_record_deeper_than_the_stack_still_hides_the_credential() -> None:
+    """Also one that Python reads and can't write: from 3.14 on, it reads deeper than it writes."""
     tool = HttpTool(
         name='api',
         description='d',
@@ -78,5 +89,7 @@ def test_a_tool_record_deeper_than_the_stack_still_hides_the_credential() -> Non
         routes=(HttpRoute(method='GET', path='/'),),
         headers={'X-Key': SecretStr(SECRET)},
     )
-    record = '{"request": ' + '[' * DEPTH + f'"{SECRET}"' + ']' * DEPTH + '}'
-    assert SECRET not in redact(record, [tool])
+    refused = bisect(range(1_000_000), False, key=_refused)
+    for depth in (DEPTH, refused - 100):  # redact itself needs some of the stack
+        record = '{"request": ' + '[' * depth + f'"{SECRET}"' + ']' * depth + '}'
+        assert redact(record, [tool]) == record.replace(SECRET, REDACTED)

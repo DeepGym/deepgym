@@ -136,9 +136,17 @@ class Process:
 
     def kill_script(self) -> None:
         """Kill the script's bash alone: what it started runs on."""
+        while self._starts_more():
+            time.sleep(0.001)
         with contextlib.suppress(ProcessLookupError):
             os.kill(self.pid, signal.SIGKILL)
         self._bash.wait()
+
+    def _starts_more(self) -> bool:
+        """Whether the script's bash is at work, and does not yet wait for what it started. On a
+        busy machine, the first program of a pipeline can sleep before the last one is started."""
+        ps = ['ps', '-o', 'stat=', '-p', str(self.pid)]
+        return subprocess.run(ps, capture_output=True, text=True).stdout.startswith(('R', 'D', 'U'))
 
     def kill_at_deadline(self) -> None:
         """Kill the script's bash alone, as E2B's daemon does at the stream's deadline, and

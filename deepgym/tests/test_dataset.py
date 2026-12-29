@@ -1612,7 +1612,7 @@ def test_a_mismatch_lists_its_problems_and_pickles(tmp_path: Path) -> None:
 
 
 def test_a_manifest_nested_too_deep_is_not_json(tmp_path: Path) -> None:
-    (tmp_path / MANIFEST).write_text('[' * 100_000)
+    (tmp_path / MANIFEST).write_text('[' * 1_000_000)
 
     with pytest.raises(DeepGymError, match='is not JSON with unique keys: nested too deep to read'):
         verify_dataset(tmp_path)

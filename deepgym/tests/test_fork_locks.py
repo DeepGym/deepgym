@@ -152,33 +152,37 @@ def test_what_a_verifier_tells_its_watcher_waits_in_no_buffer() -> None:
 _HOLDS = {
     'a start': """
 import _posixsubprocess
-real = _posixsubprocess.fork_exec
-_posixsubprocess.fork_exec = subprocess._fork_exec = slow  # Python 3.10 uses the first name.
+start = slow(_posixsubprocess.fork_exec)
+_posixsubprocess.fork_exec = subprocess._fork_exec = start  # Python 3.10 uses the first name.
+os.posix_spawn = slow(os.posix_spawn)  # Python 3.13 and later start some programs with it.
 """,
     'the first use of tempfile': (
-        'real, tempfile._get_default_tempdir = tempfile._get_default_tempdir, slow'
+        'tempfile._get_default_tempdir = slow(tempfile._get_default_tempdir)'
     ),
     'an import': """
 import ast, fcntl, hashlib
 from importlib.machinery import ModuleSpec
-real = lambda *_: None
+load = slow(lambda module: None)
 those = {name: sys.modules.pop(name) for name in ('ast', 'fcntl', 'hashlib')}
-loader = types.SimpleNamespace(create_module=lambda spec: those[spec.name], exec_module=slow)
+loader = types.SimpleNamespace(create_module=lambda spec: those[spec.name], exec_module=load)
 find = lambda name, *_: ModuleSpec(name, loader) if name in those else None
 sys.meta_path.insert(0, types.SimpleNamespace(find_spec=find))
 """,
 }
-"""How to hold a thread there. The program that starts has a pipe then that Popen waits for."""
+"""How to hold a thread there. A program that starts by fork_exec has a pipe then that Popen waits
+for."""
 _FORKS_DURING_IT = """
 import os, select, subprocess, sys, tempfile, threading, time, types
 from deepgym import solution_runtime as runtime
 
-def slow(*args):
-    done = real(*args)
-    begun.set()
-    forks.wait(10)
-    time.sleep(0.3)  # The fork has begun by then.
-    return done
+def slow(real):
+    def held(*given, **more):
+        done = real(*given, **more)
+        begun.set()
+        forks.wait(10)
+        time.sleep(0.3)  # The fork has begun by then.
+        return done
+    return held
 
 begun, forks = threading.Event(), threading.Event()
 runtime._filter = lambda: b'for bwrap'

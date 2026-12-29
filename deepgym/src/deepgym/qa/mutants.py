@@ -39,8 +39,8 @@ from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from decimal import Decimal
-from itertools import combinations
-from os.path import commonprefix
+from itertools import combinations, takewhile
+from operator import eq
 
 from pydantic import BaseModel, ConfigDict
 
@@ -220,7 +220,7 @@ def _short(node: ast.AST) -> str:
 
 def _position(reference: str, edited: str) -> str:
     """Where *edited* first differs from *reference*: 'line L column C', counted from 1."""
-    at = len(commonprefix((reference, edited)))
+    at = sum(takewhile(bool, map(eq, reference, edited)))
     breaks = [found.end() for found in re.finditer(r'\r\n?|\n', reference[:at])]
     return f'line {len(breaks) + 1} column {at - (breaks[-1] if breaks else 0) + 1}'
 

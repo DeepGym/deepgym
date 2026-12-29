@@ -20,9 +20,10 @@ from deepgym.traces.schema import TraceMessage
 from tests.test_cli_runtime import request
 from tests.test_sandboxes import _USERS, FakeSandbox
 
-DEEP = '{"a": ' + '[' * 100_000 + ']' * 100_000 + '}'
-"""A JSON line 100,000 levels deep: Python's reader raises RecursionError on it."""
-PRINTS_DEEP = """print('{"a": ' + '[' * 100_000 + ']' * 100_000 + '}')\n"""
+DEEP = '{"a": ' + '[' * 1_000_000 + ']' * 1_000_000 + '}'
+"""A JSON line a million levels deep: Python's reader raises RecursionError on it. From Python 3.14
+on it reads as deep as the stack allows, 100,000 levels with 16 MB."""
+PRINTS_DEEP = """print('{"a": ' + '[' * 1_000_000 + ']' * 1_000_000 + '}')\n"""
 """A verifier that prints DEEP without reading the agent's output."""
 PRINTS_ANSWER = 'print(open("answer.txt").read())\n'
 """A verifier that prints the agent's answer.txt: what it prints came from the agent."""
@@ -90,7 +91,7 @@ def test_a_deep_line_of_cli_output_is_kept_as_text() -> None:
     assert redact_output(DEEP, redactor(())) == DEEP
 
 
-@pytest.mark.parametrize('levels', [300, 2000, 100_000])
+@pytest.mark.parametrize('levels', [300, 2000, 1_000_000])
 def test_a_deep_cli_event_counts_but_is_kept_as_text(
     monkeypatch: pytest.MonkeyPatch, levels: int
 ) -> None:

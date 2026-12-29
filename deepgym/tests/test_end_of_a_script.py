@@ -18,7 +18,7 @@ from deepgym import solution_runtime
 from deepgym.solution_runtime import SolutionTimeoutError, run_solution
 
 
-def _refuses(pid: int) -> int:
+def _refuses(pid: int, flags: int = 0) -> int:
     raise OSError(errno.ENOSYS, 'not here')
 
 
@@ -29,6 +29,8 @@ def pidfd(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> st
         monkeypatch.setattr(os, 'pidfd_open', _refuses, raising=False)
     elif request.param == 'unknown':
         monkeypatch.delattr(os, 'pidfd_open', raising=False)
+        # From 3.15 on, Python's own subprocess asks for one too, unless it knew none at its start.
+        monkeypatch.setattr(subprocess, '_CAN_USE_PIDFD_OPEN', False, raising=False)
     return request.param
 
 

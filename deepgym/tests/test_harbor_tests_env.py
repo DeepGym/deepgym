@@ -236,6 +236,21 @@ def test_on_the_machine_of_another_agent_only_roots_places_count() -> None:
     assert lost(remark) == 'part of PATH, SETTINGS'
 
 
+def test_files_of_one_folder_need_one_look(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folders = [tmp_path / name for name in ('closed', 'open', 'shut')]
+    for folder in folders:
+        folder.mkdir()
+        for name in 'abc':
+            (folder / f'{name}.jar').touch()
+    backend, _ = local_box_backend(tmp_path, monkeypatch)
+    looks = tmp_path / 'looks'
+    check = f'import sys; print(file=open({str(looks)!r}, "a")); sys.exit("open" in sys.argv[1])'
+    monkeypatch.setattr(session_module, '_SEALED_PATH_CHECK', check)
+    paths = [str(path) for folder in folders for path in sorted(folder.iterdir())]
+    assert backend.only_roots(paths) == [path for path in paths if 'open' not in path]
+    assert looks.read_text() == '\n' * len(folders)
+
+
 def test_a_file_is_only_roots_with_what_is_beside_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

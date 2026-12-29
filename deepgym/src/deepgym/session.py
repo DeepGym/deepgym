@@ -964,12 +964,14 @@ class SandboxBackend:
 
     def only_roots(self, paths: Sequence[str]) -> list[str]:
         """Those of *paths* that nobody but root can change, a folder with what is right in it and
-        a file with what is beside it."""
+        a file with what is beside it. For files that follow each other in one folder it looks once,
+        as a variable such as CLASSPATH can name hundreds."""
         check = f'{self.python} -I -c {shlex.quote(_SEALED_PATH_CHECK)} "$folder"'
         found = self.exec_trusted(
-            f'for path in {shlex.join(paths)}; do folder=$path; '
+            f'last=; for path in {shlex.join(paths)}; do folder=$path; '
             'if [ -e "$path" ] && [ ! -d "$path" ]; then folder=${path%/*}/; fi; '
-            f'if {check} >/dev/null 2>&1; then printf "%s\\0" "$path"; fi; done',
+            f'if [ "$folder" != "$last" ]; then {check} >/dev/null 2>&1; sealed=$?; fi; '
+            'last=$folder; if [ $sealed = 0 ]; then printf "%s\\0" "$path"; fi; done',
             60,
         )
         if found.exit_code:

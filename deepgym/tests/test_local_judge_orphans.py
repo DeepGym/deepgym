@@ -139,6 +139,20 @@ def test_a_held_command_runs_only_once_its_group_is_watched(tmp_path: Path, rele
     assert mark.exists() == released
 
 
+def test_the_pipe_that_holds_a_command_is_closed_once_it_runs_and_only_once() -> None:
+    """What its host opens after that can get the same number, and stays open."""
+    with Held(['true']) as held:
+        proc = subprocess.Popen(held.argv, pass_fds=held.pass_fds, start_new_session=True)
+        held.release(proc.pid)
+        with pytest.raises(OSError, match='Bad file descriptor'):
+            os.fstat(*held.pass_fds)
+        ours = os.pipe()
+    for fd in ours:
+        os.close(fd)
+
+    assert proc.wait(timeout=30) == 0
+
+
 def test_a_command_finds_an_empty_input_if_its_host_has_closed_its_own(tmp_path: Path) -> None:
     """It has the pipe then that held it back, which must not stay open while it runs."""
     read = tmp_path / 'read'

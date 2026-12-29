@@ -60,6 +60,7 @@ loopback forwarder (``--forward``), judge confiner (``--confine``) and solution 
 
 from __future__ import annotations
 
+import _thread  # An alarm that goes off in threading.Thread.start can raise a KeyError there.
 import atexit
 import base64
 import builtins
@@ -70,11 +71,12 @@ import errno
 import functools
 import gc
 import importlib.util
+import itertools
 import json
 import math
 import os
-import queue
 import re
+import select
 import selectors
 import shlex
 import signal
@@ -204,7 +206,7 @@ def _encode(obj: Any, handles: dict[int, Any] | None, depth: int = 0) -> Any:
         return {'$h': obj._handle}
     if handles is None:
         raise TypeError(f'cannot send {kind.__name__} to the solution; use plain data')
-    handle = len(handles) + 1
+    handle = next(reversed(handles)) + 1  # after the last one
     handles[handle] = obj
     return {'$h': handle, 'type': kind.__name__}
 
@@ -371,9 +373,8 @@ def _share_with_solution(workdir: str) -> None:
             *((d, no_follow | os.O_DIRECTORY, 0o777) for d in dirs),
             *((f, no_follow, None) for f in files),
         ]:
-            try:
-                fd = os.open(name, flags, dir_fd=dir_fd)
-            except OSError:
+            fd = _ask(functools.partial(os.open, name, flags, dir_fd=dir_fd))
+            if fd is None:
                 continue
             try:
                 os.fchmod(fd, mode if mode is not None else os.fstat(fd).st_mode | 0o644)
@@ -385,8 +386,7 @@ def _open_by_path(stream: IO[bytes]) -> None:
     """Let a solution that runs as a user of its own open *stream* by path too, such as /dev/stdin.
     It is the judge's, and the solution has it open already."""
     if _isolation()['kind'] == 'user':
-        with contextlib.suppress(OSError):  # not every kernel has a mode for a pipe
-            os.fchmod(stream.fileno(), 0o666)
+        _ask(lambda: os.fchmod(stream.fileno(), 0o666))  # Not every kernel has a mode for a pipe.
 
 
 def _output_file() -> IO[bytes]:
@@ -548,11 +548,11 @@ long."""
 def _filter() -> bytes:
     """What :func:`_one_sandbox` gives for this machine if bubblewrap can set it: it slows no
     solution."""
-    try:
-        with open(_SLOWS, encoding='utf-8') as said:
-            slows = 'seccomp' in said.read()
-    except OSError:
+    said = _ask(lambda: _read(_SLOWS))
+    if said is None:
         slows = [int(number) for number in re.findall(r'\d+', os.uname().release)[:2]] < [5, 16]
+    else:
+        slows = 'seccomp' in said
     return b'' if slows else _one_sandbox(os.uname().machine)
 
 
@@ -717,7 +717,7 @@ def _relay(listener: socket.socket, connect: Callable[[], socket.socket]) -> Non
                 client, _ = listener.accept()
                 threading.Thread(target=splice, args=(client,), daemon=True).start()
 
-    threading.Thread(target=accept, daemon=True).start()
+    _thread.start_new_thread(accept, ())
 
 
 # Run as a prefix: the command (argv[1:]) and whatever it runs may start no processes.
@@ -818,9 +818,8 @@ def _loopback(port: int | None) -> Iterator[list[str]]:
             _relay(listener, lambda: socket.create_connection(('127.0.0.1', port)))
             yield [_python(), *_runtime_argv('--forward', str(port), path)]
     finally:
-        with contextlib.suppress(OSError):
-            os.unlink(path)
-            os.rmdir(socket_dir)
+        _ask(lambda: os.unlink(path))
+        _ask(lambda: os.rmdir(socket_dir))
 
 
 def _scratch_dir() -> str:
@@ -889,11 +888,10 @@ def _announce() -> None:
     global _announced
     mark = _TOLD.get('DEEPGYM_CONSULTED')
     if mark and not _announced:
-        _announced = True
         # Straight to the stdout file, past any capture of sys.stdout, after what was printed.
-        with contextlib.suppress(AttributeError, OSError, ValueError):
-            sys.__stdout__.flush()
+        _ask(lambda: sys.__stdout__.flush())
         os.write(1, f'\n{mark}\n'.encode())
+        _announced = True
 
 
 def _fill_standard_files() -> None:
@@ -907,8 +905,7 @@ def _fill_standard_files() -> None:
 def _say(line: str) -> None:
     """Write *line* to the judge's stderr, which the run's result holds. It is left out if the
     verifier has closed that: a print would raise an error, or fail again as the verifier ends."""
-    with contextlib.suppress(OSError):
-        os.write(2, f'{line}\n'.encode())
+    _ask(lambda: os.write(2, f'{line}\n'.encode()))
 
 
 def consulted() -> bool:
@@ -1004,6 +1001,8 @@ def _launching() -> Iterator[None]:
     try:
         yield
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        if _by_a_handler(exc):
+            raise
         if not _consulted and getattr(exc, 'errno', None) == errno.ENOSPC:
             raise SandboxFullError(str(exc)) from exc
         raise _launch_failure(str(exc)) from exc
@@ -1100,9 +1099,15 @@ def _sweep_solver_user(*ended: int, alone: bool = False) -> None:
         env = _launchers_env()  # The rest of the judge's variables are its alone.
         # Its input is the file with the lock, which so stays locked until it has ended. Perhaps
         # nobody waits for it by then: this process was killed, or cut off by the verifier's alarm.
-        subprocess.run(
-            [*spec['prefix'], *kill], stdin=_in_line(), env=env, capture_output=True, check=False
-        )
+        # Then it goes on. subprocess.run would end it, or fail to as it is another user's.
+        with subprocess.Popen(
+            [*spec['prefix'], *kill],
+            stdin=_in_line(),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=env,
+        ):
+            pass
 
 
 _KILL_S = 5
@@ -1191,12 +1196,15 @@ def _lock(folder: str, until: contextlib.ExitStack) -> bool:
 
 
 def _leave_line() -> None:
-    """In a process that such a handler forks: hold nobody back. And wait for nobody until the lock
-    was free once, as its parent may wait for this process while it has it."""
+    """In a process that such a handler forks: hold nobody back. If its parent has the lock, wait
+    for nobody until that was free once, as the parent may wait for this process meanwhile."""
     global _may_wait
     if file := _in_line():
-        file.close()
-        _may_wait = False
+        import fcntl
+
+        with file, contextlib.suppress(BlockingIOError):  # Another process has it.
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _may_wait = False
 
 
 if hasattr(os, 'register_at_fork'):
@@ -1241,10 +1249,8 @@ def _since(pid: int) -> str:
 def _kill(proc: subprocess.Popen, *, alone: bool = False) -> None:
     """Kill an isolated process as :func:`_kill_group` does, and reap it."""
     _kill_group(proc.pid, alone=alone)
-    with contextlib.suppress(Exception):
-        proc.kill()
-    with contextlib.suppress(Exception):
-        proc.wait(timeout=5)
+    _ask(proc.kill)
+    _ask(lambda: proc.wait(timeout=5))
 
 
 def _wait_for_the_rest(process_1: int | None) -> None:
@@ -1813,18 +1819,37 @@ def _ask(system: Callable[[], _Told]) -> _Told | None:
     except ImportError:  # a Python without ctypes, say
         return None
     except Exception as exc:
-        if _raised_by(exc) is not globals():
-            raise  # by a verifier's own alarm
+        if _by_a_handler(exc):
+            raise
         return None
 
 
-def _raised_by(exc: Exception) -> dict[str, Any]:
-    """The names of the module that has raised *exc*. Whoever catches it may not keep the traceback:
-    that holds all who have called it, and so the module that one of them has started."""
+def _code_of(handler: Callable) -> CodeType | None:
+    """What runs as *handler* is called, or None if that is not Python."""
+    handler = handler.func if isinstance(handler, functools.partial) else handler
+    return getattr(handler, '__code__', None) or getattr(type(handler).__call__, '__code__', None)
+
+
+def _by_a_handler(exc: BaseException) -> bool:
+    """Whether a signal handler of the verifier has raised *exc*, as one for an alarm does. That has
+    to come out as it is, at whatever moment.
+
+    It is one of those that are set. One that is no longer set, as it may set another itself, is
+    known by an argument: only a handler is given the frame that called it.
+
+    Whoever catches *exc* may not keep its traceback: that holds all who have called it, and so the
+    module that one of them has started."""
+    handlers = map(signal.getsignal, signal.valid_signals())
+    codes = {_code_of(handler) for handler in handlers if callable(handler)}
     where = exc.__traceback__
     while where.tb_next:
-        where = where.tb_next
-    return where.tb_frame.f_globals
+        caller, where = where.tb_frame, where.tb_next
+        if where.tb_frame.f_code in codes:
+            return True
+        for given in where.tb_frame.f_locals.values():
+            if given is caller or (type(given) is tuple and any(each is caller for each in given)):
+                return True
+    return False
 
 
 def _linux_usage(roots: Iterable[int], beside: Iterable[int]) -> _Usage:
@@ -2108,11 +2133,12 @@ def _witness_id(path: str) -> str | None:
     """
     if _TOLD.get('DEEPGYM_WITNESS') != '1':
         return None
-    try:
+
+    def look() -> str:
         with open(path, 'rb') as handle:
             return file_witness_id('solution.py', handle.read())
-    except OSError:
-        return None
+
+    return _ask(look)
 
 
 class _FileCalls:
@@ -2312,9 +2338,7 @@ def _run_solution(
                 _watch_group(proc.pid)
                 if input is not None:
                     _open_by_path(proc.stdin)
-                    feed = threading.Thread(target=_feed, args=(proc.stdin, input.encode()))
-                    feed.daemon = True
-                    feed.start()
+                    _thread.start_new_thread(_feed, (proc.stdin, input.encode()))
         with _held(proc, meter):
             _await_start(proc, up, meter, err)
             with _launching():
@@ -2359,8 +2383,7 @@ def _end_of(proc: subprocess.Popen) -> Iterator[Callable[[float], bool]]:
     with contextlib.ExitStack() as stack:
         wait_for_it: Callable[[float], object] = proc.wait
         # Not on macOS, on a Linux before 5.3, or with too many files open.
-        with contextlib.suppress(AttributeError, OSError):
-            fd = os.pidfd_open(proc.pid)
+        if (fd := _ask(lambda: os.pidfd_open(proc.pid))) is not None:
             stack.callback(os.close, fd)
             end = stack.enter_context(selectors.PollSelector())
             end.register(fd, selectors.EVENT_READ)
@@ -3047,8 +3070,38 @@ class _Turns:
             self._here.discard(thread)
 
 
+class _Replies:
+    """What a server writes, line by line, as its reader thread takes it in, then None.
+
+    An alarm of the verifier may cut off whoever waits for one, at any moment. A ``queue.Queue``
+    could then stay locked for good. And in Python 3.12 or older, a ``queue.SimpleQueue`` waits for
+    the next line without end if a signal comes shortly before its time is up.
+    """
+
+    def __init__(self) -> None:
+        self._lines: collections.deque[str | None] = collections.deque()
+        self._none_is_new = threading.Lock()
+        self._none_is_new.acquire()
+
+    def put(self, line: str | None) -> None:
+        self._lines.append(line)
+        with contextlib.suppress(RuntimeError):  # Nobody has looked since the last one came.
+            self._none_is_new.release()
+
+    def get(self, wait: float) -> str | None:
+        """Take the next one, which may come within *wait* seconds.
+
+        Raises:
+            IndexError: If none does.
+        """
+        if not self._lines:
+            self._none_is_new.acquire(timeout=wait)
+        return self._lines.popleft()
+
+
 class _Runner:
-    """One solution-side server process, restarted after a timeout or crash.
+    """One solution-side server process, restarted after a timeout, a crash or a call that an alarm
+    of the verifier has cut off.
 
     The module, and each function and object of it, holds this. Once the verifier has none of them
     any more, the next load ends the process. A verifier that loads the answer anew for each case
@@ -3065,13 +3118,18 @@ class _Runner:
         self._judge = 0
         """The process that has started the server. One that it forks has a copy of this."""
         self._meter: _Meter
-        self._replies: queue.Queue[str | None] = queue.Queue()
+        self._replies: _Replies
+        self._early: dict[int, dict] = {}
+        """Replies that came while a signal handler's call waited for its own, or that call did."""
         self._next_id = 0
+        self._ready = self._starting = self._sending = False
+        """Whether the server has loaded the solution and is at no call now, whether it is being
+        started, and whether it may have only a part of a request so far."""
         self.turns = _Turns()
         """For who calls: a server works on one call at a time."""
         self.exports: dict[str, str] = {}
         try:
-            _until_it_starts(self._start)
+            self._start_again()
         except BaseException:  # So there is no module that anybody could hold.
             self.close()
             raise
@@ -3085,6 +3143,21 @@ class _Runner:
     def _is_own(self) -> bool:
         """Whether there is a server, and this process has started it."""
         return self._proc is not None and self._judge == os.getpid()
+
+    def _start_again(self) -> None:
+        """Have a server that is ready. If an alarm of the verifier cuts this off, the next call
+        does it again."""
+        self._ready, self._starting = False, True
+        try:
+            if self._is_own():
+                if self._proc.poll() is None:
+                    self._dead()
+                else:  # It keeps its meter, as what it left behind may still be at work.
+                    self._proc.stdin.close()
+            _until_it_starts(self._start)
+            self._ready = True
+        finally:
+            self._starting = False
 
     def _start(self) -> None:
         global _consulted
@@ -3111,7 +3184,7 @@ class _Runner:
                 command.append(workdir)
             if _guard:
                 command = [_python(), '-I', '-S', '-c', _guard + _EXEC, *command]
-            proc = self._proc = _popen(
+            proc = _popen(
                 _launch_argv(command, workdir, as_process_1=bool(_guard)),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -3120,17 +3193,15 @@ class _Runner:
                 env=_launchers_env(),
                 start_new_session=True,
             )
-            launcher, self._judge = proc.stderr, os.getpid()
-            self._meter = _Meter(self._proc.pid)
+            launcher, meter = proc.stderr, _Meter(proc.pid)
+            self._judge, self._meter, self._proc = os.getpid(), meter, proc
             try:
-                _watch_group(self._proc.pid)
+                _watch_group(proc.pid)
                 # Requests are written without blocking, so a server that stops reading
                 # can't hold a call past its deadline (see _write).
-                os.set_blocking(self._proc.stdin.fileno(), False)
-                self._replies = queue.Queue()
-                reader = threading.Thread(target=self._read, args=(self._proc, self._replies))
-                reader.daemon = True
-                reader.start()
+                os.set_blocking(proc.stdin.fileno(), False)
+                self._replies, self._early = _Replies(), {}
+                _thread.start_new_thread(self._read, (proc, self._replies))
             except BaseException:
                 with proc.stdout, launcher:
                     self._dead()
@@ -3141,8 +3212,8 @@ class _Runner:
         ready, end = None, time.monotonic() + _LOAD_TIMEOUT_S
         with launcher:  # It has nothing more to say once the server has reported in.
             while _may_yet_start(end):
-                with contextlib.suppress(queue.Empty):
-                    ready = self._replies.get(timeout=_LOOK_S)
+                with contextlib.suppress(IndexError):
+                    ready = self._replies.get(_LOOK_S)
                     break
             if ready != _READY:
                 self._dead()
@@ -3154,7 +3225,7 @@ class _Runner:
         _clock.started(self._meter)
         _consulted = True
         _announce()
-        load: dict[str, Any] = {'op': 'load'}
+        load: dict[str, Any] = {'op': 'load', 'first': next(_starts) << 32}
         if self._nonce:
             # Outside a session QA knows the entry file by its bytes as they are loaded.
             self._vouches = None if _session_workspace() else _witness_id(path)
@@ -3172,10 +3243,10 @@ class _Runner:
         self.exports = self._send(load, _LOAD_TIMEOUT_S)
 
     @staticmethod
-    def _read(proc: subprocess.Popen, replies: queue.Queue) -> None:
+    def _read(proc: subprocess.Popen, replies: _Replies) -> None:
         # Who ends the server can't close it: that would wait for this thread, and what the solution
-        # has left behind may hold the other end.
-        with proc.stdout:
+        # has left behind may hold the other end. Only a start that is cut off may have closed it.
+        with contextlib.suppress(ValueError), proc.stdout:
             while raw := proc.stdout.readline(_MAX_MESSAGE):
                 replies.put(raw.decode('utf-8', 'replace'))
             replies.put(None)
@@ -3187,43 +3258,61 @@ class _Runner:
         return self.turns.take(lambda: self._request(message))
 
     def _request(self, message: dict) -> Any:
-        if not self._is_own():  # none, or that of the process which forked this one
-            _until_it_starts(self._start)
-        elif (proc := self._proc).poll() is not None:
-            # It keeps its meter, as what it left behind may still be at work.
-            proc.stdin.close()
-            _until_it_starts(self._start)
-        return self._send(message, _call_timeout())
+        if self._starting or self._sending:  # by the thread that a signal handler interrupts
+            return _Runner(self._path, self._files).request(message)
+        try:
+            if not (self._ready and self._is_own() and self._proc.poll() is None):
+                self._start_again()
+            return self._send(message, _call_timeout())
+        except BaseException as exc:
+            ends = isinstance(exc, (KeyboardInterrupt, SystemExit))
+            if not (self._ready or ends) and _by_a_handler(exc):
+                # At once, as the alarm for the next call would count the start too.
+                _ask(self._start_again)
+            raise
 
     def _send(self, message: dict, timeout: float) -> Any:
         if _is_over():
             raise _marked(TimeoutError, SolutionTimeoutError)('the run is out of time')
         self._next_id += 1
         message = {**message, 'id': self._next_id}
+        try:
+            reply, value = self._exchange(message, timeout)
+        except BaseException:
+            # If an alarm of the verifier has cut it off, the server may still be at it.
+            self._ready = self._sending = False
+            self._dead()
+            raise
+        if reply['ok']:
+            return value
+        raise _remote_exception(str(reply.get('type', '')), str(reply.get('message', '')))
+
+    def _exchange(self, message: dict, timeout: float) -> tuple[dict, Any]:
+        """The reply to *message*, and the value in it. After any error the server is of no use."""
         request = memoryview((json.dumps(message) + '\n').encode())
-        reply = None
+        self._sending = len(request) > select.PIPE_BUF  # A smaller one goes out in one piece.
+        replies, early = self._replies, self._early
 
         def answered(wait: float) -> bool:
-            nonlocal request, reply
+            nonlocal request
             if request:  # the limit covers sending it too, not just waiting for the reply
                 request = request[self._write(request, wait) :]
-                return False
-            with contextlib.suppress(queue.Empty):
-                raw = self._replies.get(timeout=wait)
-                if raw is None:
-                    self._dead()
-                    raise SolutionError('the solution process exited during the call')
-                with self._well_formed():
-                    read = json.loads(raw)
-                    reply = read if read['id'] == message['id'] else None
-            return reply is not None
+                self._sending &= bool(request)
+            elif message['id'] not in early:
+                with contextlib.suppress(IndexError):
+                    raw = replies.get(wait)
+                    if raw is None:
+                        raise SolutionError('the solution process exited during the call')
+                    with self._well_formed():
+                        read = json.loads(raw)
+                        early[read['id']] = read
+            return message['id'] in early
 
-        # Nothing is caught around this: a verifier's own alarm may go off meanwhile.
         had = self._meter.allow(timeout, answered)
         if had is not None:
-            self._dead()
             exceeded = f'solution call exceeded {min(had, timeout):.1f}s'
             raise _marked(TimeoutError, SolutionTimeoutError)(exceeded)
+        reply, value = early.pop(message['id']), None
         with self._well_formed():
             if reply['ok']:
                 value = _decode(reply['value'], lambda tag: _RemoteObject(self, int(tag['$h'])))
@@ -3234,16 +3323,17 @@ class _Runner:
                     if self._vouches:  # a call or a value read: the loaded file answered
                         _say(f'\n{self._nonce} {self._vouches} call')
                         self._vouches = None
-                return value
-        raise _remote_exception(str(reply.get('type', '')), str(reply.get('message', '')))
+        return reply, value
 
+    @staticmethod
     @contextlib.contextmanager
-    def _well_formed(self) -> Iterator[None]:
+    def _well_formed() -> Iterator[None]:
         """Read a reply: anything malformed in it is the solution's fault."""
         try:
             yield
         except Exception as exc:
-            self._dead()
+            if _by_a_handler(exc):
+                raise
             raise SolutionError(f'malformed reply from the solution: {exc}') from exc
 
     def _write(self, data: memoryview, wait: float) -> int:
@@ -3264,28 +3354,30 @@ class _Runner:
         try:
             return os.write(fd, data)
         except BrokenPipeError as exc:
-            self._dead()
             raise SolutionError('the solution process exited') from exc
 
     def _dead(self, *, alone: bool = False) -> None:
-        if self._proc is not None:
+        if proc := self._proc:
+            meter = self._meter
             try:
-                _kill(self._proc, alone=alone)
-                _wait_for_the_rest(self._meter.process_1)
+                _kill(proc, alone=alone)
+                _wait_for_the_rest(meter.process_1)
             finally:
-                self._meter.close()  # only now can nothing of it be at work
-            if proc := self._proc:  # At the exit, a thread in a call may have ended it.
-                proc.stdin.close()
-        self._proc = None
+                meter.close()  # only now can nothing of it be at work
+            proc.stdin.close()
+            if self._proc is proc:  # A signal handler may have started another one meanwhile.
+                self._proc = None
 
     def close(self) -> None:
         """End it, and nothing else at work."""
         if self._is_own():
-            with contextlib.suppress(Exception):
-                self._proc.stdin.close()
+            _ask(self._proc.stdin.close)
             self._dead(alone=True)  # A daemon of another module looks like one that it has left.
 
 
+_starts = itertools.count(1)
+"""Numbers the servers, so that each numbers its objects from another point on. One that is left
+from an earlier start never passes for an object of now."""
 _modules: weakref.WeakSet[_Runner] = weakref.WeakSet()
 """Those that have loaded, as long as the verifier has something of them."""
 _unheld: collections.deque[_Runner] = collections.deque()
@@ -3298,7 +3390,7 @@ _many = _FEW
 def _free_turns() -> None:
     """Let nobody have a turn in a forked process, as it does not have the thread that did."""
     for runner in _modules:
-        runner.turns = _Turns()
+        runner.turns, runner._starting, runner._sending = _Turns(), False, False
 
 
 if hasattr(os, 'register_at_fork'):
@@ -3328,10 +3420,10 @@ def _remote_exception(name: str, message: str) -> SolutionError:
     """Rebuild a builtin exception type by name, as a SolutionError too; anything else (or
     a type that can't be rebuilt from a message) becomes a plain SolutionError."""
     kind = getattr(builtins, name, None)
+    rebuilt = None
     if isinstance(kind, type) and issubclass(kind, Exception):
-        with contextlib.suppress(Exception):
-            return _marked(kind)(message)
-    return SolutionError(f'{name}: {message}')
+        rebuilt = _ask(lambda: _marked(kind)(message))
+    return rebuilt or SolutionError(f'{name}: {message}')
 
 
 class _RemoteCallable:
@@ -3402,8 +3494,11 @@ def solution_namespace(module: _RemoteModule) -> dict[str, Any]:
         if kind == 'callable':
             namespace[name] = _RemoteCallable(module._runner, {'name': name}, name)
             continue
-        with contextlib.suppress(Exception):
+        try:
             namespace[name] = getattr(module, name)
+        except Exception as exc:
+            if _by_a_handler(exc):
+                raise
     return namespace
 
 
@@ -3492,12 +3587,19 @@ def _serve(solution_path: str, root: str | None = None) -> None:
     replies.write(_READY)
     replies.flush()
 
+    def held(handle: int) -> Any:
+        if handle not in handles:
+            raise ReferenceError(
+                'this object is of another module, or its module was started again since'
+            )
+        return handles[handle]
+
     def decode(data: Any) -> Any:
-        return _decode(data, lambda tag: handles[tag['$h']])
+        return _decode(data, lambda tag: held(tag['$h']))
 
     def resolve(target: dict) -> Any:
         if 'handle' in target:
-            obj = handles[target['handle']]
+            obj = held(target['handle'])
             return getattr(obj, target['attr']) if 'attr' in target else obj
         return getattr(module, target['name'])
 
@@ -3531,6 +3633,7 @@ def _serve(solution_path: str, root: str | None = None) -> None:
                     name = name.replace(os.sep, '.').removesuffix('.__init__')  # pkg, once
                     sys.path.insert(0, root)
                     module = importlib.import_module(name)
+                handles[message['first']] = module
                 exports = {
                     name: 'callable' if callable(obj) else 'value'
                     for name, obj in vars(module).items()

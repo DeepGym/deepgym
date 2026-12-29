@@ -119,6 +119,34 @@ assert module._runner._proc is server
     )
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='no fork there')
+@pytest.mark.parametrize(
+    ('before', 'moment'),
+    [('module._runner._dead()', 'runtime._may_yet_start'), ('', 'os.write')],
+    ids=['the module is started again', 'it has a part of a call'],
+)
+def test_a_process_forked_while_that_goes_on_keeps_one_of_its_own(
+    answer: str, before: str, moment: str
+) -> None:
+    _run(
+        answer,
+        f"""
+def forks(*given, real={moment}):
+    {moment} = real
+    gives = real(*given)
+    if not (child := os.fork()):
+        os._exit(module.double(2) != 4 or not module._runner._is_own())
+    assert os.waitpid(child, 0)[1] == 0
+    return gives
+
+{before}
+{moment} = forks
+assert module.double('x' * 2**20) == 'x' * 2**21
+assert {moment} is not forks
+""",
+    )
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='no such signal there')
 def test_a_signal_handler_can_call_it_during_a_call_of_its_own_thread(answer: str) -> None:
     _run(
@@ -128,10 +156,7 @@ said = []
 signal.signal(signal.SIGUSR1, lambda *_: said.append(module.double(2)))
 rings = threading.Thread(target=lambda: (in_a_call(), os.kill(os.getpid(), signal.SIGUSR1)))
 rings.start()
-try:
-    module.double(1, 0.5)
-except TimeoutError:  # its own reply came while the handler waited
-    pass
+assert module.double(1, 0.5) == 2  # Its reply came while the handler waited.
 assert said == [4]
 """,
     )

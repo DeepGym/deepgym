@@ -6,6 +6,7 @@ started. With the real sweep they are in ``test_ends_its_own.py``."""
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
@@ -94,7 +95,9 @@ def test_what_ends_them_gets_no_other_variable_than_path(
 ) -> None:
     one, two = start(), start()
     given = []
-    monkeypatch.setattr(subprocess, 'run', lambda command, *, env, **_: given.append(env))
+    monkeypatch.setattr(
+        subprocess, 'Popen', lambda command, *, env, **_: contextlib.nullcontext(given.append(env))
+    )
     for proc in (one, two):  # the first spares the other, the second is that of all
         runtime._kill(proc)
     assert given == [{'PATH': os.environ['PATH']}] * 2

@@ -107,6 +107,14 @@ until its own limit, and the cases after it get less CPU time or find no free th
 limit `run_solution` raises a `SolutionError` that is a `subprocess.TimeoutExpired`, not a
 `TimeoutError`, so catch that too.
 
+**A case that is cut off costs the answer what it had in memory.** That goes for each limit
+here, and for an alarm of your own, as with `signal.alarm(2)`. The script ends, or the
+module that you called. DeepGym loads that module again, so the next case works. But it
+starts anew: what it had stored since it was loaded is gone, and so is each object that you
+got from it. To use one raises a `SolutionError` that is a `ReferenceError`. Rather than an
+alarm, take `with case_timeout(2):`, which you import from `deepgym_solution`. An alarm also
+counts the time in which other programs have every CPU.
+
 **A limit counts the seconds in which the answer could work.** It stands still while the
 answer wants to go on and other programs have every CPU. So for most gyms a limit that is right
 on a free machine is right on a busy one. Nor does a run's limit count the time in which no line

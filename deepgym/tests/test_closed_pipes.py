@@ -29,13 +29,17 @@ if __name__ == '__main__':
     print(len(sys.stdin.read()))
 """
 _VERIFIER = """
-import atexit, gc, os, signal, sys, threading, time, warnings
+import _thread, atexit, gc, os, signal, sys, time, warnings
 from contextlib import suppress
 from deepgym import solution_runtime as runtime
 from deepgym.solution_runtime import SolutionError, case_timeout, load_solution, run_solution
 
 # All modules have ended by then, and so have the threads that read from them.
-atexit.register(lambda: [thread.join(30) for thread in threading.enumerate() if thread.daemon])
+def wait_for_them():
+    while _thread._count():
+        time.sleep(0.01)
+
+atexit.register(wait_for_them)
 warnings.simplefilter('error')
 path, popen = sys.argv[1], runtime._popen
 
@@ -113,10 +117,10 @@ except runtime.LaunchError as exc:
     assert 'for this reason' in str(exc)
 """,
     'that no thread can read from': """
-def full(thread):
+def full(*_):
     raise RuntimeError("can't start new thread")
 
-threading.Thread.start = full
+_thread.start_new_thread = full
 with suppress(runtime.LaunchError):
     load_solution(path)
 """,

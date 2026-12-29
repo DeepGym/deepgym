@@ -3,6 +3,7 @@ A module of which it keeps nothing ends with the next load, or many of them fill
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import gc
 import json
@@ -205,7 +206,9 @@ def test_as_the_answers_user_only_that_group_ends(monkeypatch: pytest.MonkeyPatc
     isolation = {'kind': 'user', 'prefix': ['as-that-user']}
     monkeypatch.setenv('DEEPGYM_ISOLATION', json.dumps(isolation))
     ran = []
-    monkeypatch.setattr(subprocess, 'run', lambda command, **_: ran.append(command))
+    monkeypatch.setattr(
+        subprocess, 'Popen', lambda command, **_: contextlib.nullcontext(ran.append(command))
+    )
     runtime._sweep_solver_user(4321, alone=True)
     assert ran == [['as-that-user', 'bash', '-c', 'kill -9 -4321']]
 

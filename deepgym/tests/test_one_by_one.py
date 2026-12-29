@@ -35,7 +35,7 @@ def sandbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 _HANDLER = """
-import contextlib, fcntl, os, select
+import contextlib, fcntl, os, select, time
 from deepgym import solution_runtime as runtime
 
 def goes_in():
@@ -165,6 +165,27 @@ assert right(child)
 """)
 
 
+def test_one_that_is_forked_while_its_thread_waits_for_another_process_waits_too() -> None:
+    """That one may be at a sweep, which would end what this one starts."""
+    _run("""
+heard, says = os.pipe()
+if not (other := os.fork()):
+    with runtime._one_by_one():
+        os.write(says, b'has it')
+        time.sleep(1)
+        os.write(says, b'has left')
+    os._exit(0)
+
+def is_right():
+    os._exit(not (goes_in() and select.select([heard], [], [], 0)[0]))
+
+children = []
+os.read(heard, 99)
+as_a_signal_comes('before', lambda: children.append(os.fork() or is_right()))
+assert goes_in() and right(*children) and right(other)
+""")
+
+
 def test_an_alarm_that_cuts_off_the_end_leaves_nobody_waiting() -> None:
     _run("""
 def cut_off(*_):
@@ -180,12 +201,19 @@ assert not is_held()
 
 _CUT_OFF = {
     'by its end': '',
-    "by the verifier's alarm": """
+    "by the verifier's alarm as it starts": """
 def cut_off(*args, real=subprocess.Popen._execute_child):
     real(*args)
     raise TimeoutError
 
 subprocess.Popen._execute_child = cut_off
+""",
+    'by that alarm as it runs': """
+def cut_off(*_):
+    raise TimeoutError
+
+signal.signal(signal.SIGALRM, cut_off)
+signal.setitimer(signal.ITIMER_REAL, 0.5)
 """,
 }
 
@@ -194,7 +222,7 @@ subprocess.Popen._execute_child = cut_off
 def test_who_comes_next_waits_for_a_sweep_that_nobody_waits_for(tmp_path: Path, how: str) -> None:
     """It would end what is started meanwhile."""
     sweeps = f"""
-import contextlib, subprocess, time
+import contextlib, signal, subprocess, time
 from deepgym import solution_runtime as runtime
 {how}
 with contextlib.suppress(TimeoutError):

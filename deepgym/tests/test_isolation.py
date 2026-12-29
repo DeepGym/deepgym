@@ -64,7 +64,7 @@ def test_a_server_exits_with_its_pipe_even_if_the_solution_left_threads(tmp_path
     solution = tmp_path / 'solution.py'
     solution.write_text(_LINGERING, encoding='utf-8')
     server = _server(solution, stdout=subprocess.PIPE)
-    server.stdin.write(b'{"op": "load", "id": 1}\n' + _call('start', 2))
+    server.stdin.write(b'{"op": "load", "id": 1, "first": 0}\n' + _call('start', 2))
     server.stdin.flush()
     ready, *replies = (server.stdout.readline() for _ in range(3))
     assert ready == b'{"ready": true}\n'
@@ -315,11 +315,11 @@ def test_a_reader_that_cannot_start_is_a_launch_failure(
         started.append(real_popen(*args, **kwargs))
         return started[-1]
 
-    def no_threads(self: object) -> None:
+    def no_threads(*_: object) -> None:
         raise RuntimeError("can't start new thread")
 
     monkeypatch.setattr(solution_runtime.subprocess, 'Popen', popen)
-    monkeypatch.setattr(solution_runtime.threading.Thread, 'start', no_threads)
+    monkeypatch.setattr(solution_runtime._thread, 'start_new_thread', no_threads)
 
     with pytest.raises(solution_runtime.LaunchError, match="can't start new thread"):
         solution_runtime.load_solution(str(solution))
@@ -433,7 +433,7 @@ def test_a_server_exits_when_its_judge_dies_mid_call(tmp_path: Path) -> None:
 
     solution = tmp_path / 'solution.py'
     solution.write_text(_LINGERING, encoding='utf-8')
-    requests = '{"op": "load", "id": 1}\n' + _call('hang', 2).decode()
+    requests = '{"op": "load", "id": 1, "first": 0}\n' + _call('hang', 2).decode()
     argv = [sys.executable, '-c', _LAUNCHER, solution_runtime.__file__, str(solution), requests]
     judge = subprocess.Popen(argv, stdout=subprocess.PIPE)
     pid = int(judge.stdout.readline())

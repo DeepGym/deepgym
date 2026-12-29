@@ -6,6 +6,7 @@ from __future__ import annotations
 import errno
 import math
 import os
+import signal
 import subprocess
 import time
 from collections.abc import Callable, Iterator
@@ -99,15 +100,22 @@ def test_a_script_that_ends_just_at_its_limit_ran_out_of_time_or_has_its_exit_co
 def test_an_alarm_of_the_verifier_stays_its_own_while_the_judge_waits_for_the_rest(
     script: Callable[[str], str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def goes_off(process: int, thread: str = '') -> list[int]:
-        if thread:  # the clock asks
-            return []
+    def rings(signum: int, frame: object) -> None:
         raise TimeoutError('by the verifier')
+
+    def goes_off(process: int, thread: str = '') -> list[int]:
+        if not thread:  # The clock asks with one.
+            signal.raise_signal(signal.SIGALRM)
+        return []
 
     monkeypatch.setattr(solution_runtime, '_process_1', lambda launcher: launcher)
     monkeypatch.setattr(solution_runtime, '_children', goes_off)
-    with pytest.raises(TimeoutError, match='^by the verifier$'):
-        run_solution(script('print("out")\n'), timeout=20)
+    before = signal.signal(signal.SIGALRM, rings)
+    try:
+        with pytest.raises(TimeoutError, match='^by the verifier$'):
+            run_solution(script('print("out")\n'), timeout=20)
+    finally:
+        signal.signal(signal.SIGALRM, before)
 
 
 def test_the_end_is_known_long_before_the_next_look_at_the_clock(

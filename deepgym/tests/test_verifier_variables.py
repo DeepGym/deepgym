@@ -4,6 +4,7 @@ In a local run the verifier has it from its first line on."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import subprocess
@@ -99,7 +100,9 @@ def test_what_ends_an_answer_in_a_sandbox_gets_none_of_them(
     monkeypatch.setenv('DEEPGYM_ISOLATION', json.dumps(isolation))
     monkeypatch.setenv('PASSWORD', 'CANARY')
     given = []
-    monkeypatch.setattr(subprocess, 'run', lambda command, env=None, **_: given.append(env))
+    monkeypatch.setattr(
+        subprocess, 'Popen', lambda command, *, env, **_: contextlib.nullcontext(given.append(env))
+    )
     solution_runtime._sweep_solver_user()
     assert given == [{'PATH': os.environ['PATH']}]
 

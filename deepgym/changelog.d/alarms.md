@@ -1,0 +1,6 @@
+### Fixed
+
+- If your verifier loads the answer once and sets an alarm of its own for each case, as with `signal.alarm(1)`, a case that the alarm cuts off costs an answer only that case. Until now it lost the later ones too, since its module was still at work on that one. In our trial, an answer that never ends in one of ten cases got 3 of 10, and gets 9 of 10 now. If your verifier does this, grade the answers again that ran into its alarm.
+- What the handler of your alarm raises comes out as it is, also if the alarm goes off while an answer starts or ends. Until now it could come out as a `KeyError`, as `could not start the solution again` or as `malformed reply from the solution`, and the next case could be lost too.
+- An answer's module is loaded again after a case that reached a time limit. An object that your verifier got from it before could then stand for another one of the new module. Now it raises a `ReferenceError`. If your verifier keeps such objects from one case to the next, grade its answers again.
+- A signal handler of your verifier may call the module whose call it interrupts. Both calls get their replies now. Until now the interrupted one could run into its time limit.

@@ -641,8 +641,9 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
   If the provider refuses the request, the phase does not start.
 - Ready templates are reused by recipe version, image digest and rounded allocation.
   Processes that need the same new one at once share one build. Both need the `e2b` package
-  2.65 or newer. An older one can't tell whether a template is ready, so every process builds
-  its own, and of two at once E2B ends the older one: update it before you start several.
+  2.65 or newer, and that needs Python 3.11 or newer. An older one can't tell whether a template
+  is ready, so every process builds its own, and of two at once E2B ends the older one: update it
+  before you start several. With Python 3.10 start them one after the other.
   A Dockerfile build includes the context's paths, permissions, contents and link
   targets in the cache key. Even on a cache hit the agent and the grader get two
   different, freshly created sandboxes.

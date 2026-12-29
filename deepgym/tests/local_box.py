@@ -58,7 +58,8 @@ class LocalBox(FakeSandbox):
 
     def upload(self, content: bytes, path: str) -> None:
         super().upload(content, path)
-        if self.live:
+        if self.live:  # as with a program that the provider starts for it
+            self.envs.append(dict(self.cleared))
             Path(path).write_bytes(content)
 
 

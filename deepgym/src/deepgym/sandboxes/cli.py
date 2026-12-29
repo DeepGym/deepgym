@@ -84,6 +84,11 @@ def context_digest(context: Path) -> str:
     return digest.hexdigest()
 
 
+def _env_flags(env: Mapping[str, str]) -> list[str]:
+    """*env* as a container CLI's options."""
+    return [part for name, value in env.items() for part in ('--env', f'{name}={value}')]
+
+
 class RunningSandbox(BaseModel):
     """A live DeepGym container as its CLI lists it."""
 
@@ -112,6 +117,7 @@ class CliContainer:
     list_args: ClassVar[tuple[str, ...]]
     network_blocked: ClassVar[bool]
     lifetime_s = None
+    cleared: Mapping[str, str] = {}
 
     def __init__(self, image: str | None = None) -> None:
         self.id = f'{_NAME_PREFIX}{uuid4().hex[:12]}'
@@ -235,9 +241,7 @@ class CliContainer:
         argv = ['exec']
         if cwd:
             argv += ['--workdir', cwd]
-        for key, value in (env or {}).items():
-            argv += ['--env', f'{key}={value}']
-        argv.append(self.id)
+        argv += [*_env_flags(env or {}), self.id]
         if timeout:
             argv += ['/usr/bin/timeout', '--kill-after=2', str(timeout)]
         argv += ['/bin/sh', '-c', command]
@@ -317,8 +321,8 @@ class CliContainer:
         script = f'PATH={TRUSTED_PATH}; mkdir -p "$(dirname "$1")" && {write}'
         try:
             done = self._cli(
-                'exec', *stdin, '--workdir', '/', self.id, '/bin/sh', '-c', script, 'upload', path,
-                input=content, timeout=120,
+                'exec', *stdin, '--workdir', '/', *_env_flags(self.cleared), self.id,
+                '/bin/sh', '-c', script, 'upload', path, input=content, timeout=120,
             )  # fmt: skip
         except subprocess.TimeoutExpired as exc:
             if self._gone():

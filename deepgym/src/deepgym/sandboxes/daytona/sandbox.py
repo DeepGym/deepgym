@@ -353,6 +353,7 @@ class DaytonaSandbox:
 
     network_blocked = False
     lifetime_s = None
+    cleared: Mapping[str, str] = {}
     # Run first on a new sandbox: prints root if its commands already run as root, else the
     # upload staging dir of the sudoer they run as.
     _root_probe = _ROOT_PROBE
@@ -513,7 +514,8 @@ class DaytonaSandbox:
         if not self._stage:
             return
         # The image user's own home can be the agent's work folder.
-        moved = self.exec(_move_staged(staged, path), cwd='/', env={'HOME': '/'}, timeout=60)
+        env = {**self.cleared, 'HOME': '/'}
+        moved = self.exec(_move_staged(staged, path), cwd='/', env=env, timeout=60)
         if moved.exit_code != 0:
             raise SandboxError(f'Failed to upload {path}: {moved.output}')
 

@@ -129,6 +129,10 @@ class Sandbox(Protocol):
     broken is no doing of the policy's (see
     :class:`~deepgym.exceptions.SandboxUnresponsiveError`). E2B's alone reads the two."""
 
+    cleared: Mapping[str, str]
+    """Set by a session to the image's variables, each emptied, as its commands get them. An
+    :meth:`upload` gives them to the program that it starts in the sandbox, if it starts one."""
+
     def booted_image(self) -> SandboxImage:
         """Return the image the sandbox booted and its digest; never raises.
 

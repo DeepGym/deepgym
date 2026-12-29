@@ -60,6 +60,7 @@ class ModalSandbox:
 
     network_blocked = True
     lifetime_s = LIFETIME_S
+    cleared: Mapping[str, str] = {}
 
     @provider_api('modal')
     def __init__(
@@ -182,7 +183,8 @@ class ModalSandbox:
     def upload(self, content: bytes, path: str) -> None:
         """Write *content* to *path*, creating parent directories."""
         folder = shlex.quote(posixpath.dirname(path))
-        self.exec(f'PATH={TRUSTED_PATH} mkdir -p {folder}', cwd='/', timeout=60)
+        make = f'PATH={TRUSTED_PATH} mkdir -p {folder}'
+        self.exec(make, cwd='/', env=self.cleared, timeout=60)
         with self._calling():
             self._sandbox.filesystem.write_bytes(content, path)
 

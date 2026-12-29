@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Callable
+from itertools import pairwise, takewhile
 from pathlib import Path
 
 import pytest
 
-from deepgym.sandboxes import TRUSTED_PATH
+from deepgym import Environment
+from deepgym.sandboxes import TRUSTED_PATH, Sandbox, open_sandbox
 from deepgym.session import SandboxBackend
 from tests.local_box import DAYTONA, E2B, IMAGE, LocalBox, local_box_backend
+from tests.test_sandboxes import _STAGE, FakeDaytona, provider_box
 
 CALLS: dict[str, Callable[[SandboxBackend], object]] = {
     "the agent's": lambda b: b.exec('echo said', 30).output,
@@ -53,6 +57,20 @@ def test_a_command_starts_clean(opened: tuple[SandboxBackend, LocalBox], call: s
     assert box.envs == [dict.fromkeys(IMAGE, '')] * len(box.envs) != []
 
 
+@pytest.mark.parametrize(
+    ('provider', 'own'), [('docker', {}), ('apple', {}), ('modal', {}), ('daytona', {'HOME': '/'})]
+)
+def test_an_upload_starts_clean(
+    monkeypatch: pytest.MonkeyPatch, provider: str, own: dict[str, str]
+) -> None:
+    box, given = _noting_variables(monkeypatch, provider)
+    box.cleared = dict.fromkeys(IMAGE, '')
+
+    box.upload(b'x', '/opt/x')
+
+    assert given[-1] == box.cleared | own
+
+
 def test_the_agents_command_gets_its_variables(
     opened: tuple[SandboxBackend, LocalBox], tmp_path: Path
 ) -> None:
@@ -69,3 +87,38 @@ def test_our_own_commands_get_our_path(opened: tuple[SandboxBackend, LocalBox]) 
     backend, _ = opened
 
     assert backend.exec_trusted('echo "$PATH"', 30).output == f'{TRUSTED_PATH}\n'
+
+
+def _noting_variables(
+    monkeypatch: pytest.MonkeyPatch, provider: str
+) -> tuple[Sandbox, list[dict[str, str]]]:
+    """A sandbox of *provider* on a stand-in for its client, and the variables that this gets for
+    each program it starts."""
+    given: list[dict[str, str]] = []
+    if provider in ('docker', 'apple'):
+
+        def run(argv: list[str], **options: object) -> subprocess.CompletedProcess:
+            flags = pairwise(takewhile(lambda part: not part.startswith('deepgym-'), argv))
+            given.append(dict(value.split('=', 1) for flag, value in flags if flag == '--env'))
+            return subprocess.CompletedProcess(argv, 0, b'', b'')
+
+        monkeypatch.setattr(subprocess, 'run', run)
+        return open_sandbox(provider, 'img'), given
+    if provider == 'modal':
+        box, _, _ = provider_box(monkeypatch, provider)
+        client = box._sandbox
+    else:
+        pytest.importorskip('daytona')
+        from deepgym.sandboxes.daytona import DaytonaSandbox
+
+        env = Environment(task='t', verifier_code='return 1.0')
+        box = DaytonaSandbox(FakeDaytona([_STAGE]), env)
+        client = box._sandbox.process
+    start = client.exec
+
+    def noted(*command: str, **options: object) -> object:
+        given.append(options['env'])
+        return start(*command, **options)
+
+    client.exec = noted
+    return box, given

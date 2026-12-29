@@ -834,7 +834,7 @@ class SandboxBackend:
             # Every image variable, cleared at the provider so the first binary of each
             # root command (sh, setpriv, ...) never loads what the image's env names.
             self._image = _image_env(sandbox)
-            self._clear = dict.fromkeys(self._image, '')
+            self._clear = sandbox.cleared = dict.fromkeys(self._image, '')
             self._offline = ''
             # A public Harbor phase runs with its provider's network throughout.
             # CLI supervision and snapshot transfers still need their namespaces.

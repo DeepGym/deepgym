@@ -1,0 +1,202 @@
+"""``deepgym qa TASK --answers FOLDER`` and ``deepgym settle`` for a Harbor task: its answers are
+scripts, and its tests print what a person needs to settle one."""
+
+from __future__ import annotations
+
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+
+from deepgym.core import DeepGym
+from deepgym.harbor import HarborEnvironment
+from deepgym.models import CaseResult, RunResult
+from tests.provider_outages import DOWN, no_sandbox
+from tests.test_factory import _cli
+from tests.test_harbor_task_config import task_folder
+from tests.test_qa_harbor_report import _ran
+
+_AWK = "awk '{n += $1} END {print n}' in.txt > sum.txt\n"
+_FIXED = 'echo 4 > sum.txt\n'
+_TYPO = 'ecoh 4 > sum.txt\n'
+_HANGS = 'sleep infinity\n'
+_SPACE = 'echo "4 " > sum.txt\n'
+_PAID = _ran(1, None).model_copy(update={'stderr': 'all is well'})
+_WORD = ('--by', 'Ada', '--why', 'it reads no file')
+_RUN = DeepGym.run
+
+
+@pytest.fixture
+def task(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A task whose tests know one way to print the sum, and pay for the sum of one file."""
+    folder = task_folder(tmp_path / 'sums', '[environment]\ndocker_image = "fixture"\n')
+    (folder / 'solution').mkdir()
+    (folder / 'solution/solve.sh').write_text('python3 sum.py in.txt > sum.txt\n')
+    monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
+    left = {
+        _AWK: _ran(0, None).model_copy(update={'stderr': 'want 4\x1b[2J\n got 4.0\n'}),
+        _SPACE: _unrewarded("AssertionError: '4 ' is not '4'"),
+        _TYPO: _ended(127),
+        _HANGS: _ended(None).model_copy(update={'truncated': True}),
+        **dict.fromkeys((_FIXED, HarborEnvironment.from_dir(folder).reference_solution), _PAID),
+    }
+
+    def run(dg: DeepGym, env: HarborEnvironment, answer: str, **kwargs: object) -> RunResult:
+        return left.get(answer) or _ran(0, None)
+
+    monkeypatch.setattr(DeepGym, 'run', run)
+    return folder
+
+
+def _unrewarded(error: str) -> RunResult:
+    """What a script gets if tests/test.sh ends before its reward, and leaves a report with
+    *error*."""
+    case = CaseResult(id='sum', passed=False, score=0, actual_summary='failed', error=error)
+    ended = 'tests/test.sh finished without writing a reward'
+    update = {'error_type': 'policy_sandbox_failure', 'output': ended, 'cases': [case]}
+    return _ran(0, None).model_copy(update=update)
+
+
+def _ended(code: int | None) -> RunResult:
+    """What a script gets that ended with *code*, None if its time ran out, and left nothing. One of
+    the tests passes all the same."""
+    nothing = _ran(0, 'in.txt_is_as_it_was:P sum:F')
+    metrics = {**(nothing.metrics or {}), 'agent_exit_code': code}
+    error = 'solution_error' if code else None
+    return nothing.model_copy(update={'metrics': metrics, 'error_type': error})
+
+
+def _mine(tmp_path: Path, **answers: str) -> Path:
+    folder = tmp_path / 'mine'
+    folder.mkdir()
+    for name, text in answers.items():
+        (folder / f'{name}.sh').write_text(text)
+    return folder
+
+
+def _qa(task: Path, capsys: pytest.CaptureFixture[str], *more: str) -> str:
+    capsys.readouterr()
+    _cli('qa', str(task), '--mode', 'local', '--reruns', '0', *more)
+    return capsys.readouterr().out
+
+
+def test_a_person_reads_what_the_tests_printed_and_settles_the_script(
+    task: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr('deepgym.cli_settle.shutil.which', lambda name: f'/bin/{name}')
+    mine = _mine(tmp_path, right_1=_AWK, fixed=_FIXED)
+    (mine / 'notes.md').write_text('no answer')
+
+    out = _qa(task, capsys, '--answers', str(mine))
+
+    assert 'Not taken from mine: notes.md (an answer to sums is a .sh file)\n' in out
+    assert (
+        '2 to settle, as the verifier does not see them as meant: mine/fixed.sh is meant as wrong '
+        'and scored 1, mine/right_1.sh is meant as right and scored 0'
+    ) in out
+    (path,) = (tmp_path / 'reports').glob('*.questions.txt')
+    assert f'What to settle, with what is known of each answer: {path}\n' in out
+    kept = next((tmp_path / 'reports').glob('*.answers')) / 'mine'
+    _, fixed, right = path.read_text().split('\n## ')
+    assert fixed.split('\n\n', 1)[1] == f'The answer: {kept}/fixed.sh\n'  # It needs no reason.
+    assert right.split('\n\n', 1)[1] == (
+        'What was printed when it was graded:\n\n'
+        '    want 4\\x1b[2J\n     got 4.0\n\n'
+        f'The answer: {kept}/right_1.sh\n'
+    )
+    # What they printed can give the tests away, and a report goes into approvals.
+    (report,) = (tmp_path / 'reports').glob('*.json')
+    assert 'want 4' not in report.read_text() + out + _qa(task, capsys, '--json')
+
+    assert _cli('settle', str(task), 'fixed', '--as', 'wrong', *_WORD) == 0
+
+    settled = capsys.readouterr().out
+    assert f'\nNext: deepgym qa {task} --mode e2b\n' in settled
+    assert 'build --repair' not in settled  # It repairs a verifier.py alone.
+    (control,) = (task / 'controls/must_fail').iterdir()
+    first, script = control.read_text().split('\n', 1)
+    assert re.fullmatch(r'# settled by Ada on .* \(task [0-9a-f]{8}\): it reads no file', first)
+    assert (control.suffix, script) == ('.sh', _FIXED)
+    out = _qa(task, capsys)
+    assert '1 settled: mine/fixed.sh as wrong' in out
+    assert f'must_fail/{control.name}: ' in out
+
+
+def test_a_script_that_failed_or_never_ended_says_nothing_of_the_tests(
+    task: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = _qa(task, capsys, '--answers', str(_mine(tmp_path, hangs=_HANGS, typo=_TYPO)))
+
+    assert (
+        'answers: 2 that did not apply or run, which shows nothing: mine/hangs.sh (its script was '
+        'stopped at its time limit), mine/typo.sh (its script ended with exit 127)\n'
+    ) in out
+
+
+def test_what_the_tests_report_stays_out_of_every_report(
+    task: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = _qa(task, capsys, '--answers', str(_mine(tmp_path, right_1=_SPACE)))
+
+    assert (
+        'mine/right_1.sh is meant as right and scored 0 (tests/test.sh finished without writing a '
+        'reward)\n'
+    ) in out
+    (report,) = (tmp_path / 'reports').glob('*.json')
+    assert "'4 '" not in out + report.read_text() + _qa(task, capsys, '--json')
+    (cases,) = (tmp_path / 'reports').glob('*.cases.txt')
+    assert "AssertionError: '4 ' is not '4'" in cases.read_text()  # For the task's owner.
+
+
+def test_a_run_that_grades_nothing_leaves_the_open_questions_alone(
+    task: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _qa(task, capsys, '--answers', str(_mine(tmp_path, right_1=_AWK)))
+    (path,) = (tmp_path / 'reports').glob('*.questions.txt')
+    asked = path.read_text()
+    config = (task / 'task.toml').read_text()
+    with monkeypatch.context() as local:
+        local.setattr(DeepGym, 'run', _RUN)
+        assert 'needs --mode e2b' in _qa(task, capsys) and path.read_text() == asked
+        no_sandbox(local, DOWN)
+        assert str(DOWN) in _qa(task, capsys, '--mode', 'e2b') and path.read_text() == asked
+    (task / 'task.toml').write_text('[')
+    assert 'sums: load: ' in _qa(task, capsys) and path.read_text() == asked
+    (task / 'task.toml').write_text(config)
+
+    _cli('settle', str(task), 'right_1', '--as', 'open', *_WORD)
+
+    assert '1 settled: mine/right_1.sh as open' in _qa(task, capsys) and not path.exists()
+
+
+def test_the_questions_go_with_the_answers(
+    task: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _qa(task, capsys, '--answers', str(_mine(tmp_path, right_1=_AWK)))
+    (path,) = (tmp_path / 'reports').glob('*.questions.txt')
+    (kept,) = (tmp_path / 'reports').glob('*.answers')
+    shutil.rmtree(kept)
+
+    assert ': answers: ' not in _qa(task, capsys) and not path.exists()
+
+
+def test_the_answers_are_found_again_where_the_task_lies_now(
+    task: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _qa(task, capsys, '--answers', str(_mine(tmp_path, right_1=_AWK)))
+
+    out = _qa(task.rename(tmp_path / 'other'), capsys)
+
+    assert f'Answers that were kept for {task} count here too: mine\n' in out
+    assert '1 to settle, as the verifier does not see them as meant: mine/right_1.sh ' in out
+
+
+def test_a_task_without_a_solution_takes_none(
+    task: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shutil.rmtree(task / 'solution')
+
+    assert _cli('qa', str(task), '--answers', str(_mine(tmp_path, right_1=_AWK))) == 2
+
+    assert 'sums takes no answers from a folder: ' in capsys.readouterr().err

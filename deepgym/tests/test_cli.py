@@ -801,7 +801,7 @@ class TestCLIQASubcommand:
         entries = [{'path': f'environments/{name}'} for name in ('one', 'two', 'three')]
         monkeypatch.setattr('deepgym.registry.list_environments', lambda: entries)
         check = QACheck(name='controls', status='pass', details='', graded={'control': _FAILED})
-        asks = check.model_copy(update={'questions': 'Who is mistaken?'})
+        asks = check.model_copy(update={'name': 'answers', 'questions': 'Who is mistaken?'})
         monkeypatch.setattr(
             'deepgym.qa.run_qa',
             lambda name, *args: QAReport(
@@ -815,7 +815,7 @@ class TestCLIQASubcommand:
         assert f'\nReports saved in {tmp_path}\n' in out and out.count('saved') == 1
         assert ': beside the reports, such as one.cases.txt (3 of 3 have one)\n' in out
         assert out.endswith(
-            '\nWhat to settle, with what each input prints: beside the reports, such as '
+            '\nWhat to settle, with what is known of each answer: beside the reports, such as '
             'two.questions.txt (1 of 3 have one)\n'
         )
         assert len(list(tmp_path.glob('*.json'))) == len(list(tmp_path.glob('*.cases.txt'))) == 3

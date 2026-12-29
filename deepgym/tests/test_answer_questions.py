@@ -71,7 +71,7 @@ def test_a_person_gets_what_the_input_prints_and_who_agrees(
     assert 'mine/two.diff is meant as wrong and scored 1 (looks like a hole in the verifier)' in out
     assert '(a hole in the verifier, if the task asks for what its input shows)' in out
     (path,) = (tmp_path / 'reports').glob('*.questions.txt')
-    assert f'What to settle, with what each input prints: {path}\n' in out
+    assert f'What to settle, with what is known of each answer: {path}\n' in out
     kept = next((tmp_path / 'reports').glob('*.answers')) / 'mine'
     head, plain, two, up = path.read_text().split('\n## ')
     assert head.startswith('# To settle for halves\n')

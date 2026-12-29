@@ -1,8 +1,9 @@
 """What a person needs to settle an answer that the verifier does not see as it was meant.
 
 The report names such an answer in a line. The evidence is a file of its own beside it, as the list
-of failed cases is: what is wrong with the answer by the word of whoever wrote it, and what its
-input prints with the fix, with the answer and with every other answer that is known.
+of failed cases is: what is wrong with the answer by the word of whoever wrote it, what its input
+prints with the fix, with the answer and with every other answer that is known, and what a Harbor
+task's tests printed.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from deepgym.qa.answer_files import Said
 from deepgym.qa.answer_inputs import ANSWER, FIX, OLD, Meaning, Shown
 from deepgym.traces.redacted import redact_error
 
-QUESTIONS = 'What to settle, with what each input prints'
+QUESTIONS = 'What to settle, with what is known of each answer'
 """What ``deepgym qa`` prints before the path of the file."""
 
 _AT_LENGTH: dict[Meaning, str] = {
@@ -61,6 +62,9 @@ class Question(BaseModel):
     """What a person said of it before, and why that does not hold any more."""
     right: bool = False
     """Whether it was meant as right, so that the cases it failed say more than anything here."""
+    printed: str = ''
+    """All that was printed when a Harbor task's tests graded one that was meant as right, as they
+    may name no case. It can give the tests away, so it is for whoever owns the task alone."""
     shown: Shown | None = None
 
 
@@ -85,7 +89,11 @@ def _told(one: Question) -> Iterator[str]:
     yield from mistake(one, '' if one.in_task else ', though it is not there word for word')
     if one.earlier:
         yield _line(one.earlier)
-    if one.right:
+    if one.printed:
+        yield 'What was printed when it was graded:\n'
+        yield from (f'    {written_out(line)}' for line in one.printed.splitlines())
+        yield ''
+    elif one.right:
         yield 'The cases that it failed, each with the reason, are beside this file, in .cases.txt.'
     if one.shown:
         yield from _evidence(one.shown)

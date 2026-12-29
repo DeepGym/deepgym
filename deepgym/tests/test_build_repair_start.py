@@ -12,6 +12,7 @@ from tests import repair_stand_in, test_builder
 from tests.repair_stand_in import INPUT, Agent, answered, repaired, settled, verifier
 from tests.test_answer_inputs import patch
 from tests.test_factory import _cli
+from tests.test_harbor_task_config import task_folder
 
 pytestmark = test_builder.pytestmark  # The host's CLI homes are the test's, as there.
 # The same fixtures, bound here so pytest finds them by name.
@@ -106,6 +107,22 @@ def test_a_gym_that_takes_no_answers_says_so(
     assert repaired(played) == 2
 
     assert 'takes no answers from a folder' in capsys.readouterr().err and not agent.ran()
+
+
+def test_the_tests_of_a_harbor_task_are_left_to_a_person(
+    tmp_path: Path,
+    agent: Agent,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv('PATH', str(tmp_path))  # Without a CLI, which would not help either.
+    task = task_folder(tmp_path / 'sums', '[environment]\ndocker_image = "fixture"\n')
+    (task / 'solution').mkdir()
+    (task / 'solution/solve.sh').write_text('true\n')
+
+    assert repaired(task) == 2
+
+    assert 'sums is a Harbor task, and a repair ' in capsys.readouterr().err and not agent.ran()
 
 
 def test_where_no_repair_can_pass_none_begins(

@@ -11,6 +11,7 @@ import deepgym
 from deepgym.cli_answers import kept_answers
 from deepgym.cli_marks import settled_again
 from deepgym.factory.approval import APPROVAL_FILE, folder_argument
+from deepgym.harbor.environment import HarborEnvironment
 from deepgym.models import CONTROLS_DIR
 from deepgym.qa.answer_files import Answer
 from deepgym.qa.control_files import read_controls
@@ -93,12 +94,14 @@ def run(args: argparse.Namespace, target: str | Path) -> None:
             f'{APPROVAL_FILE} does not fit the environment any more. Delete it and approve again.'
         )
     asked = folder_argument(target) if isinstance(target, Path) else target
+    if isinstance(env, HarborEnvironment):
+        asked += ' --mode e2b'  # Local mode grades none of them, and Docker only a few.
     print(f'Next: deepgym qa {asked}')
     if args.word == 'open' or all(answer.right != (args.word == 'right') for answer in chosen):
         return
     # Its author was right about it, so the verifier is not, unless it has been repaired since.
     print('If that fails, repair the verifier.')
-    if shutil.which('claude'):
+    if shutil.which('claude') and not isinstance(env, HarborEnvironment):
         repair = f'deepgym build --repair {folder_argument(folder)} --agent claude --headless'
         print(
             'Or let Claude Code repair a copy, which took us 8 to 43 minutes. Its model provider '

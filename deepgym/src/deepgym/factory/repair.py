@@ -36,6 +36,7 @@ from deepgym.factory.builder_workspace import check_out
 from deepgym.factory.host_cli import host_cli
 from deepgym.factory.repair_gate import Before, gate_repair, look
 from deepgym.factory.repair_work import Hole, lay_out
+from deepgym.harbor.environment import HarborEnvironment
 from deepgym.qa import QAReport
 from deepgym.qa.answer_files import answer_suffix
 from deepgym.qa.evidence import quoted
@@ -61,16 +62,19 @@ def repair(
     the check. Return the record of the build.
 
     Raises:
+        ValueError: If *gym* takes no answers, or is a Harbor task.
+        DeepGymError: If it does not load.
         NotReadyError: If there is nothing to repair, or what a build needs is missing here. Nothing
             was started.
         NoGymError: If the CLI failed or left a gym that the gate cannot take.
         GateNotRunError: If the QA backend stopped working.
         KeyboardInterrupt: If Ctrl-C stopped it.
     """
+    gym = gym.resolve()
+    _check_repairable(gym)
     check_system()
     check_agent(agent, headless)
     validate_preview_mode(mode, unsafe_local_qa)
-    gym = gym.resolve()
     source = str(gym)
     cli = host_cli(agent, source)
     if out is not None:
@@ -82,7 +86,6 @@ def repair(
     client = qa_client(mode)
     with ExitStack() as stack:
         try:
-            answer_suffix(load_environment_dir(gym))  # Refuses a gym that takes no answers.
             was = stack.enter_context(snapshot(gym, 'a repair'))
         except (ValueError, DeepGymError) as exc:
             raise NotReadyError(str(exc)) from exc
@@ -148,6 +151,17 @@ def repair(
                 if said:
                     print(f'\nThe agent said last:\n\n{quoted(said)}')
     return new.log.record
+
+
+def _check_repairable(gym: Path) -> None:
+    """Raise a ValueError if *gym* takes no answers, or is a Harbor task."""
+    env = load_environment_dir(gym)
+    answer_suffix(env)
+    if isinstance(env, HarborEnvironment):
+        raise ValueError(
+            f'{gym.name} is a Harbor task, and a repair changes nothing but a verifier.py. So '
+            'correct its tests yourself'
+        )
 
 
 def _found(before: Before) -> str:

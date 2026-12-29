@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
+from deepgym.harbor.environment import HarborEnvironment
 from deepgym.models import Environment, MultiTurnEnvironment
 
 _RIGHT = re.compile(r'right([_-]\d+([_-].*)?)?')
@@ -67,11 +68,14 @@ def meant_right(name: str) -> bool:
 
 
 def answer_suffix(env: Environment | MultiTurnEnvironment) -> str:
-    """How the file of an answer to *env* ends, as that of its reference does.
+    """How the file of an answer to *env* ends, as that of its reference does. An answer to a Harbor
+    task is a script, as its ``solution/solve.sh`` is.
 
     Raises:
         ValueError: If a file cannot hold an answer to *env*.
     """
+    if isinstance(env, HarborEnvironment) and env.harbor_task.solution:
+        return '.sh'
     path = env.reference_solution_path if isinstance(env, Environment) else None
     if path is None:
         raise ValueError(

@@ -860,6 +860,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym.harbor.settings import ignored_keys
     from deepgym.qa import QAOptions, client_from_env, format_table, run_qa, write_report
     from deepgym.qa.answer_questions import QUESTIONS, write_questions
+    from deepgym.qa.answers import open_questions
     from deepgym.qa.failed_cases import FAILED_CASES, failed_cases, write_failed_cases
     from deepgym.qa.outage import QAClient
     from deepgym.qa.report import overall
@@ -987,8 +988,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             # None after an outage: it graded nothing, and an earlier report may still stand.
             listed = None if report.outage else write_failed_cases(failed_cases(report), saved[-1])
             cases.append(listed)
-            text = ''.join(check.questions for check in report.checks)
-            asked.append(None if report.outage else write_questions(text, saved[-1]))
+            text = open_questions(report)
+            asked.append(None if text is None else write_questions(text, saved[-1]))
             of = f'{report.environment}: ' if len(targets) > 1 else ''
             after += [f'{of}{line}' for line in changed]
             if asking.provider_down:

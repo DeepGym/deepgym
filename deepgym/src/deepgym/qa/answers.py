@@ -21,6 +21,7 @@ from deepgym.models import (
     Environment,
     MultiTurnEnvironment,
     RunResult,
+    of_harbor,
 )
 from deepgym.qa.answer_files import Answer, answer_suffix, meant_right, read_answers
 from deepgym.qa.answer_inputs import Shown, Watch, compare
@@ -28,7 +29,8 @@ from deepgym.qa.answer_questions import Question, questions
 from deepgym.qa.checks import solved
 from deepgym.qa.control_files import Control
 from deepgym.qa.evidence import as_evidence, first_line, short_why
-from deepgym.qa.report import ANSWERS_CHECK, QACheck
+from deepgym.qa.harbor_tests import without_report
+from deepgym.qa.report import ANSWERS_CHECK, QACheck, QAReport
 from deepgym.qa.settled import Settled, word_on
 
 if TYPE_CHECKING:
@@ -45,14 +47,23 @@ def shows_nothing(run: RunResult, *, right: bool) -> bool:
     """Whether an answer that is not *right* earned its 0 in *run* by an error, before it got
     through a case: a patch that does not apply, say. A typo would count as caught by the verifier
     otherwise, and so would a hang, which can be the machine's. The 0 of a right answer is always a
-    question."""
-    failed = run.score <= SCORE_TOLERANCE and run.error_type is not None
-    return failed and not right and not any(c.passed for c in run.cases or ())
+    question. A Harbor task's report counts for nothing: some of its tests can pass for a script
+    that did not run."""
+    ended_badly = run.error_type is not None or run.truncated
+    failed = run.score <= SCORE_TOLERANCE and ended_badly
+    return failed and not right and not any(c.passed for c in without_report(run).cases or ())
 
 
 def failure(run: RunResult) -> str:
-    """What *run* ended with, in a line."""
-    error = next((case.error for case in run.cases or () if case.error), run.output)
+    """What *run* ended with, in a line for a report: so without what a Harbor task's tests say of
+    a case, which can give them away."""
+    code = (run.metrics or {}).get('agent_exit_code', 0)  # Harbor's tests ran all the same.
+    if code is None:
+        return 'its script was stopped at its time limit'
+    if code:
+        return f'its script ended with exit {code}'
+    cases = without_report(run).cases or ()
+    error = next((case.error for case in cases if case.error), run.output)
     return first_line(error) or f'{run.error_type}'
 
 
@@ -101,7 +112,7 @@ def answers_check(
             why = f' ({failure(run)})' if run.error_type else ''
             question = f'{answer.name} is meant as {meant} and scored {run.score:g}{why}'
             old = words.get(answer.name)
-            told.append(_question(question, answer, env.task, shown.get(answer.name), old))
+            told.append(_question(question, answer, run, env.task, shown.get(answer.name), old))
             if seen := shown.get(answer.name):
                 question += f' ({seen.in_short})'
             if old:
@@ -152,7 +163,7 @@ def _known(
 
 
 def _question(
-    title: str, answer: Answer, task: str, shown: Shown | None, old: Settled | None
+    title: str, answer: Answer, run: RunResult, task: str, shown: Shown | None, old: Settled | None
 ) -> Question:
     said = answer.said
     before = (
@@ -168,6 +179,7 @@ def _question(
         in_task=_plain(said.sentence) in _plain(task),
         earlier=before or '',
         right=answer.right,
+        printed=run.stderr if answer.right and of_harbor(run) else '',
         shown=shown,
     )
 
@@ -175,6 +187,20 @@ def _question(
 def _plain(text: str) -> str:
     """*text* without its marks and line breaks, which whoever quotes it may leave out."""
     return ' '.join(re.sub(r'[*`"“”]', '', text).split()).rstrip('.')
+
+
+def open_questions(report: QAReport) -> str | None:
+    """What a person reads to settle the answers that *report* leaves open. None if it graded none
+    of those that are kept, as in a mode that the environment does not run in: what an earlier run
+    left open is so still."""
+    checks = {check.name: check for check in report.checks}
+    if report.outage or 'load' in checks:
+        return None
+    if ANSWERS_CHECK not in checks:
+        return ''
+    check = checks[ANSWERS_CHECK]
+    graded = check.status == 'pass' or any(run.has_verdict for run in check.graded.values())
+    return check.questions if graded else None
 
 
 def to_settle(check: QACheck) -> list[str]:

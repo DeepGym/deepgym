@@ -489,6 +489,26 @@ or hung. Nor does it ask on another machine, which has no earlier run to compare
 
 All this needs an environment that grades a single answer and has a reference solution.
 
+### Answers to a Harbor task
+
+A Harbor task with a `solution/solve.sh` takes them too. Each answer is a script, such as
+`mine/off_by_one.sh`, and runs as an agent's would, without `solution/` or `tests/` beside it:
+
+```bash
+deepgym qa ./my_task --mode e2b --answers mine
+```
+
+If a wrong one scores 0 and its script ended with an error or was stopped at its time limit, that shows
+nothing of the tests, and QA says so. So let each script end with exit code 0.
+
+If a right one does not get full marks, the task's tests may say why only in what they print. So a file
+beside the report, `<name>-<digest>.questions.txt`, holds all of it. **It can give your tests away: keep
+it from every person and every agent that is to solve the task.**
+
+If the tests are wrong, repair them yourself: `deepgym build --repair` takes no Harbor task. While you
+work on them, `deepgym harbor grade ./my_task --patch ANSWER.sh` shows what one answer gets now, and what
+the tests printed ([how it works](../environments/importers.md#grade-patches-and-scripts)).
+
 ### An input that shows the mistake
 
 If the answers are patches, a wrong one can bring an input: a script with its name, such as

@@ -18,7 +18,7 @@ or that the answer is not right after all.
 | Who tries the verifier | DeepGym, with cheats that it knows and the gym's own controls | also somebody who has only the task | also Claude Code, which has not seen the verifier |
 | What that shows | whether it holds against what its author and DeepGym thought of | what its author did not think of | what its author did not think of |
 | What it takes | nothing more | that person's time | ten minutes to an hour, on its own |
-| Which gyms | all | those that grade one answer and have a reference solution | those that take patches |
+| Which gyms | all | those that grade one answer and have a reference solution, also Harbor tasks | those that take patches |
 | What a model provider gets | nothing | nothing | the task, the files under `repo/` and the fix |
 
 ## What you get

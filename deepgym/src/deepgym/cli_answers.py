@@ -15,6 +15,7 @@ import deepgym
 from deepgym.case_text import written_out
 from deepgym.factory.approval import folder_argument
 from deepgym.file_writing import write_atomically
+from deepgym.harbor.environment import HarborEnvironment
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.qa.answer_files import (
     WORDS,
@@ -232,7 +233,10 @@ def _is_in(folder: Path, beside: Path) -> bool:
 
 def _digest(env: Environment | MultiTurnEnvironment) -> str:
     """What *env* holds, whatever it is called now."""
-    return environment_sha256(env.model_copy(update={'name': None}))
+    unnamed: dict[str, object] = {'name': None}
+    if isinstance(env, HarborEnvironment):  # Its task goes by the name of the folder too.
+        unnamed['harbor_task'] = env.harbor_task.model_copy(update={'name': 'task'})
+    return environment_sha256(env.model_copy(update=unnamed))
 
 
 def _folders(beside: Path) -> tuple[Path, ...]:

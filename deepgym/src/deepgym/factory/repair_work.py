@@ -120,7 +120,7 @@ def take(made: Path, gym: Path) -> list[str]:
     what it changed there, as far as a repair may. Return what it changed besides.
 
     Raises:
-        ValueError: If it left a metadata.json that is none.
+        ValueError: If it left a metadata.json that is none, or one nested too deep to write.
     """
     changed = [rel for rel in _files(made) if _shows(rel) and not _is_same(made / rel, gym / rel)]
     metadata, wanted = _metadata(gym), _metadata(made) if 'metadata.json' in changed else {}
@@ -142,7 +142,10 @@ def take(made: Path, gym: Path) -> list[str]:
     taken = {rel: (made / rel).read_bytes() for rel in changed if counts(rel)}
     if mended != metadata:
         whole = mended if metadata else {'name': gym.name, **mended}
-        text = json.dumps(whole, indent=2, ensure_ascii=False) + '\n'
+        try:
+            text = json.dumps(whole, indent=2, ensure_ascii=False) + '\n'
+        except RecursionError as exc:  # Python 3.12 reads deeper than it writes.
+            raise ValueError('metadata.json is nested too deep to write') from exc
         taken['metadata.json'] = text.encode()
     shutil.rmtree(made)
     shutil.copytree(gym, made)

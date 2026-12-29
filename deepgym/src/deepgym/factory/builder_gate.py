@@ -382,9 +382,10 @@ def _evidence(
 
 def _name_image(folder: int, image: str) -> None:
     """Write *image* into the metadata.json of the gym in *folder*, so that the gym runs there
-    wherever it is used. What is no JSON object is left for the checks to refuse."""
+    wherever it is used. What is no JSON object is left for the checks to refuse, and so is one
+    that Python 3.12 reads but can't write: it nests more than about 1,000 levels."""
     with (
-        contextlib.suppress(FileNotFoundError, ValueError),
+        contextlib.suppress(FileNotFoundError, ValueError, RecursionError),
         open_regular_file('metadata.json', folder, writable=True) as file,
     ):
         metadata = read_json(file.read())

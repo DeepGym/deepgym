@@ -182,6 +182,19 @@ def test_deep_metadata_that_an_agent_wrote_is_left_for_the_checks(tmp_path: Path
     assert metadata.read_text() == DEEP
 
 
+def test_metadata_that_cannot_be_written_back_stays_as_it_was(tmp_path: Path) -> None:
+    metadata = tmp_path / 'gym/metadata.json'
+    metadata.parent.mkdir()
+    metadata.write_text(before := f'{{"a": {nested("[]", 5_000, "x")}}}')
+
+    name_image(tmp_path, 'mine')
+
+    if sys.version_info < (3, 13):  # 3.12 reads 9,997 levels and writes 994 of them with an indent
+        assert metadata.read_text() == before
+    else:
+        assert read_json(metadata.read_text())['image'] == 'mine'
+
+
 def test_a_deep_assistant_message_names_no_model() -> None:
     message = TraceMessage(role='assistant', content=DEEP)
     assert observed_models('anthropic-tool', messages=[message]) == (None,)

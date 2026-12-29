@@ -55,7 +55,7 @@ def read_json(
     """Parse *text* as :func:`json.loads` does, with one error for text it can't read.
 
     Python's reader gives up on deep nesting with a RecursionError (on Python 3.10 and 3.11
-    already at 5,000 levels), which a caller of a parse doesn't expect. Here that is a
+    already at 1,000 levels), which a caller of a parse doesn't expect. Here that is a
     ValueError, as for any other text that isn't JSON, and so is what nests deeper than
     :data:`_DEEPEST`. A whole number too large for a float still reads as an int: whoever turns
     it into a float checks it.

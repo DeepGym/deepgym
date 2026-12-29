@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from deepgym.models import RunResult
 from deepgym.qa.answer_files import Said
 from deepgym.qa.control_files import read_controls
 from tests import test_answer_inputs
+from tests.test_json_walk import nested
 
 gym = test_answer_inputs.gym  # The same fixture, bound here so pytest finds it by name.
 
@@ -195,3 +197,11 @@ def test_metadata_that_is_no_json_object_says_so(
 ) -> None:
     with pytest.raises(ValueError):
         _taken(gym_of_a_repair, tmp_path, {'metadata.json': text})
+
+
+@pytest.mark.skipif(sys.version_info >= (3, 13), reason='this Python writes what it reads')
+def test_metadata_nested_too_deep_to_write_says_so(gym_of_a_repair: Path, tmp_path: Path) -> None:
+    deep = f'{{"timeout": {nested("[]", 5_000, "x")}}}'
+
+    with pytest.raises(ValueError, match=r'metadata\.json'):
+        _taken(gym_of_a_repair, tmp_path, {'metadata.json': deep})

@@ -213,6 +213,15 @@ def _parse_runner_output(output: str, marker: str, exit_code: int) -> ExecutionR
     return ExecutionResult(result, stderr=stderr, exit_code=1)
 
 
+def _with_image_note(executed: ExecutionResult, note: str | None) -> ExecutionResult:
+    """Add the sandbox's *note* on its image to the details of tests that did not pass there."""
+    result = executed.verifier_result
+    tested = (result.metrics or {}).get('tests_run') or result.error_type == 'preflight_failed'
+    if note and tested and not result.passed:
+        executed.verifier_result = result.model_copy(update={'details': f'{result.details} {note}'})
+    return executed
+
+
 def _run_sandbox_runner(
     env: Environment,
     dg: DeepGym,
@@ -252,6 +261,7 @@ def _run_sandbox_runner(
         answer_next(sandbox)
         response = sandbox.exec(command, timeout=timeout + DEADLINE_GRACE_S)
         executed = _parse_runner_output(response.output, marker, response.exit_code)
+        executed = _with_image_note(executed, getattr(sandbox, 'image_note', None))
         return answer_graded(executed), sandbox.id
     finally:
         sandbox.delete()

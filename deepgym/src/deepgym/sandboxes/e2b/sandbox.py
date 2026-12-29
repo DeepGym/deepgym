@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+import shlex
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -33,6 +34,7 @@ from deepgym.sandboxes.e2b import leftovers
 from deepgym.sandboxes.e2b.contact import REQUEST_S, UNREACHABLE_S, Contact, daemon_in
 from deepgym.sandboxes.e2b.exec_output import new_record, program_call, wrapped
 from deepgym.sandboxes.e2b.exec_record import run
+from deepgym.sandboxes.e2b.image_env import NO_RECORD, READ, recorded
 from deepgym.sandboxes.e2b.seal import SEAL, SEAL_TIMEOUT_S
 from deepgym.sandboxes.protocol import E2B_LIFETIME_S as LIFETIME_S
 from deepgym.sandboxes.protocol import (
@@ -84,6 +86,7 @@ class E2BSandbox:
     """
 
     network_blocked = True
+    image_note: str | None = None
     on_start: Callable[[], None] | None = None
     """Called once E2B reported the start of the next command, if set for that one."""
 
@@ -117,6 +120,8 @@ class E2BSandbox:
         self._daemon: str | None = None
         self._silent: SandboxError | None = None  # why it is not asked again
         self.policy_next, self.policy_ran = False, template in _POLICY_SNAPSHOTS
+        # What an image sets is read before the policy runs, never on a machine that it ran on.
+        boot = SEAL if self.policy_ran else f'{{ {SEAL} && {READ}; }}'
         try:
             self._create(lifetime_s or LIFETIME_S, egress)
         except SandboxException as exc:
@@ -135,11 +140,15 @@ class E2BSandbox:
         try:
             # From /: the agent whose snapshot this is may have removed the image's own folder.
             sealed = self._twice(
-                lambda: self._run(SEAL, SEAL_TIMEOUT_S, cwd='/'), 'E2B lost its boot'
+                lambda: self._run(boot, SEAL_TIMEOUT_S, cwd='/'), 'E2B lost its boot'
             )
             if sealed.exit_code != 0:
                 raise SandboxError(f'Could not seal E2B sandbox {self.id}: {sealed.output}')
             self._daemon = daemon_in(sealed.output)
+            image_env = recorded(sealed.output)
+            self._image_env = image_env or {}
+            if template and image_env is None and not self.policy_ran:
+                self.image_note = NO_RECORD
         except BaseException:
             self.delete()
             raise
@@ -217,7 +226,11 @@ class E2BSandbox:
             # With the empty PATH a session passes to clear the image's, that fails and
             # its errors join the command's output. Root's profile sets this PATH anyway.
             envs['PATH'] = TRUSTED_PATH
-        return self._run(program_call(command, timeout), timeout, cwd=cwd, envs=envs)
+        program = program_call(command, timeout)
+        image = {k: v for k, v in self._image_env.items() if k not in (envs or {})}
+        if image:  # not for the login shell around it, whose profile would set PATH anew
+            program = f'/usr/bin/env -- {shlex.join(map("=".join, image.items()))} {program}'
+        return self._run(program, timeout, cwd=cwd, envs=envs)
 
     def _run(
         self,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,13 +13,16 @@ from deepgym.benchmark_envs import (
     PatchVerifier,
     SWEBenchProEnvironment,
     TerminalBenchEnvironment,
+    _run_sandbox_runner,
     _split_batch_kwargs,
 )
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.harbor import HarborEnvironment
 from deepgym.integrations.trl import make_trl_reward_fn
-from deepgym.models import Environment, RunResult
+from deepgym.models import Environment, RunResult, VerifierResult
 from deepgym.registry import load_environment
+from deepgym.sandbox import ExecutionResult
+from tests.test_sandboxes import FakeSandbox
 
 
 def _git(repo_dir: Path, *args: str) -> str:
@@ -360,3 +364,29 @@ class TestMixedEnvironment:
 
         assert scores == pytest.approx([1.0, 1.0])
         assert harbor_runs == [('echo-task', 'printf done > /app/output.txt\n')]
+
+
+@pytest.mark.parametrize(
+    ('details', 'result', 'told'),
+    [
+        ('0/1 test commands passed.', {'metrics': {'tests_run': 1}}, True),
+        ('Test command 0 cannot run in this environment', {'error_type': 'preflight_failed'}, True),
+        ('1/1 test commands passed.', {'score': 1.0, 'metrics': {'tests_run': 1}}, False),
+        ('git apply refused the patch.', {'metrics': {'tests_run': 0}}, False),
+    ],
+    ids=['failed', 'did not start', 'passed', 'did not run'],
+)
+def test_only_tests_that_did_not_pass_say_what_their_image_lacks(
+    monkeypatch: pytest.MonkeyPatch, details: str, result: dict[str, object], told: bool
+) -> None:
+    graded = {'score': 0.0, 'passed': 'score' in result, 'details': details, **result}
+    executed = ExecutionResult(VerifierResult(**graded))
+    monkeypatch.setattr('deepgym.benchmark_envs._parse_runner_output', lambda *output: executed)
+    box = FakeSandbox(True, [])
+    box.image_note = 'It has no record.'
+    client = SimpleNamespace(open_sandbox=lambda env: box)
+
+    env = Environment(task='t', verifier_code='return 1.0')
+    seen, _ = _run_sandbox_runner(env, client, 'runner', {}, timeout=1)
+
+    assert seen.verifier_result.details == details + (' It has no record.' if told else '')

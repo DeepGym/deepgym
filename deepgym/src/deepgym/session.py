@@ -888,6 +888,18 @@ class SandboxBackend:
         if sealed.exit_code != 0 or sealed.output.strip() != sealed_path.SEALED:
             raise SandboxError(f'Refusing the sandbox: {sealed.output}')
 
+    def only_roots(self, folders: Sequence[str]) -> list[str]:
+        """Those of *folders* whose programs nobody but root can change."""
+        check = f'{self.python} -I -c {shlex.quote(_SEALED_PATH_CHECK)} "$folder"'
+        found = self.exec_trusted(
+            f'for folder in {shlex.join(folders)}; do '
+            f'if {check} >/dev/null 2>&1; then printf "%s\\0" "$folder"; fi; done',
+            60,
+        )
+        if found.exit_code:
+            raise SandboxError(f"Could not check the image's PATH: {found.output}")
+        return found.output.split('\0')[:-1]
+
     def _make_agent_namespace(self) -> None:
         directory = f'{_STAGING_DIR}/agent-processes'
         self._agent_scope = directory
@@ -1575,7 +1587,8 @@ def resolve_outside(backend: SandboxBackend, path: str, *writable: str) -> str:
     spelling (``//app/bin``) and every link is seen as the kernel sees it, with no parser
     differential. Relative and empty entries (the shell reads them against the working
     folder) don't start with ``/`` and are dropped, as are entries resolving into the work
-    directory or any of *writable*. Falls back to :data:`~deepgym.sandboxes.TRUSTED_PATH`.
+    directory or any of *writable*. So is the folder right above one of *writable*, since an output
+    that is a file lies in it. Falls back to :data:`~deepgym.sandboxes.TRUSTED_PATH`.
     """
     entries = [entry for entry in path.split(':') if entry.startswith('/')]
     if not entries:

@@ -607,7 +607,11 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
   refused with the reason before any sandbox starts.
 - Without an image, E2B builds a single-stage Dockerfile from the phase's own context.
   The base image follows the same registry rules. Only use instructions supported by
-  [E2B's Dockerfile parser](https://docs.e2b.dev/template/base-image).
+  [E2B's Dockerfile parser](https://docs.e2b.dev/template/base-image). E2B's builder doesn't
+  read variables in `ENV`, `ARG`, `WORKDIR`, `USER` and `COPY` lines as Docker does, so DeepGym
+  puts in their values first. A warning names each line where that isn't possible: one with a
+  `$` that Docker takes as it stands, or with a variable that only the base image can set, if
+  DeepGym can't read that image's registry.
 - E2B builds use the phase's `cpus` and `memory_mb` from `task.toml` when declared.
   E2B rounds CPU requests up to one vCPU or the next even count. For example,
   2.5 and 3 both get 4 vCPUs. Memory rounds up to an even number of MiB.
@@ -660,9 +664,10 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
   so no image variable (`LD_PRELOAD`, `BASH_ENV`, `GCONV_PATH`, ...) can point root at a
   file the agent wrote. `test.sh` gets only PATH entries that resolve, in the sandbox,
   outside the work directory, plus HOME, the image's locale and TERM, and
-  `[verifier].env` from task.toml. The agent keeps the image PATH and locale but no loader
-  variable. As in Harbor, `reward.json` wins over `reward.txt`; tests that run the agent's
-  code as root trust it.
+  `[verifier].env` from task.toml. In a VM snapshot it gets the PATH folders where nobody but
+  root can change a program, or all of them if the agent is root. The agent keeps the image
+  PATH and locale but no loader variable. As in Harbor, `reward.json` wins over `reward.txt`;
+  tests that run the agent's code as root trust it.
 
 Export environments as Harbor tasks. In a single-turn task the agent writes
 `/app/solution.py` as a non-root user (`/app/solution.diff` or `/app/solution.jq` when

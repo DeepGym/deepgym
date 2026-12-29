@@ -11,7 +11,7 @@ from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.harbor import HarborEnvironment
 from deepgym.sandboxes import build_image
 from deepgym.sandboxes.protocol import SandboxResources
-from tests.e2b_image_support import Template, stub_registry  # noqa: F401
+from tests.e2b_image_support import Registry, Template, stub_registry  # noqa: F401
 from tests.test_harbor_isolation import _FakeClient
 from tests.test_harbor_task_config import task_folder
 
@@ -117,6 +117,27 @@ def test_only_dockerfile_instructions_count_as_stages(tmp_path: Path, body: str)
     header, _, rest = Template.builds[name].definition.partition('\n')
     assert header.startswith('FROM docker.io/library/python@sha256:')
     assert rest == body
+
+
+def test_a_dockerfiles_variables_reach_its_template(
+    tmp_path: Path, registry: Registry, caplog: pytest.LogCaptureFixture
+) -> None:
+    """With the values of the base image. The record leaves out what only ARG sets. A line that E2B
+    can read otherwise than Docker is named once."""
+    from deepgym.sandboxes.e2b.image_env import record
+
+    registry.env = ('PATH=/usr/local/go/bin:/usr/bin',)
+    literal = "ENV PROMPT='$HOME '"
+    dockerfile = f'FROM python:stable\nARG V=3\nENV PATH=/opt/$V/bin:$PATH\n{literal}\nRUN make\n'
+    (tmp_path / 'Dockerfile').write_text(dockerfile)
+
+    template = Template.builds[build_image('e2b', tmp_path)]
+    (tmp_path / 'more').touch()
+    build_image('e2b', tmp_path)
+
+    assert 'ENV PATH="/opt/3/bin:/usr/local/go/bin:/usr/bin"\n' in template.definition
+    assert template.steps[0] == (record(['V']), 'root')
+    assert len(Template.builds) == 2 and caplog.text.count(literal) == 1
 
 
 def test_older_sdk_does_not_trust_tags(monkeypatch: pytest.MonkeyPatch) -> None:

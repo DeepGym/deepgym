@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from deepgym.sandboxes import TRUSTED_PATH
 from deepgym.sandboxes import registry as image_registry
 from tests.test_sandboxes import provider_box
 
@@ -43,6 +44,7 @@ class Registry:
     workdir = '/app'
     platform = 'amd64'
     user = ''
+    env = (f'PATH={TRUSTED_PATH}', 'LANG=C.UTF-8')
     corrupt = ''
     head_digest = 'own'
     """What a HEAD request's Docker-Content-Digest says: 'own', '' for no header, or this."""
@@ -62,7 +64,7 @@ class Registry:
             {
                 'os': 'linux',
                 'architecture': 'amd64',
-                'config': {'WorkingDir': self.workdir, 'User': self.user},
+                'config': {'WorkingDir': self.workdir, 'User': self.user, 'Env': self.env},
             }
         ).encode()
         manifest = json.dumps({'config': {'digest': _digest(config)}}).encode()

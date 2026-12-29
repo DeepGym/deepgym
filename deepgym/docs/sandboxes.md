@@ -290,6 +290,12 @@ env = Environment(task=..., verifier_code=..., image='python:3.11-slim')
 
 - Docker, Apple container, Modal and Daytona pull it from a registry; E2B treats it as a
   template id. On Daytona a `snapshot` wins.
+- E2B itself gives a sandbox nothing of what its image sets with `ENV`, such as a `PATH` of its
+  own. DeepGym takes it from a file in the template, which its own builds write. In a template
+  that you build yourself, write it with a last step as root:
+  `RUN cat /proc/$$/environ > /etc/deepgym-image-env`. `HOME`, `USER`, `LOGNAME`, `PWD` and
+  names that start with `E2B_` in it don't count, as E2B sets those. Without the file the tests
+  of a repo task get none of the image's variables. If they fail, the run's `output` says so.
 - The image must run as root and have python3, bash, useradd, util-linux (setpriv, unshare,
   nsenter, mount) and GNU coreutils. The official `python` images do; plain `debian` and
   `ubuntu` images lack python3. An Alpine image needs

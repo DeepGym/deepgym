@@ -120,6 +120,10 @@ class Sandbox(Protocol):
     in it; None if the provider sets no such lifetime or it is not known. A session reads a
     sandbox class that leaves the attribute out as None."""
 
+    image_note: str | None
+    """What the result of tests that did not pass says of the image, or None. A sandbox class can
+    leave the attribute out."""
+
     policy_next: bool
     """Set to True by whoever sends the next command, if it is the policy's or may run what the
     policy left there. Once a command has started after that, :attr:`policy_ran` is True."""

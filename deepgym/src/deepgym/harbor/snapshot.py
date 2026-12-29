@@ -51,10 +51,18 @@ class Snapshot(NamedTuple):
         return grader
 
 
-def reset(backend: SandboxBackend, image: dict[str, str]) -> None:
-    """Use the sealed system PATH, discard the previous tests and staging files, and make
-    a new staging folder that only root can enter."""
-    image['PATH'] = TRUSTED_PATH
+def path_for_tests(backend: SandboxBackend) -> str:
+    """The image's PATH for the tests, as it was before the agent started: the folders where nobody
+    but root can change a program, or all of them if the agent is root."""
+    path = [folder for folder in backend._image.get('PATH', '').split(':') if folder[:1] == '/']
+    if path and backend._agent_uid:
+        path = backend.only_roots(path)
+    return ':'.join(path) or TRUSTED_PATH
+
+
+def reset(backend: SandboxBackend) -> None:
+    """Discard the previous tests and staging files, and make a new staging folder that only root
+    can enter."""
     cleaned = backend.exec_trusted(
         f'rm -rf {TESTS_DIR} /solution {STAGING_DIR} && mkdir {TESTS_DIR} && '
         f'mkdir -m 700 {STAGING_DIR}',

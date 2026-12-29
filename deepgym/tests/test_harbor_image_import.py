@@ -14,7 +14,7 @@ import pytest
 from deepgym import DeepGym
 from deepgym.harbor import HarborEnvironment
 from deepgym.sandboxes import build_image
-from deepgym.sandboxes.registry import resolve_image
+from deepgym.sandboxes.registry import image_env, resolve_image
 from tests.build_step_support import package_manager, run_step
 from tests.e2b_image_support import ECR_IMAGE, Registry, Template, stub_registry  # noqa: F401
 from tests.test_harbor_isolation import _FakeClient
@@ -27,6 +27,7 @@ def test_public_ecr_gives_the_digest_user_and_work_directory(registry: Registry)
         '/app',
         'root',
     )
+    assert image_env(ECR_IMAGE) == registry.env
 
 
 def test_a_task_on_public_ecr_runs_as_its_image_says(
@@ -47,9 +48,10 @@ def test_a_task_on_public_ecr_runs_as_its_image_says(
 
 
 @pytest.mark.parametrize('source', ['registry image', 'Dockerfile'])
-def test_every_task_image_gets_the_session_steps_last_as_root(
+def test_every_task_image_gets_the_same_steps_last_as_root(
     tmp_path: Path, registry: Registry, source: str
 ) -> None:
+    from deepgym.sandboxes.e2b.image_env import record
     from deepgym.sandboxes.e2b.images import image_template
     from deepgym.sandboxes.image_steps import SEAL, SESSION_TOOLS
 
@@ -59,7 +61,8 @@ def test_every_task_image_gets_the_session_steps_last_as_root(
         (tmp_path / 'Dockerfile').write_text('FROM python:stable\nRUN make\n')
         name = build_image('e2b', tmp_path)
         assert Template.builds[name].definition.endswith('\nRUN make\n')
-    assert Template.builds[name].steps == [(SESSION_TOOLS, 'root'), (SEAL, 'root')]
+    steps = (record(), SESSION_TOOLS, SEAL)
+    assert Template.builds[name].steps == [(step, 'root') for step in steps]
 
 
 def test_a_change_to_the_session_steps_builds_a_new_template(

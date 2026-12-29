@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import os
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import cache
@@ -18,12 +19,20 @@ from uuid import uuid4
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.sandboxes.availability import provider_api
 from deepgym.sandboxes.cli import context_digest
+from deepgym.sandboxes.e2b.image_env import record
 from deepgym.sandboxes.image_steps import NODE, SEAL, SESSION_TOOLS, refusal
 from deepgym.sandboxes.protocol import Sandbox, SandboxResources
-from deepgym.sandboxes.registry import dockerfile_instructions, dockerfile_user, resolve_image
+from deepgym.sandboxes.registry import (
+    dockerfile_instructions,
+    dockerfile_user,
+    image_env,
+    resolve_image,
+)
 
 if TYPE_CHECKING:
     from e2b import TemplateClass
+
+logger = logging.getLogger(__name__)
 
 # Change when the steps applied to the same image or build context change. The steps
 # _ready_build adds are part of the key on their own.
@@ -142,12 +151,29 @@ def _build(
     return name
 
 
-def _ready_build(template: TemplateClass, digest: str, resources: SandboxResources) -> str:
-    """Build a task image with the steps sessions need added last, as root (see
-    :mod:`~deepgym.sandboxes.image_steps`); an image they refuse is never allocated."""
-    for step in _SESSION_STEPS:
+def _ready_build(
+    template: TemplateClass,
+    digest: str,
+    resources: SandboxResources,
+    build_args: Iterable[str] = (),
+) -> str:
+    """Build a task image with these steps last, as root: the record of what it sets, without
+    *build_args*, and what sessions need (see :mod:`~deepgym.sandboxes.image_steps`). An image that
+    those refuse is never allocated."""
+    steps = (record(build_args), *_SESSION_STEPS)
+    for step in steps:
         template = template.run_cmd(step, user='root')
-    return _build(template, '\0'.join((digest, *_SESSION_STEPS)), resources)
+    return _build(template, '\0'.join((digest, *steps)), resources)
+
+
+@cache
+def _warn_misread(instruction: str) -> None:
+    """Say it once in this process, however many runs build the file."""
+    logger.warning(
+        'On E2B a variable in this Dockerfile line can get another value than with Docker, mostly '
+        'an empty one. Where you can, write the value itself: %s',
+        instruction,
+    )
 
 
 def image_template(
@@ -169,6 +195,8 @@ def build_context(
     """Build a single-stage Dockerfile using only this task's validated context."""
     from e2b import Template
 
+    from deepgym.sandboxes.e2b.dockerfile import written_out
+
     source = (context / 'Dockerfile').read_text(encoding='utf-8')
     headers = dockerfile_instructions(source)
     stages = list(_FROM.finditer(headers))
@@ -178,8 +206,12 @@ def build_context(
     pinned, _, user = resolve_image(stage[1])
     user = dockerfile_user(headers, user)
     definition = source[: stage.start(1)] + pinned + source[stage.end(1) :]
+    definition, build_args, misread = written_out(definition, image_env(stage[1]))
+    for instruction in misread:
+        _warn_misread(instruction)
     template = Template(file_context_path=context).from_dockerfile(definition)
-    return _ready_build(template, f'{pinned}\0{context_digest(context)}', resources), user
+    digest = f'{definition}\0{context_digest(context)}'
+    return _ready_build(template, digest, resources, build_args), user
 
 
 def check_allocation(box: Sandbox, requested: SandboxResources) -> None:

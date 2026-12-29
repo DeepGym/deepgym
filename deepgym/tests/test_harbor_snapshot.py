@@ -10,7 +10,9 @@ import pytest
 from deepgym import DeepGym
 from deepgym.exceptions import SandboxError, SandboxUnreachableError
 from deepgym.harbor import HarborEnvironment
+from deepgym.harbor.snapshot import path_for_tests, reset
 from deepgym.sandboxes import TRUSTED_PATH, ExecResult
+from tests.local_box import local_box_backend
 from tests.test_harbor_isolation import _PASS, _RUN_TESTS, _box, _inner
 from tests.test_harbor_task_config import task_folder
 from tests.test_sandboxes import e2b_commands, e2b_program, provider_box
@@ -164,26 +166,48 @@ def test_snapshot_reset_and_test_upload_order(
 
 
 def test_snapshot_reset_raises_on_nonzero_exit(monkeypatch: pytest.MonkeyPatch) -> None:
-    from deepgym.harbor.snapshot import reset
     from deepgym.session import SandboxBackend
 
     backend = SandboxBackend(_box(), '/app')
     monkeypatch.setattr(backend, 'exec_trusted', lambda *args: ExecResult(1, 'disk full'))
     with pytest.raises(SandboxError, match='disk full'):
-        reset(backend, {})
+        reset(backend)
 
 
-def test_snapshot_ignores_planted_path(tmp_path: Path, service: Service) -> None:
-    service.grader = _box(
-        _PASS,
-        ('realpath -- /app', '/app'),
-        ('"${PATH-}"', '/opt/planted\0C\0\0xterm'),
-        ('realpath -ez -- /opt/planted', '/opt/planted\0'),
-    )
+@pytest.mark.parametrize(
+    ('kept', 'path'),
+    [('/opt/venv/bin\0/usr/bin\0', '/opt/venv/bin:/usr/bin'), ('', TRUSTED_PATH)],
+    ids=['some', 'none'],
+)
+def test_snapshot_tests_get_what_the_image_set_before_the_agent_ran(
+    tmp_path: Path, service: Service, kept: str, path: str
+) -> None:
+    """Of PATH, the folders where nobody but root can change a program."""
+    image = 'PATH=/opt/venv/bin:/opt/open:bin:/usr/bin\0LANG=C.UTF-8\0'
+    service.agent = _box(('realpath -- /app', '/app'), ('/usr/bin/env -0', image))
+    planted = ('/usr/bin/env -0', 'PATH=/opt/planted\0TERM=planted\0')
+    service.grader = _box(_PASS, ('realpath -- /app', '/app'), planted)
+    looked_at = 'for folder in /opt/venv/bin /opt/open /usr/bin;'
+    service.grader.answers.insert(0, (looked_at, kept))
+
     assert DeepGym(mode='e2b').run(_task(tmp_path), 'true').passed
+
     run = next(c for c in service.grader.commands if _RUN_TESTS in c)
-    assert 'TERM=xterm' in run
-    assert f'PATH={TRUSTED_PATH}' in run and '/opt/planted' not in run
+    assert f' PATH={path} ' in run and ' LANG=C.UTF-8 ' in run and 'planted' not in run
+
+
+def test_every_folder_of_the_images_path_stays_after_a_root_agent() -> None:
+    image = {'PATH': '/app/venv/bin::bin:/usr/bin'}
+    backend = SimpleNamespace(_agent_uid=0, _image=image)
+    assert path_for_tests(backend) == '/app/venv/bin:/usr/bin'
+
+
+def test_a_folder_that_others_can_change_is_not_only_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend, _ = local_box_backend(tmp_path, monkeypatch)
+    tmp_path.chmod(0o777)
+    assert backend.only_roots([str(tmp_path), '/not there']) == ['/not there']
 
 
 def test_snapshot_rechecks_workdir_after_restore(tmp_path: Path, service: Service) -> None:

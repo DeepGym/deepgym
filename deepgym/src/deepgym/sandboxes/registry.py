@@ -36,7 +36,8 @@ _ACCEPT = ', '.join(
 )
 _SHA256 = re.compile('sha256:[a-f0-9]{64}')
 
-_resolved: dict[str, tuple[str, str | None, str | None]] = {}
+_Env = tuple[str, ...] | None
+_resolved: dict[str, tuple[str, str | None, str | None, _Env]] = {}
 _locks: dict[str, threading.Lock] = {}
 if hasattr(os, 'register_at_fork'):  # A child has none of the threads that hold one now.
     os.register_at_fork(after_in_child=_locks.clear)
@@ -114,14 +115,15 @@ def _platform_manifest(source: _Repository, reference: str) -> tuple[str, dict]:
     raise IncompatibleTaskError('E2B needs a linux/amd64 image')
 
 
-def _defaults(source: _Repository, config: str) -> tuple[str, str]:
-    """Read the working directory and user from the verified image configuration."""
+def _defaults(source: _Repository, config: str) -> tuple[str, str, _Env]:
+    """Read the working directory, user and variables from the verified image configuration."""
     if not _SHA256.fullmatch(config):
         raise SandboxError('Invalid image configuration digest')
     settings = json.loads(source.content('blobs', config))
     if (settings['os'], settings['architecture']) != ('linux', 'amd64'):
         raise IncompatibleTaskError('E2B needs a linux/amd64 image')
-    return settings['config'].get('WorkingDir') or '/', settings['config'].get('User') or 'root'
+    said = settings['config']
+    return said.get('WorkingDir') or '/', said.get('User') or 'root', tuple(said.get('Env') or ())
 
 
 def _unresolved(image: str, exc: Exception, mirror: str | None, pinned: bool) -> str:
@@ -175,7 +177,14 @@ def resolve_image(image: str) -> tuple[str, str | None, str | None]:
     with _locks.setdefault(image, threading.Lock()):
         if image not in _resolved:
             _resolved[image] = _resolve(image)
-        return _resolved[image]
+        return _resolved[image][:3]
+
+
+def image_env(image: str) -> _Env:
+    """What the image sets with ENV, NAME=VALUE each, or None if that is not known: its registry is
+    not supported (see :func:`resolve_image`)."""
+    resolve_image(image)
+    return _resolved[image][3]
 
 
 def _host_and_repo(name: str) -> tuple[str, str]:
@@ -192,7 +201,7 @@ def is_public(image: str) -> bool:
     return _host_and_repo(image.partition('@')[0])[0] in _REGISTRIES
 
 
-def _resolve(image: str) -> tuple[str, str | None, str | None]:
+def _resolve(image: str) -> tuple[str, str | None, str | None, _Env]:
     """Resolve *image* from its registry, or the copies kept on disk (see :func:`resolve_image`)."""
     name, separator, digest = image.partition('@')
     if separator and not _SHA256.fullmatch(digest):
@@ -200,7 +209,7 @@ def _resolve(image: str) -> tuple[str, str | None, str | None]:
     host, repo = _host_and_repo(name)
     if host not in _REGISTRIES:
         if digest:
-            return image, None, None
+            return image, None, None, None
         raise IncompatibleTaskError(
             'Pin images outside Docker Hub, GHCR and public ECR with @sha256'
         )
@@ -221,8 +230,8 @@ def _resolve(image: str) -> tuple[str, str | None, str | None]:
         with httpx.Client(base_url=f'https://{registry}/v2/{repo}/') as client:
             source = _Repository(client, token_url, params)
             pinned, manifest = _platform_manifest(source, digest or tag or 'latest')
-            directory, user = _defaults(source, manifest['config']['digest'])
-            return f'{host}/{repo}@{pinned}', directory, user
+            defaults = _defaults(source, manifest['config']['digest'])
+            return f'{host}/{repo}@{pinned}', *defaults
     except (httpx.HTTPError, KeyError, ValueError) as exc:
         message = _unresolved(image, exc, mirror, bool(digest))
         answered = isinstance(exc, httpx.HTTPStatusError) and not exc.response.is_server_error

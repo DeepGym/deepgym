@@ -4,6 +4,7 @@ that sandbox. It ends what the hooks started, and that needs Linux."""
 from __future__ import annotations
 
 import json
+import pwd
 import shlex
 import subprocess
 import sys
@@ -16,6 +17,7 @@ from deepgym.harbor import collect_runner
 from deepgym.harbor.collect import _reports
 from deepgym.harbor.collect_runner import KEPT_BYTES
 from deepgym.sandboxes import ExecResult
+from tests.test_cli_protect_linux import _root, sandbox_root  # noqa: F401
 
 pytestmark = pytest.mark.skipif(sys.platform != 'linux', reason='needs Linux: prctl and /proc')
 
@@ -26,7 +28,7 @@ def ran(folder: Path, *commands: str, timeout: float = 20) -> list[dict[str, obj
         {'argv': ['bash', '-c', command], 'cwd': str(folder), 'timeout': timeout}
         for command in commands
     ]
-    runner = [sys.executable, '-I', '-S', collect_runner.__file__, json.dumps(hooks)]
+    runner = [sys.executable, '-I', '-S', collect_runner.__file__, '0', json.dumps(hooks)]
     greeted = ['sh', '-c', f'printf "Welcome to "; {shlex.join(runner)} && printf bye']
     done = subprocess.run(
         greeted, input='not for a hook', capture_output=True, text=True, check=True, timeout=60
@@ -83,3 +85,25 @@ def test_one_that_cannot_start_is_said_to_have_failed(tmp_path: Path, command: s
     folder = tmp_path if '\0' in command else tmp_path / 'gone'
     (said,) = ran(folder, command)
     assert said['exit_code'] == 126 and said['output']
+
+
+@pytest.mark.xdist_group('cli-protect-root')
+def test_a_hook_of_root_can_write_to_an_output_that_is_there(sandbox_root: Path) -> None:  # noqa: F811
+    nobody, folder = pwd.getpwnam('nobody'), sandbox_root / 'tmp'
+    drop = ['setpriv', f'--reuid={nobody.pw_uid}', f'--regid={nobody.pw_gid}', '--clear-groups']
+    _root('install', '-d', '-m', '1777', str(folder))
+    _root('install', '-m', '644', '/dev/null', str(folder / 'of_root'))
+    there = 'echo old > dump.sql; mkdir own; echo old > own/file; ln -s own/file link; mkfifo pipe'
+    _root(*drop, 'sh', '-c', f'cd {folder}; umask 022; {there}')
+    hooks = [
+        {'argv': [*user, 'bash', '-c', command], 'cwd': str(folder), 'timeout': 20}
+        for user, command in (([], 'echo new > dump.sql'), (drop, 'echo more >> dump.sql'))
+    ]
+    names = ('dump.sql', 'own/file', 'link', 'pipe', 'of_root', 'none')
+    outputs = [str(folder / name) for name in names]
+    runner = ['timeout', '60', 'python3', '-I', '-S', collect_runner.__file__]
+    said = _root(*runner, str(nobody.pw_uid), *outputs, json.dumps(hooks))
+    assert [report.exit_code for report in _reports(ExecResult(0, said), len(hooks))] == [0, 0]
+    assert _root('cat', outputs[0]) == 'new\nmore\n'
+    owners = _root('stat', '-c', '%U %a', *outputs[:-1]).splitlines()
+    assert owners == ['root 664', 'nobody 644', 'nobody 777', 'nobody 644', 'root 644']

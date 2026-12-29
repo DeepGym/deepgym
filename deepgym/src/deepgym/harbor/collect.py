@@ -86,14 +86,15 @@ def run_hooks(
     """
     plan = [(hook, _account(backend, task, hook, conditions)) for hook in task.collect_hooks]
     ready = [(hook, account) for hook, account in plan if isinstance(account, _Account)]
-    reports = iter(_run(backend, ready, conditions) if ready else [])
+    declared = task.resolved_artifacts(backend.workdir) if ready else None
+    outputs = [path for path, _ in declared or ()]
+    reports = iter(_run(backend, ready, conditions, outputs) if ready else [])
     for hook, account in plan:
         why = account if isinstance(account, str) else _failure(hook, next(reports))
         if why:
             diagnostics.append(f'The collect hook `{written_out(hook.command)}` {why}')
     if backend._agent_uid and any(account.uid != backend._agent_uid for _, account in ready):
         # The outputs are read as the agent's user. One that is not there is named then.
-        outputs = [path for path, _ in task.resolved_artifacts(backend.workdir) or ()]
         owned = shlex.join([str(backend._agent_uid), backend.output_dir, *outputs])
         backend.exec_trusted(f'chown -hR {owned}', timeout=600)
 
@@ -130,8 +131,10 @@ def _run(
     backend: SandboxBackend,
     hooks: Sequence[tuple[CollectHook, _Account]],
     conditions: HarborConditions,
+    outputs: Sequence[str],
 ) -> list[_Report | str]:
-    """Run *hooks* one after the other, and return what became of each."""
+    """Run *hooks* one after the other, and return what became of each. One of root's can write
+    over what the agent left at a path of *outputs* that its command names."""
     calls = [
         {
             'argv': [
@@ -149,8 +152,12 @@ def _run(
     # The folder is the agent's. In Harbor every account can write to it.
     others = any(account.uid not in (0, backend._agent_uid) for _, account in hooks)
     opened = f'chmod 777 {shlex.quote(backend.output_dir)}; ' if others else ''
+    # Not one that root's hooks don't name: a server of the agent's may want to replace it.
+    roots = [hook.command for hook, account in hooks if account.uid == 0]
+    lent = [path for path in outputs if any(path in command for command in roots)]
+    given = (str(backend._agent_uid), *lent, json.dumps(calls))
     ran = backend.exec_trusted(
-        f'{opened}{network}{_standalone("harbor/collect_runner.py", json.dumps(calls))}',
+        f'{opened}{network}{_standalone("harbor/collect_runner.py", *given)}',
         timeout=math.ceil(sum(hook.timeout_sec for hook, _ in hooks) + _MARGIN_S),
     )
     if ran.exit_code and conditions.snapshot_mode:

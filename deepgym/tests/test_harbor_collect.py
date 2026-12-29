@@ -52,6 +52,12 @@ def calls(box: FakeSandbox) -> list[dict[str, object]]:
     return json.loads(said)
 
 
+def lent(box: FakeSandbox) -> list[str]:
+    """The agent's user and the paths that this program was given for root's hooks."""
+    said = shlex.split(_inner(box.commands[_index(box, MARK)]))
+    return said[said.index('-c') + 2 : -1]
+
+
 def account(call: dict[str, object]) -> tuple[str, dict[str, str]]:
     """The user of a hook's *call* and its environment."""
     argv: list[str] = call['argv']  # type: ignore[assignment]
@@ -182,6 +188,28 @@ def test_beside_an_isolated_agent_each_runs_as_the_task_says(
     assert owned == ([] if uid == AGENT else [f'chown -hR {AGENT} {FOLDER} /out/dump.sql'])
     opened = _inner(box.commands[_index(box, MARK)]).startswith(f'chmod 777 {FOLDER}; ')
     assert opened is (uid == BUILDER)
+
+
+@pytest.mark.parametrize(
+    ('command', 'user', 'names'),
+    [
+        ('pg_dump app > /tmp/dump.sql', None, ['/tmp/dump.sql']),
+        ('pg_dump app > /tmp/dump.sql', 'builder', []),
+        ('curl localhost:8000/save', None, []),
+    ],
+)
+def test_a_hook_of_root_can_write_to_the_outputs_it_names(
+    local_dg: DeepGym,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    user: str | None,
+    names: list[str],
+) -> None:
+    box = left(WORKS)
+    update = hooks({'command': command, 'user': user}, artifacts=({'source': '/tmp/dump.sql'},))
+    task = HarborTask.model_validate({**HarborTask.from_dir(HELLO).model_dump(), **update})
+    graded(local_dg, monkeypatch, box, dict(task))
+    assert lent(box) == [AGENT, *names]
 
 
 # ---------------------------------------------------------------------------

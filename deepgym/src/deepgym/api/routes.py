@@ -626,8 +626,7 @@ def _keep_finished(job_id: str) -> None:
     """Keep a finished job for polling, then drop the oldest while more than
     _MAX_FINISHED_JOBS or _MAX_FINISHED_BYTES are kept; the newest always stays.
 
-    A result that can't be sent as JSON (a lone surrogate in what the verifier returned,
-    say) fails the job instead.
+    A result that can't be sent as JSON (metrics nested too deep, say) fails the job instead.
     """
     global _finished_bytes
     job = _jobs[job_id]

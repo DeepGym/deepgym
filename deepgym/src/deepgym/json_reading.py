@@ -58,6 +58,12 @@ def read_json(
     return value
 
 
+def read_json_whole(text: str) -> Any:
+    """Parse *text* as :func:`read_json` does, with U+FFFD for each half a character (see
+    :func:`whole_characters`), so that what it holds can be stored and sent."""
+    return whole_characters(read_json(text), text)
+
+
 CUT = '<nested too deep>'
 """What :func:`read_json_cut` puts in place of a list or object nested too deep."""
 # A JSON string (escapes included) or a bracket outside one. The closing quote is optional:

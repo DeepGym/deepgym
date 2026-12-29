@@ -29,7 +29,7 @@ from deepgym.exceptions import (
     VerifierError,
     error_type_for,
 )
-from deepgym.json_reading import read_json
+from deepgym.json_reading import read_json_whole
 from deepgym.judge import (
     DEADLINE_GRACE_S,
     SANDBOX_SETUP,
@@ -418,7 +418,7 @@ def parse_verifier_output(stdout: str, context: str = '') -> VerifierResult:
     if json_str is None:
         raise VerifierError(f'Verifier did not produce valid JSON. stdout: {stdout!r} {context}')
     try:
-        data = read_json(json_str)  # accepts NaN/Infinity, so they're caught below
+        data = read_json_whole(json_str)  # accepts NaN/Infinity, so they're caught below
     except ValueError as exc:
         raise VerifierError(f'Failed to parse verifier JSON: {exc}. Raw: {json_str!r}') from exc
     if not isinstance(data, dict):

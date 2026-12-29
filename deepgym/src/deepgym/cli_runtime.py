@@ -40,7 +40,7 @@ from deepgym.exceptions import (
 )
 from deepgym.glossary import TERMINATION_WORDS
 from deepgym.hidden_kept import hand_over
-from deepgym.json_reading import read_json, read_json_cut, whole_characters
+from deepgym.json_reading import read_json, read_json_cut, read_json_whole, whole_characters
 from deepgym.json_redaction import overwrite, redact_json, redact_run
 from deepgym.json_walk import nesting
 from deepgym.redaction import MARK, redact_text, redactor
@@ -674,7 +674,7 @@ def _poll(
     command = f'python3 -I -c {shlex.quote(_POLL + relay)} {shlex.quote(directory)} {offset}'
     poll = functools.partial(_checked, backend, command)
     state, *part = again('the poll', poll, until=resend_until).splitlines()
-    read = whole_characters(read_json(state), state)  # a status text can hold half a character
+    read = read_json_whole(state)  # a status text can hold half a character
     if not (isinstance(read, dict) and read.keys() == _PACKET and isinstance(read['data'], str)):
         raise ValueError('A CLI supervisor poll printed no packet')
     base64.b64decode(read['data'], validate=True)

@@ -61,7 +61,7 @@ from deepgym.exceptions import (
 )
 from deepgym.file_listing import LISTING_SCRIPT, FileStat, parse_listing
 from deepgym.hidden_kept import hidden_into
-from deepgym.json_reading import read_json
+from deepgym.json_reading import read_json, read_json_whole
 from deepgym.judge import (
     DEADLINE_GRACE_S,
     RUNTIME_FILE,
@@ -2550,7 +2550,7 @@ class Session:
         """Return the score in the step verifier's *stdout* (see :meth:`_step_reward`)."""
         json_str = _extract_json_line(stdout)
         try:
-            data = read_json(json_str) if json_str else {'score': float(stdout)}
+            data = read_json_whole(json_str) if json_str else {'score': float(stdout)}
             value = data['score']
         except (ValueError, TypeError, KeyError) as exc:
             raise VerifierError(

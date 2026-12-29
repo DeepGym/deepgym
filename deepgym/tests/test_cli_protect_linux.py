@@ -56,7 +56,9 @@ import json, os, subprocess
 tool = ['/usr/bin/python3', '-I', '-c', {_TOOL!r}, str(os.getpid())]
 reached = json.loads(subprocess.run(tool, capture_output=True).stdout or '{{}}')
 managed = sorted(name for name in os.environ if name.startswith('CODEX_MANAGED'))
-print(json.dumps({{'type': 'probe', 'reached': reached, 'managed': managed}}), flush=True)
+shell = ['bash', '-c', '. "$CLAUDE_ENV_FILE" && echo "$WORDS"']
+words = subprocess.run(shell, capture_output=True, text=True).stdout
+print(json.dumps({{'type': 'probe', 'reached': reached, 'managed': managed, 'words': words}}))
 """
 
 
@@ -95,7 +97,7 @@ def _supervise(top: Path, command: str, provider: str) -> tuple[dict, str]:
         'argv': [command, '-I', '-c', _CLI], 'env': {'PATH': f'{top}/bin:/usr/bin:/bin'},
         'provider': provider, 'timeout': 60, 'namespace': [], 'uid': agent.pw_uid,
         'prefix': [*unshare, *drop, '/usr/bin/env', f'--chdir={work}'], 'cwd': str(work),
-        'protect': True, 'program_dir': f'{top}/copies',
+        'protect': True, 'program_dir': f'{top}/copies', 'image_env': {'WORDS': "it's two"},
     }  # fmt: skip
     _root('tee', str(run / 'request.json'), data=json.dumps(config).encode())
     _root('python3', '-I', str(run / 'worker.py'), 'supervise', str(run))
@@ -149,8 +151,10 @@ def test_the_tools_of_a_binary_cli_cannot_get_into_it(sandbox_root: Path) -> Non
     _install(sandbox_root, 'pkg/bin/claude.exe')
     _install(sandbox_root, 'bin/claude', link='pkg/bin/claude.exe')
     status, output = _supervise(sandbox_root, 'claude', 'anthropic')
-    _ran_kept_out(sandbox_root, status, output, 'claude.exe', 'env')
-    assert _root('ls', '-A', str(sandbox_root / 'copies')).split() == ['bin']  # nothing linked
+    printed = _ran_kept_out(sandbox_root, status, output, 'claude.exe', 'env')
+    assert printed['words'] == "it's two\n"  # the image's, in a file that its commands can read
+    copies = _root('ls', '-A', str(sandbox_root / 'copies')).split()
+    assert copies == ['bin', 'image-env']  # nothing linked
     assert _root('stat', '-c', '%a', str(sandbox_root / 'pkg/bin/claude.exe')) == '755\n'
 
 

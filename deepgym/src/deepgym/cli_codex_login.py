@@ -15,6 +15,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
+from deepgym._cli_worker import toml_string
 from deepgym.cli_host_login import DUMMY, ENDPOINT, HostRelay, relay_for
 
 if sys.version_info >= (3, 11):
@@ -227,16 +228,13 @@ def openai_key(environ: Mapping[str, str], codex_home: Path) -> str:
 
 
 def toml_value(value: object) -> str:
-    """Write *value* as TOML, for a Codex ``--config`` option. A string keeps each character
-    outside the Basic Multilingual Plane as it is: TOML refuses the surrogate pair JSON would
-    write for it, and Codex then exits. TOML also refuses DEL (U+007F) as it is, which JSON
-    keeps, so it is escaped."""
+    """Write *value* as TOML, for a Codex ``--config`` option."""
     if isinstance(value, bool):
         return 'true' if value else 'false'
     if isinstance(value, int | float):
         return repr(value)
     if isinstance(value, str):
-        return json.dumps(value, ensure_ascii=False).replace('\x7f', '\\u007f')
+        return toml_string(value)
     if isinstance(value, list):
         return f'[{", ".join(map(toml_value, value))}]'
     if isinstance(value, dict):

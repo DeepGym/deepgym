@@ -12,6 +12,7 @@ import math
 import os
 import runpy
 import selectors
+import shlex
 import signal
 import socket
 import socketserver
@@ -54,6 +55,8 @@ CONTEXT_WINDOWS = {'gpt-6.3-astra': 1_000_000}
 # slow poll without limiting a live episode.
 UNPOLLED_S = 120
 _LOOPBACK_NO_PROXY = 'localhost,localhost.,127.0.0.1,::1,[::1],0:0:0:0:0:0:0:1,[0:0:0:0:0:0:0:1]'
+# Bash lets nobody set these and takes over no IFS, and Claude Code sets GIT_EDITOR itself.
+_LEFT_OUT = ('BASHOPTS', 'BASH_VERSINFO', 'EUID', 'PPID', 'SHELLOPTS', 'UID', 'IFS', 'GIT_EDITOR')
 
 
 def public_addresses(host: str) -> list[tuple[int, tuple]]:
@@ -253,6 +256,8 @@ def _supervise(directory: Path) -> None:
         argv = config['argv']
         if relay:  # its CLI calls the relay's endpoint on that port, through no proxy
             argv, environment = relay['with_port'](config, port)
+        if config.get('protect'):  # the command line starts the CLI itself
+            _give_commands(config, argv, environment)
         with (directory / 'output').open('wb') as output:
             status['stop_reason'] = _stop_reason(directory, deadline)
             if status['stop_reason'] is not None:
@@ -293,6 +298,45 @@ def _supervise(directory: Path) -> None:
         temporary = directory / 'status.tmp'
         temporary.write_text(json.dumps(status))
         temporary.replace(directory / 'status.json')
+
+
+def _give_commands(config: dict, argv: list[str], environment: dict[str, str]) -> None:
+    """Hand what the image sets to the commands that the CLI runs, by its *argv* or *environment*.
+
+    What the run sets itself stays. The CLI gets none of the others, since a variable such as
+    HTTPS_PROXY, TMPDIR or CLAUDE_CODE_EFFORT_LEVEL would change how it works.
+    """
+    given = {name: value for name, value in config['image_env'].items() if name not in environment}
+    if not given:
+        return
+    if config['provider'] == 'openai':
+        values = ', '.join(f'{toml_string(name)} = {toml_string(given[name])}' for name in given)
+        end = argv.index('--') if '--' in argv else len(argv)
+        argv[end:end] = ['--config', f'shell_environment_policy.set={{{values}}}']
+        return
+    # Claude Code runs this file in the shell of each command, right before it. Its last line always
+    # succeeds, so no command depends on a name that bash refuses, such as GROUPS.
+    script = Path(config['program_dir'], 'image-env')
+    script.write_text(
+        ''.join(
+            f'export {name}={shlex.quote(value)}\n'
+            for name, value in given.items()
+            if name.isascii() and name.isidentifier() and name not in _LEFT_OUT
+        )
+        + 'true\n',
+        encoding='utf-8',
+    )
+    script.chmod(0o644)
+    environment['CLAUDE_ENV_FILE'] = str(script)
+    # Not zsh, which it would take first: there, GID or USERNAME is no plain variable.
+    environment['CLAUDE_CODE_SHELL'] = '/bin/bash'
+
+
+def toml_string(text: str) -> str:
+    """Write *text* as a TOML string. It keeps each character outside the Basic Multilingual Plane
+    as it is: TOML refuses the surrogate pair JSON would write for it, and Codex then exits. TOML
+    also refuses DEL (U+007F) as it is, which JSON keeps, so it is escaped."""
+    return json.dumps(text, ensure_ascii=False).replace('\x7f', '\\u007f')
 
 
 def parse_cli_version(output: str) -> str | None:

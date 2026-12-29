@@ -499,6 +499,16 @@ internet, as a Harbor task's can, does Codex get the list from OpenAI instead. A
 100 MB into the agent's home wherever the sandbox has the internet. A plugin that your image
 turns on in `/etc/codex/config.toml` is off too. That file's MCP servers still load.
 
+Of the variables that the image sets with `ENV`, the CLI itself gets only `PATH`, the language,
+`TERM` and `TZ`: an `HTTPS_PROXY`, a `TMPDIR` or a `CLAUDE_CODE_EFFORT_LEVEL` would change how it
+works. The commands that it runs get them all, [as any command of the
+agent](environments/importers.md#what-the-tests-get-of-the-image). What the run sets itself, such
+as `HOME`, keeps the run's value, and an image's `RUST_LOG` doesn't reach Codex's commands. For
+this, Claude Code runs its commands in bash, also in an image with zsh. On a Debian image Codex's
+commands don't see the image's `PATH`: Codex starts them in a login shell, where `/etc/profile`
+sets it anew. If another program starts the CLI, its commands get only what the CLI itself gets and
+what that program sets.
+
 Web search is off unless the environment asks for it. Claude Code's WebSearch tool and
 Codex's web tool (`web.run`, or `web_search` for some models) are run by the provider, not
 in the sandbox, so the network rule below does not stop them, and a search can find an

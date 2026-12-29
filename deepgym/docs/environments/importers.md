@@ -788,8 +788,10 @@ Import an exported task back and run `deepgym qa` on it, as above, to check that
 
 The agent's commands, the task's [collect hooks](#collect-hooks) and `tests/test.sh` get every
 variable that the image sets with `ENV`, as in Harbor. `HOME` is the account's, and `USER`,
-`LOGNAME` and `MAIL` are not handed on. An agent CLI gets only `PATH` and the locale. `BASH_ENV`
-goes only to an agent that runs as the image's own user, since bash runs that file at each start.
+`LOGNAME` and `MAIL` are not handed on. An agent CLI itself gets only `PATH`, the language, `TERM`
+and `TZ`, and [its commands](../agent-harnesses.md#cli-isolation-and-its-exposure) get the others.
+`BASH_ENV` goes only to an agent that runs as the image's own user, since bash runs that file at
+each start.
 
 On E2B the agent's commands and the collect hooks also get what the image exports in a start file
 of root's login shell, such as `/root/.bashrc`. Of that, `test.sh` gets only `PATH`, `LANG`,

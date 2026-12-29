@@ -27,7 +27,8 @@ def _supervise(
     wait for it, not at launch. Return what it served and started, and the CLI's env."""
     shutil.copy(RELAY_WORKER, folder / 'relay.py')
     base = {'provider': 'anthropic', 'timeout': 10, 'namespace': ['nsenter'], 'cwd': str(folder)}
-    (folder / 'request.json').write_text(json.dumps({**base, 'prefix': ['setpriv'], **config}))
+    base |= {'prefix': ['setpriv'], 'image_env': {}}
+    (folder / 'request.json').write_text(json.dumps({**base, **config}))
     seen: dict = {'served': [], 'started': [], 'env': {}}
 
     def popen(argv, **kwargs):

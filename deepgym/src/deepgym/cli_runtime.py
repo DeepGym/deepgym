@@ -308,6 +308,7 @@ def execute_cli(
     config = {
         'argv': request.argv,
         'env': {**backend._agent_env, **request.env},
+        'image_env': backend.command_env,
         'provider': request.provider,
         'timeout': request.timeout,
         'namespace': shlex.split(network),

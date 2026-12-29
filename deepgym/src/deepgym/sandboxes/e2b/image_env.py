@@ -10,7 +10,7 @@ from __future__ import annotations
 import base64
 import re
 import shlex
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from itertools import takewhile
 
 from deepgym.sandboxes.image_variables import image_variables
@@ -46,15 +46,23 @@ KEEP_PATH = (
 This has the shell keep the PATH that it was started with, until :func:`record`."""
 
 
-def record(build_args: Iterable[str] = ()) -> str:
+def record(known: Sequence[str] = (), build_args: Iterable[str] = ()) -> str:
     """The build step, as root, that keeps what the image sets, without *build_args*. It is for
-    bash, which E2B starts each step in."""
-    names = '|'.join(["''", *map(shlex.quote, build_args)])
+    bash, which E2B starts each step in.
+
+    What is *known* of that, NAME=VALUE each, is kept as it stands, and any other variable as the
+    step has it: if the image prints a greeting at login, E2B puts that in front of ENV's values.
+    """
+    names = [entry.partition('=')[0] for entry in known]
+    others = '|'.join(["''", *map(shlex.quote, [*names, *build_args])])
     return (
         f'rm -f {_PROFILE}\n'
+        '{\n'
         "while IFS= read -rd '' entry; do\n"
-        f'case ${{entry%%=*}} in {names}) ;; *) printf \'%s\\0\' "$entry" ;; esac\n'
-        f'done < /proc/$$/environ > {RECORD}'
+        f'case ${{entry%%=*}} in {others}) ;; *) printf \'%s\\0\' "$entry" ;; esac\n'
+        'done < /proc/$$/environ\n'
+        + ''.join(f"printf '%s\\0' {shlex.quote(entry)}\n" for entry in known)
+        + f'}} > {RECORD}'
     )
 
 

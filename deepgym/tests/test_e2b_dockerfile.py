@@ -80,6 +80,7 @@ def test_a_container_has_envs_value_and_a_later_line_the_build_arguments() -> No
     written = _written('ENV V=1\nARG V=2\nWORKDIR /w/$V')
 
     assert written.text == 'ENV V=1\nARG V=2\nWORKDIR "/w/2"\nENV V="1"'
+    assert written.env == [*_BASE, 'V=1']
     assert written.build_args == []
 
 
@@ -88,12 +89,19 @@ def test_a_dollar_that_docker_takes_as_it_stands_is_named(line: str) -> None:
     assert _written(f'ENV B=$LANG\n{line}').misread == [line]
 
 
+def test_a_container_has_a_dollar_as_docker_reads_it() -> None:
+    written = _written("ENV A='$LANG' B=\\$LANG C=$LANG")
+
+    assert written.env == [*_BASE, 'A=$LANG', 'B=$LANG', 'C=C.UTF-8']
+
+
 def test_what_a_base_that_is_not_known_may_set_stays_and_is_named() -> None:
     lines = ['ENV A=1', 'ENV PATH=/opt/$A/bin:$PATH', 'WORKDIR /w/$A']
 
     written = _written('\n'.join(lines), base=None)
 
     assert written.text == 'ENV A=1\nENV PATH="/opt/1/bin:\\$PATH"\nWORKDIR "/w/1"'
+    assert written.env == ['A=1']
     assert written.misread == lines[1:2]
 
 

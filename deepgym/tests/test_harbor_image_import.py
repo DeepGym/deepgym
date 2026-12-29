@@ -47,7 +47,7 @@ def test_a_task_on_public_ecr_runs_as_its_image_says(
     assert template.workdir == '/app'
 
 
-@pytest.mark.parametrize('source', ['registry image', 'Dockerfile'])
+@pytest.mark.parametrize('source', ['registry image', 'image that is not looked up', 'Dockerfile'])
 def test_every_task_image_gets_the_same_steps_last_as_root(
     tmp_path: Path, registry: Registry, source: str
 ) -> None:
@@ -55,13 +55,16 @@ def test_every_task_image_gets_the_same_steps_last_as_root(
     from deepgym.sandboxes.e2b.images import image_template
     from deepgym.sandboxes.image_steps import SEAL, SESSION_TOOLS
 
+    known = registry.env
     if source == 'registry image':
         name = image_template('python:stable')[0]
+    elif source == 'image that is not looked up':
+        name, known = image_template(f'quay.io/team/tasks@{registry.digest}')[0], ()
     else:
         (tmp_path / 'Dockerfile').write_text('FROM python:stable\nRUN make\n')
         name = build_image('e2b', tmp_path)
         assert Template.builds[name].definition.endswith('\nRUN make\n')
-    steps = (record(), SESSION_TOOLS, SEAL)
+    steps = (record(known), SESSION_TOOLS, SEAL)
     assert Template.builds[name].steps == [(step, 'root') for step in steps]
 
 

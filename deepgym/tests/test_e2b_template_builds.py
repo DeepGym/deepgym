@@ -135,7 +135,8 @@ def test_a_dockerfiles_variables_reach_its_template(
     build_image('e2b', tmp_path)
 
     assert 'ENV PATH="/opt/3/bin:/usr/local/go/bin:/usr/bin"\n' in template.definition
-    assert template.steps[0] == (record(['V']), 'root')
+    env = ['PATH=/opt/3/bin:/usr/local/go/bin:/usr/bin', 'PROMPT=$HOME ']
+    assert template.steps[0] == (record(env, ['V']), 'root')
     assert len(Template.builds) == 2 and caplog.text.count(literal) == 1
 
 

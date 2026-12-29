@@ -32,6 +32,9 @@ class Dockerfile(NamedTuple):
     """What :func:`written_out` makes of a Dockerfile."""
 
     text: str
+    env: list[str]
+    """What a container gets from ENV, NAME=VALUE each, as far as it is known. If the config of the
+    FROM image is not, no value with a ``$`` is: it can name a variable of that image."""
     build_args: list[str]
     """The names that only ARG sets, which a container does not have."""
     misread: list[str]
@@ -139,4 +142,10 @@ def written_out(dockerfile: str, base: Iterable[str] | None) -> Dockerfile:
     written += [*lines[done:], *stage.end()]
     if keep_path:
         written.insert(first_step, f'RUN {KEEP_PATH}')
-    return Dockerfile('\n'.join(written), sorted(stage.build_args - stage.env.keys()), misread)
+    env = [
+        f'{name}={value}'
+        for name, value in stage.env.items()
+        if base is not None or '$' not in value
+    ]
+    build_args = sorted(stage.build_args - stage.env.keys())
+    return Dockerfile('\n'.join(written), env, build_args, misread)

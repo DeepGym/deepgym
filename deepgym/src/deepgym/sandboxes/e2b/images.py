@@ -8,7 +8,7 @@ import logging
 import os
 import re
 import threading
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import cache
@@ -181,15 +181,12 @@ def _build_now(
 
 
 def _ready_build(
-    template: TemplateClass,
-    digest: str,
-    resources: SandboxResources,
-    build_args: Iterable[str] = (),
+    template: TemplateClass, digest: str, resources: SandboxResources, keep_env: str
 ) -> str:
-    """Build a task image with these steps last, as root: the record of what it sets, without
-    *build_args*, and what sessions need (see :mod:`~deepgym.sandboxes.image_steps`). An image that
-    those refuse is never allocated."""
-    steps = (record(build_args), *_SESSION_STEPS)
+    """Build a task image with these steps last, as root: *keep_env*, its
+    :func:`~deepgym.sandboxes.e2b.image_env.record`, and what sessions need (see
+    :mod:`~deepgym.sandboxes.image_steps`). An image that those refuse is never allocated."""
+    steps = (keep_env, *_SESSION_STEPS)
     for step in steps:
         template = template.run_cmd(step, user='root')
     return _build(template, '\0'.join((digest, *steps)), resources)
@@ -215,7 +212,8 @@ def image_template(
     template = Template().from_image(pinned)
     if workdir:
         template.set_workdir(workdir)
-    return _ready_build(template, pinned.split('@')[1], resources), user
+    keep_env = record(image_env(image) or ())
+    return _ready_build(template, pinned.split('@')[1], resources, keep_env), user
 
 
 def build_context(
@@ -235,12 +233,12 @@ def build_context(
     pinned, _, user = resolve_image(stage[1])
     user = dockerfile_user(headers, user)
     definition = source[: stage.start(1)] + pinned + source[stage.end(1) :]
-    definition, build_args, misread = written_out(definition, image_env(stage[1]))
+    definition, env, build_args, misread = written_out(definition, image_env(stage[1]))
     for instruction in misread:
         _warn_misread(instruction)
     template = Template(file_context_path=context).from_dockerfile(definition)
     digest = f'{definition}\0{context_digest(context)}'
-    return _ready_build(template, digest, resources, build_args), user
+    return _ready_build(template, digest, resources, record(env, build_args)), user
 
 
 def check_allocation(box: Sandbox, requested: SandboxResources) -> None:

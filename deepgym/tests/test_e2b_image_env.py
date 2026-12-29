@@ -51,11 +51,30 @@ def test_a_template_keeps_what_its_image_sets_and_nothing_else(tmp_path: Path) -
     files['/proc/$$/environ'].write_bytes(_environ({**e2bs, **build_args, **set_there}))
 
     _run(image_env.KEEP_PATH, files)
-    _run(image_env.record(build_args), files)
+    _run(image_env.record(build_args=build_args), files)
 
     record = _run(image_env.READ, files).splitlines()[-1]
     assert image_env.recorded(record) == (set_there, set_there)
     assert not list(tmp_path.glob('*.sh'))
+
+
+@pytest.mark.usefixtures('registry')
+def test_what_is_known_of_an_image_is_kept_as_it_stands(tmp_path: Path) -> None:
+    """E2B reads an ENV line with a login shell, and puts what that prints in front of its value."""
+    from deepgym.sandboxes.e2b import image_env
+
+    files = {
+        '/proc/$$/environ': tmp_path / 'environ',
+        image_env.RECORD: tmp_path / 'record',
+        '/etc/profile.d': tmp_path,
+    }
+    greeted = {name: f'Welcome\n{value}' for name, value in _IMAGE.items()}
+    files['/proc/$$/environ'].write_bytes(_environ({**greeted, 'OTHER': '1', 'VERSION': '3'}))
+    known = [f'{name}={value}' for name, value in _IMAGE.items()]
+
+    _run(image_env.record(known, ['VERSION']), files)
+
+    assert files[image_env.RECORD].read_bytes() == _environ({'OTHER': '1', **_IMAGE})
 
 
 @pytest.mark.usefixtures('registry')

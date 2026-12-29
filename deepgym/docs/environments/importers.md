@@ -103,6 +103,10 @@ never become test commands: the tests that run are `test_commands`, or else the 
 - A task with no test runner (no `test_commands`, and either no
   `selected_test_files_to_run` or a language other than Python or JS/TS) gets
   `error_type='unsupported_runner'`: no verdict, so trainers mask it.
+- An image without the program that a test command calls, such as `npm`, gets
+  `error_type='preflight_failed'`: no verdict either. Each test command is checked before the
+  first one runs. If one installs a program that a later one needs, join the two with `&&` in one
+  command.
 
 ### Test infrastructure guard
 

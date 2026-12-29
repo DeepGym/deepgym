@@ -952,6 +952,22 @@ _PYTEST = f'PYTHONPATH=. "{sys.executable}" -m pytest -q'
         pytest.param(f'"{sys.executable}" -u -m no_such_test_module', id='module-after-flags'),
         pytest.param('/opt/no-such-dir/runner', id='absolute-path-missing'),
         pytest.param('/dev/null', id='absolute-path-not-executable'),
+        pytest.param(
+            'if [ -f package-lock.json ]; then no-such-npm install; fi && no-such-npm test',
+            id='runner-after-its-install',
+        ),
+        pytest.param(
+            'if ! [ -d modules ] || [ -f lock ]; then no-such-npm ci; fi && no-such-npm test',
+            id='runner-after-an-install-with-two-tests',
+        ),
+        pytest.param('[ -d tests ] && no-such-test-runner', id='runner-after-a-test'),
+        pytest.param('no-such-test-runner $(echo tests)', id='runner-with-a-substitution'),
+        pytest.param(
+            'no-such-npm ci && (cd tests; if true; then true; fi)', id='install-before-a-subshell'
+        ),
+        pytest.param('cd tests || true; no-such-test-runner', id='runner-after-a-fallback'),
+        pytest.param('no-such-test-runner "a || b"', id='runner-with-a-quoted-operator'),
+        pytest.param('[ -d tests ];>log no-such-test-runner', id='runner-after-its-redirect'),
     ],
 )
 def test_environment_that_cannot_run_the_tests_has_no_verdict(
@@ -996,6 +1012,45 @@ def test_environment_that_cannot_run_the_tests_has_no_verdict(
         pytest.param(
             f'PYTHONPATH=. "{sys.executable}" -m "$(printf pytest)" -q tests', id='computed-module'
         ),
+        # A program that isn't there, where the command never comes to it or does without it.
+        pytest.param(
+            f'if [ -f no-lock ]; then no-such-npm install; fi && {_PYTEST} tests', id='no-install'
+        ),
+        pytest.param(f'[ -f no-lock ] && no-such-npm install; {_PYTEST} tests', id='after-a-test'),
+        pytest.param('[ -d tests ] ||\nno-such-npm install', id='after-a-test-on-next-line'),
+        pytest.param(f'cd no-dir || true; no-such-setup; {_PYTEST} tests', id='after-a-fallback'),
+        pytest.param(
+            f'[ -f no-lock ] && no-such-npm test; case x in x) {_PYTEST} tests ;; esac',
+            id='after-a-test-before-a-case',
+        ),
+        pytest.param(
+            f'[ -f no-lock ] && "{sys.executable}" -m no_such_module; {_PYTEST} tests',
+            id='module-after-a-test',
+        ),
+        pytest.param(f'{_PYTEST} $(echo tests)', id='substitution'),
+        pytest.param(f'(no-such-test-runner)||{_PYTEST} tests', id='fallback-of-a-subshell'),
+        pytest.param(f'no-such-test-runner||({_PYTEST} tests)', id='subshell-as-a-fallback'),
+        pytest.param(
+            f'no-such-test-runner && {{ true; }} || {_PYTEST} tests', id='fallback-after-a-block'
+        ),
+        pytest.param(
+            f'no-such-test-runner && (cd tests; true) || {_PYTEST} tests',
+            id='fallback-after-a-subshell',
+        ),
+        pytest.param(f'no-such-tool && {{ true; }}; {_PYTEST} tests', id='before-a-block'),
+        pytest.param(
+            f'if [ -d tests ]; then {_PYTEST} tests; exit; fi; no-such-test-runner', id='exit'
+        ),
+        pytest.param('to_tests ( ) { cd tests; }; to_tests', id='function-with-spaces'),
+        # In quotes or behind a backslash, `;`, `||` and `#` are plain characters.
+        pytest.param('[ "$SEPARATOR" != ";" ]', id='quoted-operator'),
+        pytest.param('[ "$SEPARATOR" != \';\' ]', id='single-quoted-operator'),
+        pytest.param(
+            f'[ -d tests ] && no-such-test-runner "\\"#1" a#b || {_PYTEST} "tests"',
+            id='quoted-hash',
+        ),
+        pytest.param('[ -d tests ] || no-such-tool \\; -print', id='escaped-operator'),
+        pytest.param('LOG=log &&# add to it\n>> log', id='redirect-on-a-line-of-its-own'),
     ],
 )
 def test_preflight_passes_runnable_commands(
@@ -1018,6 +1073,12 @@ def test_preflight_passes_runnable_commands(
         pytest.param('if true; then {venv}; fi;', id='compound'),
         pytest.param(': "$({venv})" &&', id='substitution-in-builtin'),
         pytest.param('LOG="$({venv})";', id='substitution-in-assignment'),
+        pytest.param('[ -d no-venv ] || {venv};', id='after-a-test'),
+        pytest.param('if [ ! -d no-venv ]; then {venv}; fi &&', id='compound-with-a-test'),
+        pytest.param(
+            'if true; then no-such-program "$({venv})"; fi;', id='substitution-in-a-missing-program'
+        ),
+        pytest.param("# don't stop\n{venv}\n# it's there\n", id='comments-with-apostrophes'),
     ],
 )
 def test_preflight_passes_a_runner_the_command_creates(
@@ -1034,6 +1095,30 @@ def test_preflight_passes_a_runner_the_command_creates(
     result = sandbox_dg.run(env, _diff(Path(env.repo_dir), _FIX))
 
     assert (result.score, result.error_type) == (1.0, None)
+
+
+@pytest.mark.parametrize(('language', 'program'), [('js', 'npm'), ('python', 'pytest')])
+def test_the_commands_made_for_swe_bench_pro_need_their_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, language: str, program: str
+) -> None:
+    row = {
+        'instance_id': 'made-1',
+        'repo': 'fixture/calc',
+        'base_commit': 'HEAD',
+        'repo_language': language,
+        'selected_test_files_to_run': ['tests/calc'],
+    }
+    env = SWEBenchProEnvironment()
+    (command,) = env._build_test_commands(env._task_from_row(row))
+    (repo := tmp_path / 'repo').mkdir()
+    (installed := tmp_path / 'bin' / program).parent.mkdir()
+    monkeypatch.setenv('PATH', str(installed.parent))
+    preflight = _runner()['_preflight']
+
+    assert preflight(command, repo, repo) == f'not found: {program}'
+    installed.write_text('#!/bin/sh\n')
+    installed.chmod(0o755)
+    assert preflight(command, repo, repo) is None
 
 
 _BROKEN_UNTIL_FIXED = 'import sys\nimport calc\nif calc.add(1, 2) != 3:\n    sys.exit(1)\n'

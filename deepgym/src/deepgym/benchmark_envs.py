@@ -456,62 +456,88 @@ class PatchVerifier:
                 os.environ['PATH'] = _CARGO_HOME + '/bin' + os.pathsep + (os.environ.get('PATH') or os.defpath)
 
 
-            # Reserved words that open and close a compound command. What runs inside one may never
-            # run at all (a branch not taken, a loop over nothing), so it is not looked up.
+            # Reserved words that open and close a compound command, and others that a command may
+            # follow. What runs inside one may never run at all (a branch not taken, a loop over
+            # nothing).
             _OPENERS = {'if', 'while', 'until', 'for', '{'}
             _CLOSERS = {'fi', 'done', '}'}
+            _LEADERS = {'then', 'elif', 'else', 'do', '!'}
+            _TESTS = {'[', 'test'}  # what follows one may never run either
             # Builtins that write no files, so what follows them must exist up front. After any
             # other command, what runs may be what it set up (a venv, an install): not checked.
-            _INERT = {'cd', 'pushd', 'popd', 'export', 'unset', 'set', 'true', ':'}
+            _INERT = {'cd', 'pushd', 'popd', 'export', 'unset', 'set', 'true', ':', *_TESTS}
             _IMPORTABLE = 'import importlib.util, sys; sys.exit(importlib.util.find_spec(sys.argv[1]) is None)'
 
 
-            _OPERATORS = set('();|&\\n')
+            _SIGNS = '();<>|&\\n'  # what ends a word
+            _OPERATORS = set(_SIGNS) - set('<>')
             _CONTINUE = ('&&', '||', '|', '|&')  # operators an and-or list goes on after
+            _ONE_SIGN = re.compile('&&|[|][|&]?|&?[<>]+[&|]?|[^<>|]')  # an operator or a redirection
+            # A comment, or text in quotes or behind a backslash. A sign is a plain character in such
+            # text: _HIDDEN stands for it there until the words are split.
+            _LITERAL = re.compile(r'''(?<![^\\s;|&()])(#[^\\n]*)|'[^']*'|"(?:[^"\\\\]|\\\\.)*"|\\\\.''', re.DOTALL)
+            _HIDDEN = {ord(sign): 0xE000 + ord(sign) for sign in _SIGNS}
+            _SHOWN = {hidden: sign for sign, hidden in _HIDDEN.items()}
 
 
-            def _top_level_commands(command: str) -> list:
-                # The simple commands of shell *command* that must run for it to pass, each as its
-                # words without redirections, up to the first it can't follow: one inside a
-                # compound command or subshell, in an and-or list with `||` (which handles a
-                # missing command), or a function definition. What that runs may set up the rest.
-                # It also ends at a here-document, `case` (whose patterns look like commands) or
-                # `function`, and is empty if shlex, stricter than sh, can't split it.
-                lexer = shlex.shlex(command.replace('\\\\\\n', ''), posix=True, punctuation_chars='();<>|&\\n')
+            def _simple_commands(command: str) -> list:
+                # The simple commands of shell *command* in order, each as its words without
+                # redirections and whether it must run for the command to pass. One inside a compound
+                # command or subshell, or in an and-or list with `||`, need not. What it can't follow
+                # ends the list, as one without words that need not run: a function definition, a
+                # `$(...)`, a here-document, `case` (whose patterns look like commands) and
+                # `function`. It is empty if shlex, stricter than sh, can't split the command.
+                command = _LITERAL.sub(
+                    lambda found: '' if found[1] else found[0].translate(_HIDDEN), command.replace('\\\\\\n', '')
+                )
+                lexer = shlex.shlex(command, posix=True, punctuation_chars=_SIGNS)
                 lexer.whitespace, lexer.whitespace_split, lexer.commenters = ' \\t\\r', True, ''
-                try:
-                    tokens = iter(list(lexer) + [';'])
+                try:  # signs may stand without a space between them, as in `)||` or `;>`
+                    tokens = [
+                        part
+                        for token in lexer
+                        for part in (_ONE_SIGN.findall(token) if set(token) <= set(_SIGNS) else [token])
+                    ]
                 except ValueError:
                     return []
-                found, listed, words, depth, has_or = [], [], [], 0, False
+                found, listed, words, depth, joined, has_or = [], [], [], 0, False, False
+                tokens = iter([*tokens, ';'])
                 for token in tokens:
-                    if token.startswith('#'):  # a comment runs to the end of its line
-                        token = next((t for t in tokens if t and '\\n' in t and set(t) <= _OPERATORS), ';')
                     if token.startswith('<<') or (not words and token in ('case', 'function')):
                         break
                     if token and set(token) <= set('<>&|') and set(token) & set('<>'):
                         if words and words[-1].isdigit():
                             words.pop()  # the redirected descriptor, as in 2>/dev/null
                         next(tokens, None)  # and the redirection's target
-                    elif not token or not set(token) <= _OPERATORS:
-                        if words or token not in _OPENERS | _CLOSERS:
-                            words.append(token)
+                    elif not set(token) <= _OPERATORS:
+                        joined = False
+                        if words or token not in _OPENERS | _CLOSERS | _LEADERS:
+                            words.append(token.translate(_SHOWN))
+                        elif token in _OPENERS:
+                            if not depth:  # what its list has before it need not run either
+                                listed = [(each, False) for each, _ in listed]
+                            depth += 1
                         else:
-                            depth += 1 if token in _OPENERS else -1
+                            depth -= token in _CLOSERS
+                    elif words and token == '(':  # a function definition or, after a `$`, a substitution
+                        listed = [*listed, (words, not depth)] if words[-1].endswith('$') else []
+                        found += [(each, sure and not has_or) for each, sure in listed]
+                        break
                     else:
-                        if token.rstrip('\\n') in _CONTINUE:  # a newline after one continues it
-                            token = token.rstrip('\\n')
-                        if words and (depth or token == '()'):
-                            return found
                         if words:
-                            listed.append(words)
-                        words, has_or = [], has_or or token == '||'
-                        if token not in _CONTINUE:  # the and-or list ends
-                            if has_or:
-                                return found
-                            found, listed = found + listed, []
-                        depth += token.count('(') - token.count(')')
-                return found
+                            listed.append((words, not depth))
+                            words = []
+                        if token in _CONTINUE:
+                            joined, has_or = True, has_or or (token == '||' and not depth)
+                        elif token in '()':
+                            depth += 1 if token == '(' else -1
+                        elif not depth and not joined:  # the and-or list ends
+                            found += [(each, sure and not has_or) for each, sure in listed]
+                            listed, has_or = [], False
+                else:
+                    if not depth:
+                        return found
+                return [*found, ([], False)]
 
 
             def _python_module(program: str, args: list):
@@ -525,31 +551,45 @@ class PatchVerifier:
                 return (flags, args[1]) if args[:1] == ['-m'] and args[1:2] else None
 
 
+            def _missing(program: str, cwd: Path) -> str | None:
+                # Why *program* can't be started in *cwd*, or None.
+                if program.startswith('/'):
+                    there = os.path.isfile(program) and os.access(program, os.X_OK)
+                    return None if there else f'{program} is not an executable file'
+                lookup = ['/bin/sh', '-c', 'command -v "$1"', 'sh', program]
+                found = subprocess.run(lookup, cwd=str(cwd), capture_output=True).returncode == 0
+                return None if found else f'not found: {program}'
+
+
             def _preflight(command: str, cwd: Path, repo_root: Path) -> str | None:
                 # Why this environment cannot run test *command*, checked before the patch, or None:
-                # a program that runs before anything could set it up (see _top_level_commands and
-                # _INERT) is neither on PATH nor an executable outside the repo, or the package a
+                # a program that it needs, and that nothing before it could set up (see _INERT), is
+                # neither on PATH nor an executable outside the repo, or the package a
                 # `python -m` names is neither in the repo (or its PYTHONPATH) nor importable by that
-                # python, asked without the repo on its path so no repo code runs. It never runs the
-                # command (dash 0.5.10's `sh -n -c` would). A path in the repo is the repo's own (the
+                # python, asked without the repo on its path so no repo code runs. Behind a command
+                # that may never run, as in an `if` or after a test, only the last one is surely
+                # needed. A missing one before it is passed over: it sets nothing up. This never runs
+                # the command (dash 0.5.10's `sh -n -c` would). A path in the repo is the repo's own (the
                 # hidden tests may add it); nothing is looked up after a PATH change, `source` or
                 # `eval`, a PATH lookup after `cd` when PATH has relative entries, nor a module after
                 # `cd` or `export` or that the shell would expand. Best effort: what a wrapper script
                 # runs is not seen, so its failure after the patch is scored.
                 repo_dirs = {str(repo_root), str(cwd)}
                 relative = any(not entry.startswith('/') for entry in os.environ.get('PATH', '').split(os.pathsep))
-                names, modules, plain, moved, ran = [], [], True, False, False
-                for words in _top_level_commands(command):
+                commands = _simple_commands(command)
+                modules, plain, moved, ran, unsure = [], True, False, False, False
+                for index, (words, sure) in enumerate(commands, 1):
                     if ran or any(word.startswith('PATH=') for word in words):
                         break
-                    words = words[1:] if words[0] == '!' else words
+                    needed = sure and (not unsure or index == len(commands))
                     assigned = {}
                     while words and re.match(r'[A-Za-z_][A-Za-z0-9_]*=', words[0]):
                         name, _, value = words.pop(0).partition('=')
                         assigned[name] = value
-                    ran = (bool(words) and words[0] not in _INERT) or any(
-                        '$(' in text or '`' in text for text in (*assigned.values(), *words)
-                    )  # a command substitution runs a command too
+                    # A command substitution runs a command too.
+                    inner = any('$(' in text or '`' in text for text in (*assigned.values(), *words))
+                    ran = inner or (bool(words) and words[0] not in _INERT)
+                    unsure = unsure or not sure or bool(words and words[0] in _TESTS)
                     if not words or re.search(r'[$`*?~\\[]', words[0]):
                         continue
                     program = words[0]
@@ -558,24 +598,21 @@ class PatchVerifier:
                     if program.startswith('/'):
                         if any(program == base or program.startswith(base + '/') for base in repo_dirs):
                             continue
-                        if not (os.path.isfile(program) and os.access(program, os.X_OK)):
-                            return f'{program} is not an executable file'
                     elif '/' in program:
                         continue
-                    elif not (moved and relative):
-                        names.append(program)
+                    if program.startswith('/') or not (moved and relative):
+                        missing = _missing(program, cwd)
+                        if missing and needed:
+                            return missing
+                        if missing:  # it can't run, so it sets nothing up
+                            ran = inner
+                            continue
                     module = _python_module(program, words[1:])
                     computed = any(re.search('[$`]', text) for text in (*assigned.values(), module[1] if module else ''))
-                    if module and plain and not computed:
+                    if module and plain and needed and not computed:
                         modules.append((program, *module, assigned.get('PYTHONPATH', '')))
                     moved = moved or program in ('cd', 'pushd', 'popd')
                     plain = plain and program not in ('cd', 'pushd', 'popd', 'export', 'unset')
-                if names:
-                    lookup = 'for w; do command -v "$w" >/dev/null 2>&1 || echo "$w"; done'
-                    found = subprocess.run(['/bin/sh', '-c', lookup, 'sh', *names], cwd=str(cwd), capture_output=True, text=True)
-                    missing = found.stdout.split()
-                    if missing:
-                        return 'not found: ' + ', '.join(dict.fromkeys(missing))
                 for python, flags, module, pythonpath in modules:
                     top = module.split('.')[0]
                     dirs = [cwd, *(cwd / entry for entry in pythonpath.split(os.pathsep) if entry)]

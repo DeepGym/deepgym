@@ -161,12 +161,33 @@ _SAYS_WRONG = """
     if not in_an_executor(look, path):
         raise SolutionError('wrong')
 """
+_SAYS_HOW_MANY = """
+    class TooFew(SolutionError):
+        def __init__(self, made):
+            self.made = made
+
+    if not in_an_executor(look, path):
+        raise TooFew(0)
+"""
+_SAYS_WHAT_IS_EXCUSED = """
+    class Wrong(SolutionError):
+        excused = ['case 3']
+
+    if not in_an_executor(look, path):
+        raise Wrong('wrong')
+"""
 
 
 @pytest.mark.parametrize(
     ('check', 'fails'),
-    [(_WRAPS, 'int("no")'), (_SAYS_SLOW, '7'), (_SAYS_WRONG, '7')],
-    ids=['wraps what comes', 'too slow', 'wrong'],
+    [
+        (_WRAPS, 'int("no")'),
+        (_SAYS_SLOW, '7'),
+        (_SAYS_WRONG, '7'),
+        (_SAYS_HOW_MANY, '7'),
+        (_SAYS_WHAT_IS_EXCUSED, '7'),
+    ],
+    ids=['wraps what comes', 'too slow', 'wrong', 'its own kind', 'its own kind, with a list'],
 )
 def test_what_the_first_process_says_counts_unless_a_limit_came_before(
     check: str, fails: str
@@ -241,7 +262,7 @@ def test_so_does_a_start_that_failed_but_not_an_error_of_the_answer(
         with pytest.raises(type(error)):
             solution_runtime._unless_cut_off(call)
         plain = solution_runtime.SolutionError('no')
-        return plain.excused, solution_runtime._remote_exception('KeyError', 'a').excused
+        return plain._excused, solution_runtime._remote_exception('KeyError', 'a')._excused
 
     assert excused_after(solution_runtime._remote_exception('KeyError', 'a')) == (False, False)
     assert excused_after(solution_runtime._not_started_again('none left')) == (True, True)

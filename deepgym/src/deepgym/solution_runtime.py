@@ -50,7 +50,7 @@ Every outcome of a solution call gets exactly one classification:
 * Anything else, once solution code has run (see :func:`consulted`): solution fault. But if only
   other processes of the verifier have had the solution, as in a pool, a later start that fails
   there and a time limit are no verdict, nor is what fails there after one of these (see
-  :attr:`SolutionError.excused`), nor what the verifier then says itself (see
+  :attr:`SolutionError._excused`), nor what the verifier then says itself (see
   :func:`made_after_a_cut`).
 
 So a solution can't dodge its score by breaking the verifier. Load test data before
@@ -120,17 +120,17 @@ class SolutionError(Exception):
     (``TimeoutError``, or ``subprocess.TimeoutExpired`` from :func:`run_solution`).
     """
 
-    excused = False
+    _excused = False
     """Whether it may be no fault of the solution's in a process that the verifier started: the
     machine did not start the solution again, or was too busy for it to keep a time limit. Or that
     had happened there before (see :data:`_cut_off`)."""
-    made = 0, 0.0
+    _made = 0, 0.0
     """The number of the process that made it, and when. Not known of one of a builtin type."""
 
     def __new__(cls, *args: object, **_: object) -> SolutionError:
         # Not __init__: a verifier's own kind of this error need not call that.
         error = super().__new__(cls, *args)
-        vars(error).update(excused=cls.excused or _cut_off, made=(os.getpid(), time.time()))
+        vars(error).update(_excused=cls._excused or _cut_off, _made=(os.getpid(), time.time()))
         return error
 
 
@@ -140,7 +140,7 @@ class SolutionTimeoutError(SolutionError):
     Also a ``TimeoutError``, or ``subprocess.TimeoutExpired`` from :func:`run_solution`.
     """
 
-    excused = True
+    _excused = True
 
 
 _cut_off = False
@@ -155,7 +155,7 @@ def _unless_cut_off(call: Callable[[], _Told]) -> _Told:
     try:
         return call()
     except BaseException as exc:
-        if not isinstance(exc, SolutionError) or exc.excused:
+        if not isinstance(exc, SolutionError) or exc._excused:
             _cut_off = True
             _note_report('cut-off')
         raise
@@ -175,7 +175,7 @@ def _handed_over(error: SolutionError) -> tuple:
     One that is excused stays there: a verifier that catches it from a pool would count it."""
     kind = type(error).__bases__[0]
     itself, args, *state = kind.__reduce__(error)
-    return (itself, args, *state) if error.excused else (_taken_over, (kind, args), *state)
+    return (itself, args, *state) if error._excused else (_taken_over, (kind, args), *state)
 
 
 def _taken_over(kind: type[Exception], args: tuple) -> Exception:
@@ -969,7 +969,7 @@ def consulted() -> bool:
 def made_after_a_cut(error: SolutionError) -> bool:
     """Whether this process made *error* itself, and the solution had been cut off before that in
     another process of the verifier (see :data:`_cut_off`)."""
-    process, made = error.made
+    process, made = error._made
     cuts = _notes_of_others('cut-off') if process == os.getpid() else ()
     return any(cut.st_mtime <= made for cut in cuts)
 
@@ -1013,7 +1013,7 @@ def _launch_failure(reason: str, said: bytes = b'') -> BaseException:
 def _not_started_again(reason: str) -> SolutionError:
     """The error of a start that fails when solution code has run before."""
     error = SolutionError(reason)
-    error.excused = True
+    error._excused = True
     return error
 
 
@@ -3536,7 +3536,7 @@ def _remote_exception(name: str, message: str) -> SolutionError:
         rebuilt = _ask(lambda: _marked(kind)(message))
     error = rebuilt or SolutionError(f'{name}: {message}')
     if _cut_off:
-        error.excused = True
+        error._excused = True
     return error
 
 

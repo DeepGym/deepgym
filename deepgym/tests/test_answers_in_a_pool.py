@@ -121,7 +121,7 @@ def test_a_time_limit_counts_only_without_a_pool(ask: str, limits: dict[str, int
 def test_the_error_of_a_time_limit_says_that_the_machine_may_be_why() -> None:
     """So the verifier's crash has no verdict, however the error came to its first process."""
     limit = solution_runtime._marked(TimeoutError, solution_runtime.SolutionTimeoutError)
-    assert limit('too slow').excused and not solution_runtime._marked(TimeoutError)('no').excused
+    assert limit('too slow')._excused and not solution_runtime._marked(TimeoutError)('no')._excused
 
 
 def test_a_verifier_catches_what_an_answer_did_in_a_pool() -> None:
@@ -231,7 +231,7 @@ def test_nor_does_a_kernel_without_a_namespace_for_it(monkeypatch: pytest.Monkey
     monkeypatch.setattr(solution_runtime, '_filter', lambda: b'')
     with pytest.raises(solution_runtime.SolutionError, match='none left') as raised:
         solution_runtime._until_it_starts(start)
-    assert pickle.loads(pickle.dumps(raised.value)).excused
+    assert pickle.loads(pickle.dumps(raised.value))._excused
 
 
 @pytest.mark.parametrize(

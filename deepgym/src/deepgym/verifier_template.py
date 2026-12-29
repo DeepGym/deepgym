@@ -332,7 +332,7 @@ def _dg_failed_there(error):
     return (
         runtime is not None
         and isinstance(error, runtime.SolutionError)
-        and not error.excused
+        and not error._excused
         and not runtime.made_after_a_cut(error)
     )
 

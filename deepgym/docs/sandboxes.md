@@ -330,14 +330,26 @@ env = Environment(task=..., verifier_code=..., image='python:3.11-slim')
 - The agent has an account of its own, `dgagent`, except in
   [Harbor VM mode](environments/sessions.md#harbor-sessions). Most images close root's home to
   other accounts. So a program that an installer put there, such as uv in `/root/.local/bin`, is
-  `command not found` for the agent, although the folder is on the image's `PATH`. The `stderr` of
-  the result names such folders and the line for your Dockerfile that opens the way, mostly
-  `RUN chmod o+x /root`. uv, bun, Node from nvm and what `go install` made work then. What rustup
-  installed, such as cargo, also needs `ENV RUSTUP_HOME=/root/.rustup`. Other version managers
-  need the variable for their folder too, such as `ENV VOLTA_HOME=/root/.volta` or
-  `ENV ELAN_HOME=/root/.elan`. A ready image gets these lines in a Dockerfile that starts with
-  `FROM` and its name. The agent can then also open other files in that folder that their own
-  mode doesn't close to it, so keep nothing there that it must not see.
+  `command not found` for the agent, although the folder is on the image's `PATH`. Other programs
+  look for their packages in the home of who runs them. So the agent's cargo doesn't find the
+  crates that your Dockerfile got as root, and it has no network to get them again. The `stderr`
+  of the result names such folders and the lines that your Dockerfile needs, mostly
+  `RUN chmod o+x /root`, which opens the way. uv, bun, Node from nvm and what `go install` made
+  need no more. The others also need the variable for their folder:
+  - `ENV RUSTUP_HOME=/root/.rustup` for cargo and what else rustup installed.
+  - `ENV CARGO_HOME=/root/.cargo` for crates. For cargo 1.65, which Debian 12 has, also add
+    `RUN git config --system --add safe.directory /root/.cargo/registry/index/github.com-1ecc6299db9ec823`.
+    Crates from a git repository don't work with it there. Take another version for them.
+  - `ENV GOMODCACHE=/root/go/pkg/mod` for modules of Go 1.15 or later.
+  - `ENV COREPACK_HOME=/root/.cache/node/corepack` for pnpm and yarn that corepack got.
+  - The one of any other tool, which the `stderr` doesn't name, such as
+    `ENV VOLTA_HOME=/root/.volta`, `ENV ELAN_HOME=/root/.elan` or
+    `ENV PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright`.
+
+  The agent can't write to these folders. So `cargo install` needs `--root`, and `go install`
+  needs `GOBIN` if the image sets `GOPATH` to such a folder. A ready image gets these lines in a
+  Dockerfile that starts with `FROM` and its name. The agent can then also open other files in
+  root's home that their own mode doesn't close to it, so keep nothing there that it must not see.
 - On Daytona the image's default user may instead be a passwordless sudoer, as on
   Daytona's own snapshots: `DeepGym` and `AsyncDeepGym` both run the judge as root
   through sudo. A judge that would run as the solution's own user ends the run without a

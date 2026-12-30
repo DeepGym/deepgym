@@ -103,8 +103,8 @@ def _images(backend: SandboxBackend, resumed: bool) -> dict[str, str]:
 
 
 def remarks_in(stderr: str) -> list[str]:
-    """What a run was told of its image, out of what the run printed: which programs are closed to
-    the agent, and the remark of :func:`tests_env`."""
+    """What a run was told of its image, out of what the run printed: what the agent can't find
+    there, and the remark of :func:`tests_env`."""
     lines = stderr.splitlines()
     starts = closed_path.REMARK, _REMARK
     first = (next((line for line in lines if line.startswith(start)), '') for start in starts)

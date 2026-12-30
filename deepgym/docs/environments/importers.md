@@ -826,8 +826,9 @@ An agent that runs as `dgagent`, the account that DeepGym makes, goes without a 
 to a folder closed to it, such as root's home, and without a cache or temporary folder that it can't
 write to, such as `GOCACHE` or `TMPDIR`. Its tools then use their own default. If it has to write to
 another folder of root's, open that folder in the Dockerfile, for example with
-`RUN chmod -R a+w "$CARGO_HOME"`. `PATH` stays whole. If it leads to programs in a closed folder,
-`stderr` names the folder and [the line that opens it](../sandboxes.md#per-environment-images).
+`RUN chmod -R a+w "$CARGO_HOME"`. `PATH` stays whole. If it leads to programs in a closed folder, or
+if cargo, Go or corepack has packages in root's home, `stderr` names the folder and
+[the lines that the image needs](../sandboxes.md#per-environment-images).
 
 `test.sh` goes without what leads to where the agent could write. `PATH`, `PYTHONPATH` and other
 lists of paths lose only those entries, any other variable goes as a whole. Which places those are

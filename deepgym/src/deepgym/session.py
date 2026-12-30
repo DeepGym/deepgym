@@ -916,7 +916,7 @@ class SandboxBackend:
             # which no folder on TRUSTED_PATH may lead into.
             closed = self._check_path(*starts, agent=(agent_uid, agent_gid), looks=own)
             if closed:
-                self.remark = closed_path.remark(closed, self.image_env)
+                self.remark = closed_path.remark(closed)
         except BaseException:
             self.close()
             raise
@@ -990,14 +990,15 @@ class SandboxBackend:
 
         The setup names the *agent*, by uid and gid. Then root first gets what is another
         account's there (see :mod:`~deepgym.sandboxes.sealed_path`). If it *looks* too, this
-        returns which programs on the image's PATH the agent can't reach, if any (see
+        returns which programs and packages of the image the agent can't find, if any (see
         :mod:`~deepgym.sandboxes.closed_path`).
         """
         seal, look = [_SEALED_PATH_CHECK, *TRUSTED_PATH.split(':')], ''
         if agent:
             seal[1:1] = ['--agent', *agent]
         if looks:
-            words = shlex.join((_CLOSED_PATH_LOOK, *agent, self._agent_env['PATH']))
+            env = (f'{k}={v}' for k, v in self._image.items() if v and k in closed_path.NAMES)
+            words = shlex.join((_CLOSED_PATH_LOOK, *agent, self._agent_env['PATH'], *env))
             look = f' && {{ {self.python} -I -S -c {words} 2>/dev/null || :; }}'
         checked = self.exec_trusted(
             f'{"".join(first)}{self.python} -I -c {shlex.join(seal)}{look}', 60

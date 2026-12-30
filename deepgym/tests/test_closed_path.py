@@ -25,8 +25,8 @@ from tests.test_sandboxes import _SEALED_NEEDLE, _USERS, FakeSandbox
 
 ACCOUNT = 99_997, 99_997
 """Neither the owner of the files that a test makes, nor of their group."""
-FOUND = '{"programs": ["/root/.local/bin"], "closed": ["/root"], "rustup": []}'
-LINE = remark(FOUND, {})
+FOUND = '{"folders": ["/root/.local/bin"], "closed": ["/root"], "needs": {}}'
+LINE = remark(FOUND)
 
 
 # ---------------------------------------------------------------------------
@@ -62,9 +62,9 @@ def looked(base: Path, *folders: str) -> tuple[list[str], list[str]]:
     the closed ones."""
     path = ':'.join(str(base / folder) if folder else '' for folder in folders)
     found = out_of_reach(*ACCOUNT, path)
-    assert found.get('rustup', []) == []
+    assert not found.pop('needs', {})
     short = {key: [str(Path(p).relative_to(base)) for p in paths] for key, paths in found.items()}
-    return short.get('programs', []), short.get('closed', [])
+    return short.get('folders', []), short.get('closed', [])
 
 
 def test_folders_of_path_in_a_closed_home_are_found(image: Path) -> None:
@@ -129,34 +129,97 @@ def test_a_loop_of_links_is_passed_over(image: Path) -> None:
     assert looked(image, 'usr/bin', 'root/.bun/bin') == (['root/.bun/bin'], ['root'])
 
 
+PACKAGES = [
+    ('cargo', 'RUSTUP_HOME', '.rustup', 'toolchains'),
+    ('cargo', 'CARGO_HOME', '.cargo', 'registry/cache'),
+    ('cargo', 'CARGO_HOME', '.cargo', 'git/db'),
+    ('go', 'GOMODCACHE', 'go/pkg/mod', 'cache/download'),
+    ('corepack', 'COREPACK_HOME', '.cache/node/corepack', ''),
+]
+"""A program, its variable, the place in a home, and what is there with the first package."""
+
+
+@pytest.mark.parametrize(('name', 'variable', 'there', 'first'), PACKAGES)
+def test_packages_that_an_open_program_does_not_find(
+    image: Path, name: str, variable: str, there: str, first: str
+) -> None:
+    """It looks for them in the home of who runs it. To open root's is not enough."""
+    home, on_path = image / 'root', str(program(image / 'usr' / 'bin' / name).parent)
+    place = str(home / there)
+    assert out_of_reach(*ACCOUNT, on_path, HOME=str(home)) == {}
+    (home / there / first).mkdir(parents=True)
+    found = out_of_reach(*ACCOUNT, on_path, HOME=str(home))
+    assert found == {'folders': [place], 'closed': [str(home)], 'needs': {variable: place}}
+    named = {'HOME': str(home), variable: place}
+    assert out_of_reach(*ACCOUNT, on_path, **named) == {**found, 'needs': {}}
+    home.chmod(0o711)
+    assert out_of_reach(*ACCOUNT, on_path, HOME=str(home)) == {**found, 'closed': []}
+    assert out_of_reach(*ACCOUNT, on_path, **named) == {}
+
+
+@pytest.mark.parametrize('case', ['no go', 'no module', 'closed itself', 'another place'])
+def test_nothing_is_said_of_modules_that_no_agent_needs(image: Path, case: str) -> None:
+    home, env = image / 'root', {}
+    if case != 'no go':
+        program(image / 'usr' / 'bin' / 'go')
+    # Go makes the file cache/lock with each build, and cache/download with the first module.
+    modules = program(home / 'go' / 'pkg' / 'mod' / 'cache' / 'lock').parent / 'download'
+    if case != 'no module':
+        modules.mkdir(mode=0o700 if case == 'closed itself' else 0o755)
+    if case == 'another place':
+        env = {'GOPATH': str(image / 'go')}
+    assert out_of_reach(*ACCOUNT, str(image / 'usr' / 'bin'), HOME=str(home), **env) == {}
+
+
+def test_the_images_own_gopath_leads_to_its_modules(image: Path) -> None:
+    program(image / 'usr' / 'bin' / 'go')
+    (image / 'srv' / 'go' / 'pkg' / 'mod' / 'cache' / 'download').mkdir(parents=True)
+    (image / 'srv').chmod(0o700)
+    found = out_of_reach(*ACCOUNT, str(image / 'usr' / 'bin'), GOPATH=f'{image}/srv/go:/more')
+    place = f'{image}/srv/go/pkg/mod'
+    assert found == {'folders': [place], 'closed': [f'{image}/srv'], 'needs': {}}
+
+
 @pytest.mark.parametrize('linked', [False, True], ids=['on PATH', 'behind a link'])
-def test_what_rustup_installed_needs_its_folder_too(image: Path, linked: bool) -> None:
-    cargo = image / 'root' / '.cargo' / 'bin'
-    program(cargo / 'rustup')
+def test_a_rust_project_gets_all_that_it_needs(image: Path, linked: bool) -> None:
+    """The home is that of the program, as in an image that was made for another user than root."""
+    home = image / 'home' / 'dev'
+    cargo = program(home / '.cargo' / 'bin' / 'rustup').parent
     (cargo / 'cargo').symlink_to('rustup')
     (image / 'usr' / 'bin' / 'cargo').symlink_to(cargo / 'cargo')
+    for owner in (home, image / 'root'):
+        (owner / '.rustup' / 'toolchains').mkdir(parents=True)
+        (owner / '.cargo' / 'registry' / 'cache').mkdir(parents=True)
+    home.chmod(0o750)
     on_path = str(image / 'usr' / 'bin' if linked else cargo)
-    assert out_of_reach(*ACCOUNT, on_path)['rustup'] == []  # without a toolchain
-    (image / 'root' / '.rustup').mkdir()
-    found = out_of_reach(*ACCOUNT, on_path)
-    assert found['programs'] == [str(cargo)]
-    line = remark(json.dumps(found), {})
-    home = f'{image}/root/.rustup'
-    assert line.endswith(f'such as cargo, also needs ENV RUSTUP_HOME={home}')
-    assert 'rustup installed' not in remark(json.dumps(found), {'RUSTUP_HOME': home})
+    assert remark(json.dumps(out_of_reach(*ACCOUNT, on_path, HOME=f'{image}/root'))) == (
+        f'{closed_path.REMARK}{cargo}, {home}/.rustup, {home}/.cargo. If the task needs them, add '
+        f'`RUN chmod o+x {home}` and `ENV RUSTUP_HOME={home}/.rustup CARGO_HOME={home}/.cargo` '
+        f"to the image's Dockerfile. The agent can then also open other files in {home} whose "
+        f'mode allows it.'
+    )
+
+
+def test_an_open_home_needs_no_way_in(image: Path) -> None:
+    """The agent finds this cargo, and cargo looks for its toolchain in the agent's home."""
+    cargo = program(image / 'home' / 'dev' / '.cargo' / 'bin' / 'cargo')
+    place = cargo.parents[2] / '.rustup'
+    (place / 'toolchains').mkdir(parents=True)
+    found = out_of_reach(*ACCOUNT, str(cargo.parent), HOME=f'{image}/root')
+    needs = f"If the task needs them, add `ENV RUSTUP_HOME={place}` to the image's Dockerfile."
+    assert remark(json.dumps(found)) == f'{closed_path.REMARK}{place}. {needs}'
 
 
 def test_the_line_works_in_a_dockerfile_whatever_a_folder_is_called() -> None:
     tools = '/root/my tools'
-    found = {'programs': [tools], 'closed': ['/root', tools], 'rustup': [f'{tools}/.rustup']}
-    line = remark(json.dumps(found), {})
-    assert f": RUN chmod o+x /root '{tools}'. " in line
-    assert line.endswith(f" ENV RUSTUP_HOME='{tools}/.rustup'")
+    found = {'folders': [tools], 'closed': ['/root', tools], 'needs': {'CARGO_HOME': tools}}
+    line = remark(json.dumps(found))
+    assert f" add `RUN chmod o+x /root '{tools}'` and `ENV CARGO_HOME='{tools}'` to " in line
 
 
 def test_the_line_can_be_stored_whatever_a_folder_is_called() -> None:
-    found = {'programs': ['/root/\udcff'], 'closed': ['/root'], 'rustup': []}
-    assert '/root/?. If' in remark(json.dumps(found), {})
+    found = {'folders': ['/root/\udcff'], 'closed': ['/root'], 'needs': {}}
+    assert '/root/?. If' in remark(json.dumps(found))
 
 
 def test_the_script_prints_what_the_line_is_made_of(tmp_path: Path) -> None:
@@ -174,10 +237,10 @@ def test_the_script_prints_what_the_line_is_made_of(tmp_path: Path) -> None:
         printed[uid] = done.stdout
     assert printed[os.geteuid()] == ''
     found = json.loads(printed[99_997])
-    assert found['programs'] == [str(folder)] and str(home) in found['closed']
-    line = remark(printed[99_997], {})
-    assert f'closed to the agent: {folder}. ' in line and line.count('\n') == 0
-    assert line.endswith(f'allows it: RUN chmod o+x {" ".join(found["closed"])}')
+    assert found['folders'] == [str(folder)] and str(home) in found['closed']
+    line = remark(printed[99_997])
+    assert f'{closed_path.REMARK}{folder}. ' in line and line.count('\n') == 0
+    assert f' add `RUN chmod o+x {" ".join(found["closed"])}` to ' in line
 
 
 # ---------------------------------------------------------------------------
@@ -192,11 +255,14 @@ def finds(box: FakeSandbox) -> FakeSandbox:
 
 
 def test_the_setup_looks_with_the_agents_account_and_the_images_path() -> None:
-    image = ('/usr/bin/env -0', 'PATH=/root/.local/bin:/usr/bin\0')
+    """It hands over the variables that say where packages are, and no other: one can be a key."""
+    env = 'HOME=/root', 'GOPATH=/my go', 'GOMODCACHE=', 'CARGO_HOME=/crates', 'KEY=1'
+    image = ('/usr/bin/env -0', '\0'.join([*env, 'PATH=/root/.local/bin:/usr/bin', '']))
     box = FakeSandbox(network_blocked=True, answers=[_USERS, image])
     SandboxBackend(box)
     script = shlex.split(box.commands[-1])[-1]
-    assert script.endswith(' 997 997 /root/.local/bin:/usr/bin 2>/dev/null || :; }')
+    given = "997 997 /root/.local/bin:/usr/bin HOME=/root 'GOPATH=/my go' CARGO_HOME=/crates"
+    assert script.endswith(f' {given} 2>/dev/null || :; }}')
     assert script.index(_SEALED_NEEDLE) < script.index('def out_of_reach')
 
 
@@ -228,8 +294,8 @@ def test_a_session_says_it_in_its_result_and_never_to_the_model(printed: str) ->
         results = [session.score(), session.score()]
     said = f'{LINE}\n{printed}' if printed else LINE
     assert [(result.score, result.stderr) for result in results] == [(1.0, said)] * 2
-    assert 'uv: not found' in repr(seen) and 'closed to the agent' not in repr(seen)
-    assert 'closed to the agent' not in session.trajectory.model_dump_json()
+    assert 'uv: not found' in repr(seen) and '/root/.local/bin' not in repr(seen)
+    assert '/root/.local/bin' not in session.trajectory.model_dump_json()
 
 
 @pytest.mark.parametrize('dies', [False, True], ids=['graded', 'the sandbox dies'])

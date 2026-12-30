@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -248,11 +249,17 @@ def test_a_process_that_outlives_the_wait_fails_closed(
     assert clock.now >= 5
 
 
-def test_a_zombie_is_not_a_survivor(kernel: KernelModel) -> None:
+@pytest.mark.parametrize(('threads', 'survives'), [(1, False), (2, True)])
+def test_a_zombie_survives_only_in_its_other_threads(
+    kernel: KernelModel, threads: int, survives: bool
+) -> None:
     (kernel.proc / '950').mkdir()
-    (kernel.proc / '950' / 'status').write_text('Uid:\t996\t996\t996\t996\nState:\tZ (zombie)\n')
+    (kernel.proc / '950' / 'status').write_text(
+        f'Uid:\t996\t996\t996\t996\nState:\tZ (zombie)\nThreads:\t{threads}\n'
+    )
 
-    _pid_namespace.verify_empty(996)
+    with pytest.raises(RuntimeError, match='survived') if survives else nullcontext():
+        _pid_namespace.verify_empty(996)
 
 
 @pytest.mark.skipif(sys.platform != 'linux', reason='needs the calls of a Linux kernel')

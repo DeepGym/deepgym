@@ -235,6 +235,8 @@ def conditions(user: str = 'dgagent', **more: object) -> HarborConditions:
         ({'verifier_workdir': '/app'}, None, ('harbor/workdir_links.py',)),
         (hooks({'command': 'x'}, **OUTPUT), None, ('harbor/artifacts.py',)),
         (hooks({'command': 'x'}, **OUTPUT), conditions(),
+         ('harbor/artifacts.py', 'harbor/collect_runner.py', *STOP)),
+        (hooks({'command': 'x'}, **OUTPUT), conditions('root'),
          ('harbor/artifacts.py', 'harbor/collect_runner.py')),
         ({}, conditions('app:app', snapshot_mode='full'), ('harbor/workdir_links.py', *STOP)),
         ({}, conditions('root', snapshot_mode='full'), ('harbor/workdir_links.py',)),
@@ -289,5 +291,5 @@ def test_both_sandboxes_of_a_harbor_task_load_what_they_need(
     })  # fmt: skip
     _, grader = graded(local_dg, monkeypatch, agents, dict(whole))
     both = ['harbor/handed_in.py', 'harbor/artifacts.py']
-    assert loaded(agents.commands) == [*both, 'harbor/collect_runner.py']
+    assert loaded(agents.commands) == [*both, 'harbor/collect_runner.py', *STOP]
     assert loaded(grader.commands) == both

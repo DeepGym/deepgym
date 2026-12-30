@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from functools import partial
 
 SHM_DIR = '/dev/shm'
 SYSVIPC_DIR = '/proc/sysvipc'
@@ -35,7 +36,9 @@ def release(uid: int) -> None:
     for kind, flag in _SYSV:
         ids = _sysv_ids(os.path.join(SYSVIPC_DIR, kind), uid)
         if ids:
-            subprocess.run(['ipcrm', *(arg for ident in ids for arg in (flag, ident))], check=True)
+            command = ['ipcrm', *(arg for ident in ids for arg in (flag, ident))]
+            # As *uid*: a container's root lacks the right to remove another user's.
+            subprocess.run(command, check=True, preexec_fn=partial(os.setuid, uid))
 
 
 def _remove_owned(top: str, uid: int) -> None:

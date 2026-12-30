@@ -25,7 +25,7 @@ GYM_PYTHON = (3, 8)
 """The oldest Python that verifiers and answers run on, as in Ubuntu 20.04."""
 # What a verifier loads the answer with.
 _RUNTIME = 'solution_runtime.py'
-# What ends an agent whose sandbox goes on into grading.
+# What ends an agent before what it left is read or graded.
 _STOP_AGENT = ('_pid_namespace.py', '_shared_memory.py')
 # What runs a task's collect hooks.
 _HOOKS = 'harbor/collect_runner.py'
@@ -97,7 +97,8 @@ class ImagePython:
         ]
         if agents and task.collect_hooks:
             scripts.append(_HOOKS)
-        if agents and agents.snapshot_mode and agents.agent_user.split(':')[0] not in ('root', '0'):
+        stops = agents and (agents.snapshot_mode or task.collect_hooks)
+        if stops and agents.agent_user.split(':')[0] not in ('root', '0'):
             scripts += _STOP_AGENT
         return cls(HARBOR_PYTHON, tuple(scripts), ('agent',) if outputs else ())
 

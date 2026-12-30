@@ -99,6 +99,7 @@ def test_a_run_starts_live_tests_on_the_providers_it_names_and_on_no_other(
         'test_sandboxes_live.py[docker]',
         'test_sandboxes_live.py[daytona]',
         'test_harbor_live.py[docker]',
+        'test_harbor_collect_live.py[docker]',
         'test_isolation_live.py',
         'test_computer_use_live.py',
         'test_import_mimo_rl.py',

@@ -136,7 +136,7 @@ def verify_empty(uid: int, wait_s: float = 0.0) -> None:
 
     Raises:
         ValueError: If *uid* is root's.
-        RuntimeError: If a process of *uid* other than a zombie still runs.
+        RuntimeError: If a process of *uid* still runs.
     """
     if uid <= 0:
         raise ValueError('Refusing to inspect root as an agent')
@@ -148,7 +148,8 @@ def verify_empty(uid: int, wait_s: float = 0.0) -> None:
 
 
 def _runs_as(uid: int) -> bool:
-    """Whether a process of *uid* other than a zombie still runs."""
+    """Whether a process of *uid* still runs. A zombie does only as long as it has other threads:
+    the kernel calls a process one as soon as its first thread has ended."""
     for entry in Path('/proc').iterdir():
         if not entry.name.isdecimal():
             continue
@@ -160,7 +161,8 @@ def _runs_as(uid: int) -> bool:
             )
         except (FileNotFoundError, ProcessLookupError):
             continue
-        if int(fields['Uid'].split()[0]) == uid and not fields['State'].strip().startswith('Z'):
+        ended = fields['State'].strip().startswith('Z') and int(fields['Threads']) < 2
+        if int(fields['Uid'].split()[0]) == uid and not ended:
             return True
     return False
 

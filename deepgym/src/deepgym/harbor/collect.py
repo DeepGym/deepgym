@@ -73,7 +73,8 @@ def run_hooks(
     diagnostics: list[str],
 ) -> None:
     """Run the collect hooks of *task* on the agent's machine and end what they started. A script's
-    agent is not stopped yet, so a hook can ask a server that it left running.
+    agent is not stopped yet, so a hook can ask a server that it left running. That server ends
+    after the last hook, if the agent's user then gets what hooks of other users wrote.
 
     Args:
         backend: The agent's sandbox.
@@ -95,9 +96,20 @@ def run_hooks(
         if why:
             diagnostics.append(f'The collect hook `{written_out(hook.command)}` {why}')
     if backend._agent_uid and any(account.uid != backend._agent_uid for _, account in ready):
-        # The outputs are read as the agent's user. One that is not there is named then.
-        owned = shlex.join([str(backend._agent_uid), backend.output_dir, *outputs])
-        backend.exec_trusted(f'chown -hR {owned}', timeout=600)
+        # The outputs are read as the agent's user, once nothing of that user runs.
+        backend.stop_agent_processes()
+        given = _given_back(backend._agent_uid, [backend.output_dir, *outputs])
+        backend.exec_trusted(given, timeout=600)
+
+
+def _given_back(agent: int, outputs: Sequence[str]) -> str:
+    """Shell that makes *agent* the owner of *outputs*. One that is not there is named when they
+    are packed. So is one behind a link, which stays as it is: nothing is handed over from there."""
+    return (
+        f'for path in {shlex.join(outputs)}; do folder=${{path%/*}}; '
+        '[ "$(realpath "$folder/")" = "${folder:-/}" ] && '
+        f'chown -hR {agent} "$path"; done'
+    )
 
 
 def _account(
@@ -150,9 +162,10 @@ def _run(
         for hook, account in hooks
     ]
     network = '' if conditions.agent_network else backend._offline
-    # The folder is the agent's. In Harbor every account can write to it.
-    others = any(account.uid not in (0, backend._agent_uid) for _, account in hooks)
-    opened = f'chmod 777 {shlex.quote(backend.output_dir)}; ' if others else ''
+    # In Harbor every account can write to the folder. It is the agent's, so that user opens it.
+    opened = ''
+    if any(account.uid not in (0, backend._agent_uid) for _, account in hooks):
+        opened = f'{backend._agent_drop} chmod 777 {shlex.quote(backend.output_dir)}; '
     # Not one that root's hooks don't name: a server of the agent's may want to replace it.
     roots = [hook.command for hook, account in hooks if account.uid == 0]
     lent = [path for path in outputs if any(path in command for command in roots)]

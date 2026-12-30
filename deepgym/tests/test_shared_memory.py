@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -38,7 +39,7 @@ def shm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         uid = OTHER if Path(path).name.startswith('other') else AGENT
         return SimpleNamespace(st_uid=uid, st_mode=os.lstat(path).st_mode)
 
-    helper_os = SimpleNamespace(walk=os.walk, path=os.path, lstat=owned)
+    helper_os = SimpleNamespace(walk=os.walk, path=os.path, lstat=owned, setuid=os.setuid)
     monkeypatch.setattr(_shared_memory, 'os', helper_os)
     monkeypatch.setattr(_shared_memory, 'SHM_DIR', str(tmp_path / 'shm'))
     monkeypatch.setattr(_shared_memory, 'SYSVIPC_DIR', str(tmp_path / 'sysvipc'))
@@ -142,14 +143,20 @@ def test_the_agents_system_v_objects_go(shm: Path, monkeypatch: pytest.MonkeyPat
     }
     for kind, header in TABLES.items():
         (shm.parent / 'sysvipc' / kind).write_text('\n'.join([header, *rows[kind]]) + '\n')
-    removed: list[list[str]] = []
-    monkeypatch.setattr(
-        _shared_memory.subprocess, 'run', lambda command, check: removed.append(command)
-    )
+    done: list[object] = []
+
+    def run(command: list[str], check: bool, preexec_fn: Callable[[], None]) -> None:
+        preexec_fn()
+        done.append(command)
+
+    monkeypatch.setattr(_shared_memory.os, 'setuid', done.append)
+    monkeypatch.setattr(_shared_memory.subprocess, 'run', run)
 
     _shared_memory.release(AGENT)
 
-    assert removed == [['ipcrm', '-m', '5'], ['ipcrm', '-q', '7'], ['ipcrm', '-s', '8']]
+    # In a container root may not remove them, but their owner and their creator may.
+    removed = [['ipcrm', '-m', '5'], ['ipcrm', '-q', '7'], ['ipcrm', '-s', '8']]
+    assert done == [step for command in removed for step in (AGENT, command)]
 
 
 def test_nothing_left_runs_nothing(shm: Path, monkeypatch: pytest.MonkeyPatch) -> None:

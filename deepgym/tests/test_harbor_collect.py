@@ -26,7 +26,7 @@ from deepgym.sandboxes import ExecResult
 from deepgym.traces.schema import environment_sha256
 from tests.harbor_folder_support import FOLDER, RUNS, failing, graded
 from tests.test_harbor import HELLO
-from tests.test_harbor_isolation import _ENCODED, _box, _index, _inner
+from tests.test_harbor_isolation import _AS_AGENT, _ENCODED, _box, _index, _inner
 from tests.test_harbor_task_config import task_folder
 from tests.test_sandboxes import FakeSandbox
 
@@ -195,9 +195,9 @@ def test_beside_an_isolated_agent_each_runs_as_the_task_says(
     assert env['WORDS'] == 'two words' and ('GOCACHE' in env) is (uid != AGENT)  # the image's
     assert 'BASH_ENV' not in env
     # The agent's user reads the outputs, and only another account of the image needs the folder.
-    owned = [_inner(c) for c in box.commands if 'chown -hR' in _inner(c)]
-    assert owned == ([] if uid == AGENT else [f'chown -hR {AGENT} {FOLDER} /out/dump.sql'])
-    opened = _inner(box.commands[_index(box, RUNS)]).startswith(f'chmod 777 {FOLDER}; ')
+    assert any('chown -hR' in command for command in box.commands) is (uid != AGENT)
+    first = _inner(box.commands[_index(box, RUNS)]).partition('; ')[0]
+    opened = first.startswith(_AS_AGENT) and first.endswith(f' chmod 777 {FOLDER}')
     assert opened is (uid == BUILDER)
 
 

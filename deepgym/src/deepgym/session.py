@@ -646,10 +646,10 @@ _CHECKED_PATH = re.compile(rf'{sealed_path.SEALED}(?:\s+(\{{.*\}}))?')
 _ArtifactPaths = Sequence[tuple[str, Sequence[str]]]
 
 
-_STOP_WAIT_S = 5
+_STOP_WAIT_S = 600
 """Seconds :meth:`SandboxBackend.stop_agent_processes` waits for the agent's killed
-processes to be gone: the kernel ends one within milliseconds of the kill, so only a
-stuck process is still there after it."""
+processes to be gone: the kernel ends one within milliseconds of the kill, but one that
+waits for a slow disk, such as a database, not before the disk is done."""
 
 AGENT_TASKS = 512
 """Processes and threads the agent's user may run at once in an environment that stops the
@@ -1129,7 +1129,7 @@ class SandboxBackend:
             'Stopping the agent processes',
             self.exec_trusted(
                 f"{self._agent_drop} sh -c 'kill -9 -1' >/dev/null 2>&1; {verify} && {release}",
-                30,
+                _STOP_WAIT_S + 30,
             ),
         )
 

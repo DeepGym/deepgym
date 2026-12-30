@@ -61,6 +61,7 @@ def _stand_in(
     def execute(command: str, timeout: int) -> ExecResult:
         if 'kill -9 -1' not in command:
             return answered(command, timeout)
+        assert timeout > 600  # a killed process can wait for a slow disk
         log.append(command)
         if isinstance(stop, Exception):
             raise stop
@@ -91,7 +92,7 @@ def test_a_leftover_hog_is_killed_before_the_verifier(monkeypatch: pytest.Monkey
     # time to go, then the release of what it left in shared memory.
     assert '--reuid=997' in stop.split("sh -c 'kill -9 -1'")[0]
     release = session_module._standalone('_shared_memory.py', '997')
-    assert stop.endswith(f'verify_empty 997 5 && {release}')
+    assert stop.endswith(f'verify_empty 997 600 && {release}')
 
 
 @pytest.mark.parametrize('stopped', [True, False], ids=['stopped', 'may-grade-a-service'])

@@ -272,8 +272,8 @@ print(json.dumps({'score': float(ok), 'passed': ok}))
 - A sandbox that dies under the final verifier scores 0 (`policy_sandbox_failure`) once the
   agent has acted.
 - With `stop_agent_before_grading`, a stop that fails (a process of the agent's is still
-  running after it) is the agent's judged 0 once it has acted, unless the provider or the
-  network failed; before, it has no verdict.
+  running 10 minutes after it) is the agent's judged 0 once it has acted, unless the
+  provider or the network failed; before, it has no verdict.
 - An environment with no `final_verifier_code` has no verdict: `score()` returns
   `error_type='no_verifier'`, so trainers mask the episode.
 

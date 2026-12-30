@@ -313,9 +313,9 @@ The result reports `metrics['snapshot_mode'] = 'full'`.
 
 Before it stages the tests, the grader stops every process of the agent's user, unless
 that user is root. Tests that need a running service [start it
-themselves](#tests-that-need-a-service) in `test.sh`. A process still running after the
-stop scores zero with `policy_sandbox_failure`: the agent can cause that itself, and a
-run with no verdict would let it skip its score. A root agent's background processes,
+themselves](#tests-that-need-a-service) in `test.sh`. A process still running 10 minutes
+after the stop scores zero with `policy_sandbox_failure`: the agent can cause that itself,
+and a run with no verdict would let it skip its score. A root agent's background processes,
 and for a CLI the services it started outside the supervised process tree, can survive
 into grading, as in Harbor. They can change what the tests write, so `deepgym qa` [does
 not count the tests' report](#have-a-harbor-task-pass-qa) after a root agent there.

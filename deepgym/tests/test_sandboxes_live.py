@@ -218,7 +218,10 @@ def test_session_is_offline_but_keeps_local_servers(dg: DeepGym) -> None:
     env = MultiTurnEnvironment(
         task='t',
         max_steps=3,
-        setup_script='(setsid python3 -m http.server 8123 >/dev/null 2>&1 &) && sleep 1',
+        setup_script='(setsid python3 -m http.server 8123 >/dev/null 2>&1 &)\n'
+        'until python3 -c "import socket; socket.create_connection((\'127.0.0.1\', 8123))"; do\n'
+        '    sleep 0.1\n'
+        'done',
     )
     fetch = (
         'import urllib.request\n'

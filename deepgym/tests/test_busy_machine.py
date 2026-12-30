@@ -231,9 +231,9 @@ def test_a_verifiers_own_alarm_arrives(
 
     path = _module(tmp_path, f'{_SLEEPS}\nif __name__ == "__main__":\n    f(60)\n')
     solution = load_solution(path)
-    if kind == 'look':
+    if kind == 'look':  # Each outlasts the alarm, and the start that follows it looks once more.
         for system in ('_linux_usage', '_macos_usage'):
-            monkeypatch.setattr(solution_runtime, system, lambda *_: time.sleep(60))
+            monkeypatch.setattr(solution_runtime, system, lambda *_: time.sleep(2))
     before = signal.signal(signal.SIGALRM, ring)
     try:
         signal.setitimer(signal.ITIMER_REAL, 0.5)

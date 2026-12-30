@@ -12,7 +12,7 @@ _WAIT = 60
 
 
 @pytest.fixture
-def heeds_ctrl_c() -> Iterator[None]:
+def heeds_ctrl_c(no_garbage_collection: None) -> Iterator[None]:
     """A program that was started in the background ignores it, and pytest can be one."""
     before = signal.signal(signal.SIGINT, signal.default_int_handler)
     yield

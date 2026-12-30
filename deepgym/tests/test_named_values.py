@@ -93,6 +93,7 @@ def test_what_stands_around_the_two_is_told(text: str, before: str, what: str) -
         ('door = https://example.org/?code=maple-77 and more', ('code', 'maple-77')),
         ('door=https://example.org/?code=maple-77', ('code', 'maple-77')),
         ('INFO:root:door=https://example.org/#code=maple-77', ('code', 'maple-77')),
+        ('door=https://example.org/#code=maple-77', ('code', 'maple-77')),
     ],
 )
 def test_a_value_is_read_whole(text: str, pair: tuple[str, str]) -> None:
@@ -110,11 +111,12 @@ def test_a_value_is_read_whole(text: str, pair: tuple[str, str]) -> None:
         'code=maple-77 open door',
         '//npm.example.org/:code=maple-77',
         'requirepass maple-77',
+        'masterauth maple-77',
     ],
 )
 def test_what_stands_before_a_line_is_not_taken_for_its_name(before: str, line: str) -> None:
     """A message, a log, grep or `cat -n` put it there."""
-    name = 'password' if line.startswith('requirepass') else 'code'
+    name = 'password' if line.startswith(('requirepass', 'masterauth')) else 'code'
     assert (name, 'maple-77') in _pairs(before + line)
 
 

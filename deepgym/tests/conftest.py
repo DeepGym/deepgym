@@ -93,9 +93,9 @@ def one_cpu() -> Iterator[None]:
 
 @pytest.fixture
 def no_garbage_collection() -> Iterator[None]:
-    """For a test whose alarm raises an error in the test's own process. Python drops an error that
-    is raised in the callback of a weak reference, and a collection of what other tests left behind
-    calls many of them."""
+    """For a test whose alarm or Ctrl-C raises an error in the test's own process. Python drops an
+    error that is raised in the callback of a weak reference, and a collection of what other tests
+    left behind calls many of them."""
     gc.disable()
     yield
     gc.enable()

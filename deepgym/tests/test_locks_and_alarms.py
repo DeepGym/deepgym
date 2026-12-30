@@ -20,6 +20,7 @@ _each_lock = pytest.mark.parametrize(
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='no alarm there')
+@pytest.mark.usefixtures('no_garbage_collection')
 @_each_lock
 def test_a_thread_that_is_cut_off_as_it_gets_a_lock_does_not_keep_it(
     make: Callable[[], threading.RLock],

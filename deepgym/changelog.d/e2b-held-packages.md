@@ -1,3 +1,0 @@
-### Fixed
-
-- **If E2B can't build an image because it holds a package back, the error says so and what to do.** This concerns Debian and Ubuntu images with a package on `apt-mark hold` that E2B's own setup updates, such as `ca-certificates`. E2B can't build them once a newer version of the package is out. You saw `SandboxError: E2B build requested ...` with about 30 lines from `apt`, the last of them `Held packages were changed`, and every run built the image again. Now a process builds it at most once and raises `IncompatibleTaskError` (`incompatible_task` in a batch). As before, such a run gets no verdict.

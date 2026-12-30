@@ -1,3 +1,0 @@
-### Fixed
-
-- **On E2B, the line that adds a greeting to an image can stand anywhere in its Dockerfile.** With a `RUN`, `WORKDIR` or `USER` line below it, or an `ENV` line for `PATH`, the build could hang or end with an error such as `failed to create user: exit status 127`, or the `RUN` line got the greeting in the value of a variable. The line has to name the file that prints the greeting, such as `/etc/profile.d/hello.sh` or `/root/.bashrc`. If a script, a copied folder or a new `/etc/profile` brings the greeting, it still has to be below all of these lines. The same goes for every greeting if DeepGym can't read the registry of the `FROM` image and a line names a variable of that image, such as `ENV PATH=/opt/bin:$PATH`.

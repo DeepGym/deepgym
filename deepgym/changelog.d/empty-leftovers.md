@@ -1,3 +1,0 @@
-### Fixed
-
-- **In SWE-bench Pro and in image-based repo tasks, a right patch could score 0 if a part that `diff -u` wrote stood right behind an empty or moved file that DeepGym leaves out,** such as an empty `.pyc`. 0.8.28 left that part out too, and most of these patches got a 0 in earlier versions as well. In a CyberGym task the score could be too low. You find these results by `Left out of the patch` in the `output`, or by `bad git-diff` if they are older than 0.8.28. Grade their answers again. If that part is a test file, a `conftest.py` or a change that the patch has twice, 0.8.28 could give full marks. It scores 0 now, as it does without the leftover file.

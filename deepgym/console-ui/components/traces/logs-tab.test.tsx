@@ -13,12 +13,15 @@ afterAll(() => {
   Reflect.deleteProperty(HTMLElement.prototype, 'scrollHeight');
 });
 
-/** What a verifier's test run printed: a line for each of `count` tests, the summary last. */
-const testRun = (count: number) =>
-  [...Array.from({ length: count }, (_, nth) => `test_row_${nth + 1} PASSED`), '1 failed'].join('\n');
+/** A verifier's test run: a line of `width` characters for each of `count` tests, the summary last. */
+const testRun = (count: number, width = 80) =>
+  [
+    ...Array.from({ length: count }, (_, nth) => `test_row_${nth + 1} PASSED `.padEnd(width, '.')),
+    '1 failed',
+  ].join('\n');
 
-/** 40,001 lines: 2.9 million by the count of `lib/log-pages`. */
-const LONG = testRun(40_000);
+/** Five pages of long lines, 1,201 rows in all: the rows it draws are what takes a test its time. */
+const LONG = testRun(1_200, 1_000);
 
 /** A run whose verifier printed `output`. */
 const graded = (output: string, stderr = '') => ({
@@ -55,17 +58,17 @@ test('an ordinary log has each text whole in a block as tall as the text, with n
 });
 
 test('a long text opens at its last page and says which of its lines that is, below what is short', async () => {
-  await render(<LogsTab trace={graded(LONG, 'collected 40,001 items')} />);
+  // As many short lines as a long test run prints. Only the last page of them is drawn.
+  const output = testRun(40_000);
+  await render(<LogsTab trace={graded(output, 'collected 40,001 items')} />);
 
   expect(titles()).toEqual(['episode error', 'final verifier output', 'final verifier stderr']);
   expect(blocks()[0].textContent).toContain('the agent timed out');
   const shown = rows();
   expect(shown.at(-1)).toEqual({ number: 40_001, text: '1 failed' });
-  expect(shown[0]).toEqual({
-    number: 40_002 - shown.length,
-    text: `test_row_${40_002 - shown.length} PASSED`,
-  });
-  expect(pageText()).toContain(`Lines ${shown[0].number.toLocaleString('en-US')} to 40,001 of 40,001`);
+  const first = 40_002 - shown.length;
+  expect(shown[0]).toEqual({ number: first, text: output.split('\n')[first - 1] });
+  expect(pageText()).toContain(`Lines ${first.toLocaleString('en-US')} to 40,001 of 40,001`);
   expect(
     blocks().every((block) =>
       block.querySelector('.ui-codec__scroll')?.getAttribute('style')?.includes('max-height'),
@@ -124,7 +127,7 @@ test('a text that grows while it is read stays where the reader is', async () =>
   await rerender(<LogsTab trace={graded(`${LONG}\nrun again`)} />);
 
   expect(scroller()?.scrollTop).toBe(1_200);
-  expect(rows().at(-1)).toEqual({ number: 40_002, text: 'run again' });
+  expect(rows().at(-1)).toEqual({ number: 1_202, text: 'run again' });
 });
 
 test('another run opens at its own end, not at the page the one before was left on', async () => {

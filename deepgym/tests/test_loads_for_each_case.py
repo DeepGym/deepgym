@@ -10,6 +10,7 @@ import json
 import subprocess
 import sys
 import time
+import weakref
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -48,7 +49,8 @@ def answer(tmp_path: Path) -> str:
 
 @pytest.fixture
 def started(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen]:
-    """The processes that answers were started as, with a clock that knows of no others."""
+    """The processes that answers were started as, with a clock and a list of modules that know
+    of no others: another test may have left one in a cycle."""
     procs = []
 
     def popen(*args: object, real: Callable = runtime._popen, **options: object) -> object:
@@ -58,6 +60,7 @@ def started(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen]:
     monkeypatch.setattr(runtime, '_popen', popen)
     monkeypatch.setattr(runtime, '_many', runtime._FEW)
     monkeypatch.setattr(runtime, '_clock', runtime._Clock())
+    monkeypatch.setattr(runtime, '_modules', weakref.WeakSet())
     return procs
 
 

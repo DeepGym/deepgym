@@ -2,6 +2,7 @@
 
 import tests.home_guard  # noqa: F401  # isort: skip  # first: DeepGym comes in with the run's HOME
 import ast
+import gc
 import os
 import random
 import shlex
@@ -88,6 +89,16 @@ def one_cpu() -> Iterator[None]:
     os.sched_setaffinity(0, {random.choice([*cpus])})
     yield
     os.sched_setaffinity(0, cpus)
+
+
+@pytest.fixture
+def no_garbage_collection() -> Iterator[None]:
+    """For a test whose alarm raises an error in the test's own process. Python drops an error that
+    is raised in the callback of a weak reference, and a collection of what other tests left behind
+    calls many of them."""
+    gc.disable()
+    yield
+    gc.enable()
 
 
 @pytest.fixture(autouse=True)

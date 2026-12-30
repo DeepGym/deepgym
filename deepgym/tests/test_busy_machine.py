@@ -220,6 +220,7 @@ class _MyOwnLimitError(Exception):
     pass
 
 
+@pytest.mark.usefixtures('no_garbage_collection')
 @pytest.mark.parametrize('error', [TimeoutError, _MyOwnLimitError])
 @pytest.mark.parametrize('kind', ['call', 'script', 'look'])
 def test_a_verifiers_own_alarm_arrives(

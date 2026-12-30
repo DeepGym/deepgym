@@ -89,7 +89,7 @@ def _cut_off(module: Any, error: type[BaseException] = TimeoutError) -> None:
 
 
 @pytest.fixture(autouse=True)
-def handler() -> Iterator[None]:
+def handler(no_garbage_collection: None) -> Iterator[None]:
     """The verifier's for its alarm. A test may set another one."""
     before = signal.signal(signal.SIGALRM, _raises)
     yield

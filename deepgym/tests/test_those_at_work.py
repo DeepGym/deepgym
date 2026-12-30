@@ -190,6 +190,7 @@ def test_an_end_waits_for_a_start(
     assert sweeps() == [_sparing(*procs)]
 
 
+@pytest.mark.usefixtures('no_garbage_collection')
 def test_an_alarm_of_the_verifier_stays_its_own_while_an_end_waits(
     start: Start, tmp_path: Path
 ) -> None:

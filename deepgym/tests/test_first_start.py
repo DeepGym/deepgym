@@ -237,6 +237,7 @@ def test_no_file_of_the_answers_runs_before_it_has_reported_in(
     assert first >= begun + clock._idle
 
 
+@pytest.mark.usefixtures('no_garbage_collection')
 @pytest.mark.parametrize('error', [TimeoutError, KeyError])
 @pytest.mark.parametrize('way', ['load_solution', 'run_solution'])
 def test_a_verifiers_own_alarm_arrives_during_the_start(

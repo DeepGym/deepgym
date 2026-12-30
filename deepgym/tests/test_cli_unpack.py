@@ -4,6 +4,7 @@ registry on this machine that has packages of the same form as the real ones."""
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 import io
 import json
@@ -60,15 +61,16 @@ PACKAGES = {
 
 
 def _archive(files: dict[str, str]) -> bytes:
-    """*files* as npm packs them, though of another account and open to its group."""
+    """*files* as npm packs them, though of another account and open to its group. The same bytes
+    each time: the registry gives the checksum in one answer and the archive in another."""
     blob = io.BytesIO()
-    with tarfile.open(fileobj=blob, mode='w:gz') as archive:
+    with tarfile.open(fileobj=blob, mode='w') as archive:
         for name, text in files.items():
             member = tarfile.TarInfo(f'package/{name}')
             member.size, member.uid, member.gid = len(text), 1000, 1000
             member.mode = 0o775 if text.startswith('#!/bin/sh') else 0o664
             archive.addfile(member, io.BytesIO(text.encode()))
-    return blob.getvalue()
+    return gzip.compress(blob.getvalue(), mtime=0)
 
 
 class _Registry(ThreadingHTTPServer):

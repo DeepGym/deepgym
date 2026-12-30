@@ -38,6 +38,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 from deepgym.adversarial import defined_names, loaded_names, public_names
+from deepgym.call_slips import refuse_one_text
 from deepgym.core import DeepGym
 from deepgym.exceptions import NoVerdictError
 from deepgym.json_reading import whole_text
@@ -314,6 +315,7 @@ def make_verl_reward_fn(
             One score per output; None where there was no verdict.
         """
         outputs = data_batch.get('responses', data_batch.get('completions', []))
+        refuse_one_text(outputs)
         if not outputs:
             return []
         if isinstance(outputs[0], list):

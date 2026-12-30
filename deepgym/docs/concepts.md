@@ -32,7 +32,15 @@ result = dg.run(env, model_output=env.reference_solution)   # the upstream fix, 
 print(result.score, result.passed, result.has_verdict, result.cases)
 ```
 
-`dg.run_batch(env, outputs, max_parallel=8)` scores many answers to one environment in
+What you pass is graded as it is. For a model's whole reply, with words or a code fence around
+the answer, pass `extract_code(reply, env)` from `deepgym.integrations.verl`. You don't need verl
+for it, and the reward functions for trainers do it themselves. It takes the last code block, or
+the last one that defines what your verifier calls (see
+[which code runs](training/reward-contract.md#which-code-runs)). A reply without one stays as it
+is, so let your prompt ask for a code block. A verifier that applies a diff finds it in the whole
+reply by itself, so pass that reply as it is.
+
+`dg.run_batch(env, outputs, max_parallel=8)` scores a list of answers to one environment in
 parallel, as GRPO needs. `AsyncDeepGym` has the same `run`, `run_batch` and `eval`
 methods as coroutines, and with `api_url=` it sends them to a remote `deepgym serve` (see
 the [API server](api-server.md)). Use it as `async with AsyncDeepGym() as dg:`, or call

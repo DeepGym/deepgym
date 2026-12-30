@@ -16,6 +16,7 @@ from pydantic import TypeAdapter, ValidationError
 from deepgym import __version__
 from deepgym.answer_clock import answer_graded
 from deepgym.benchmark_envs import _infer_environment_name, build_run_requests, route_single_run
+from deepgym.call_slips import refuse_one_text, with_reply_hint
 from deepgym.cli_runtime import CLI_EGRESS_HOSTS
 from deepgym.error_text import error_text, once
 from deepgym.exceptions import (
@@ -210,8 +211,10 @@ class DeepGym:
             if hasattr(env, 'run_with_deepgym'):
                 return env.run_with_deepgym(self, model_output, **kwargs)  # type: ignore[return-value]
             if self._local_executor is not None:
-                return self._run_local(env, model_output)
-            return self._run_in(self.open_sandbox(env), env, model_output)
+                result = self._run_local(env, model_output)
+            else:
+                result = self._run_in(self.open_sandbox(env), env, model_output)
+            return with_reply_hint(result, env, model_output)
         finally:  # Also if it raised: a verifier that was cut off looks like a broken one.
             open_now.check_not_interrupted()
 
@@ -496,7 +499,11 @@ class DeepGym:
 
         Returns:
             Aggregated BatchResult (see :func:`build_batch_result`).
+
+        Raises:
+            TypeError: If *outputs* is one text in place of a list.
         """
+        refuse_one_text(outputs)
         if not outputs:
             return build_batch_result([], 0.0)
 

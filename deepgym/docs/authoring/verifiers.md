@@ -23,6 +23,11 @@ result = dg.run(env, model_output=answer)
 print(result.score)   # 1.0
 ```
 
+`run` grades the text as it is. A model's reply often has words or a code fence around the answer,
+so take that out first: `dg.run(env, extract_code(reply, env))`, with `extract_code` from
+`deepgym.integrations.verl`. You don't need verl for it. The reward functions for trainers do this
+themselves.
+
 For a full environment folder with seeded cases and a reference, start from
 `deepgym new` instead (see [new, check, qa](new-check-qa.md)).
 

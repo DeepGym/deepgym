@@ -33,6 +33,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from deepgym.adversarial import ClaudeRequestError, claude_message
 from deepgym.agents.base import provider_failed
 from deepgym.agents.providers import SDK_RETRIES, anthropic_client
+from deepgym.call_slips import refuse_one_text
 from deepgym.core import build_batch_result
 from deepgym.error_text import error_text
 from deepgym.exceptions import DeepGymError
@@ -318,6 +319,7 @@ class RubricReward:
 
     def call_with_details(self, outputs: Sequence[Completion]) -> BatchResult:
         """Grade each output's last assistant turn (see :meth:`grade`), judge calls in parallel."""
+        refuse_one_text(outputs)
         start = time.perf_counter()
         with WorkerPool(max_workers=self.max_parallel) as pool:
             results = list(pool.map(self.grade, map(_answer_text, outputs)))

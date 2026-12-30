@@ -19,6 +19,7 @@ from deepgym.benchmark_envs import (
     build_run_requests,
     route_single_run,
 )
+from deepgym.call_slips import refuse_one_text, with_reply_hint
 from deepgym.core import build_batch_result, build_eval_result
 from deepgym.error_text import error_text, once
 from deepgym.exceptions import (
@@ -213,7 +214,7 @@ class AsyncDeepGym:
             return await awaited(self._sync_client().run, env, model_output)
 
         if self._local_executor is not None:
-            return await self._run_local(env, model_output)
+            return with_reply_hint(await self._run_local(env, model_output), env, model_output)
 
         if self._daytona is None:
             raise SandboxError('AsyncDaytona client not initialised')
@@ -226,13 +227,14 @@ class AsyncDeepGym:
             exec_result = await self._run_judge(
                 sandbox, JudgeJob.for_environment(env, model_output)
             )
-            return build_run_result(
+            result = build_run_result(
                 exec_result.verifier_result,
                 (time.perf_counter() - start) * 1000.0,
                 str(getattr(sandbox, 'id', 'unknown')),
                 stderr=exec_result.stderr,
                 exit_code=exec_result.exit_code,
             )
+            return with_reply_hint(result, env, model_output)
 
         except DeepGymError:
             raise
@@ -265,7 +267,9 @@ class AsyncDeepGym:
 
         Raises:
             ValueError: If *max_parallel* is below 1 (no run could ever start).
+            TypeError: If *outputs* is one text in place of a list.
         """
+        refuse_one_text(outputs)
         if max_parallel < 1:
             raise ValueError(f'max_parallel must be at least 1, got {max_parallel}')
         if not outputs:

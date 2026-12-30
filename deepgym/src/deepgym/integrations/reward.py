@@ -25,6 +25,7 @@ from collections.abc import Mapping, Sequence
 
 from deepgym.async_core import AsyncDeepGym
 from deepgym.benchmark_envs import route_batch
+from deepgym.call_slips import refuse_one_text
 from deepgym.case_text import alike, written_out
 from deepgym.core import DeepGym
 from deepgym.integrations.verl import extract_code
@@ -162,7 +163,11 @@ def solutions(
 
     For a MixedEnvironment, that is with the child environment each completion's share of
     *kwargs*, the batch's run kwargs, routes it to (:func:`~deepgym.benchmark_envs.route_batch`).
+
+    Raises:
+        TypeError: If *completions* is one text in place of a list.
     """
+    refuse_one_text(completions)
     children = route_batch(env, len(completions), kwargs)
     return [
         extract_code(_answer_text(completion), child)

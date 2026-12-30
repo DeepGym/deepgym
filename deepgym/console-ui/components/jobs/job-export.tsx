@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Button } from '@/components/affect/button-clean';
 import { COPIED_MS } from '@/components/ui/copy-button';
 import { errorText } from '@/lib/api';
+import { downloadText } from '@/lib/download';
 import type { JobDetail } from '@/lib/types';
 
 /**
@@ -25,12 +26,7 @@ export function JobExport({ job }: { job: JobDetail }) {
       setNote(`Could not copy: ${errorText(caught)}`);
     }
   };
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([json()], { type: 'application/json' }));
-    const link = Object.assign(document.createElement('a'), { href: url, download: `job-${job.id}.json` });
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+  const download = () => downloadText(`job-${job.id}.json`, json(), 'application/json');
 
   return (
     <>

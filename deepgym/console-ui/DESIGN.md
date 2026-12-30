@@ -97,7 +97,7 @@ part itself:
 | `CountFilter` | `segmented-control-clean`, `select-clean` | a list's filter with a few choices and a count on each: chips where they fit, and one select with the same choices and counts on a phone, where the chips would scroll out of view |
 | `ChoiceChips` | `button-clean` | one choice out of a list too long, or too wordy, for one line: a button each, the pressed one is the choice, and they wrap, so none is cut. Up to six short options that fit their row stay a segmented filter |
 | `Dash` | tokens | a value that is not there: not loaded, not recorded or not judged. Quiet, and never a 0 |
-| `InfoTip`, `CopyButton`, `CommandLine` | `tooltip-clean`, `icon-button-clean` | a short explanation; copy an id; one shell command on a quiet line with its copy button. `COPIED_MS` is how long any control says that it copied |
+| `InfoTip`, `CopyButton`, `DownloadButton`, `CommandLine` | `tooltip-clean`, `icon-button-clean` | a short explanation; copy an id or a whole text; hand a text over as a file; one shell command on a quiet line with its copy button. `COPIED_MS` is how long any control says that it copied |
 | `ColumnHead` | `InfoTip` | a column head that explains itself: its label with what it measures in a tip beside it. A press or Enter on the tip sorts the column, and a narrow table leaves the tip out |
 | `ExplainedName`, `ErrorTypeName`, `CheckName` | `tooltip-clean`, `RowControl` | a name a record carries that explains itself: the name as it is, in mono with a dotted underline, and its words from `GET /api/glossary` (`lib/glossary`) in a tooltip that hover, keyboard focus and a tap open. No icon. Every error type and QA check name on a page is an `ErrorTypeName` or a `CheckName`, which look up the words; an error type's follow the record's verdict, or say both meanings for a count of records with and without one (`hasVerdict="counted"`). A name the glossary does not list, or one inside a link (`inLink`), is the name alone |
 | `ConfirmDialog` | `dialog-clean` | ask before a destructive action |
@@ -274,6 +274,11 @@ used in the app. Hierarchy comes from weight and color before size.
 - **Empty.** An empty section is one line that says what is missing and offers the next action.
   It never holds half a screen. The whole-page empty state is only for a new install.
 - **Loading.** Skeleton rows where the rows will be. Nothing jumps when data arrives.
+- **Long logs.** A log of up to a million characters, each line counted as 50 more, is on the page
+  whole. A longer one (`LongLog`) gives no text more than most of the window, so the next one is in
+  reach, and opens each at its end, where a test run says what failed. A text too long to lay out at
+  once is in pages. The page says which lines of how many it shows, and all of them can be copied or
+  downloaded in one press. Below a page of sections it says when the log goes on.
 - **No idle controls.** A control that can change nothing on the screen is left out, not shown
   disabled: the step timeline offers its zoom only once the steps outgrow a track.
 - **Columns as tall as their content.** Two columns side by side start level and end where their

@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { IconButton } from '@/components/affect/icon-button-clean';
 
 interface CopyButtonProps {
-  text: string;
+  /** The text, or what makes it once it is asked for. */
+  text: string | (() => string);
   /** Accessible name and tooltip, e.g. "Copy code" or "Copy trace id". */
   label: string;
   /** Layout only. */
@@ -19,7 +20,7 @@ export const COPIED_MS = 1500;
 export function CopyButton({ text, label, className }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(typeof text === 'string' ? text : text());
     setCopied(true);
     setTimeout(() => setCopied(false), COPIED_MS);
   };

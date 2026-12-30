@@ -18,12 +18,13 @@ from uuid import uuid4
 
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.sandboxes.availability import provider_api
-from deepgym.sandboxes.build_log import FAILED, log_end, without_secrets
+from deepgym.sandboxes.build_log import FAILED, UNREAD, log_end, without_secrets
 from deepgym.sandboxes.cli import context_digest
 from deepgym.sandboxes.e2b.builds import (
     UNSTARTED_S,
     live,
     newest,
+    read_again,
     refuse_held_back,
     state,
     state_after,
@@ -62,6 +63,10 @@ _LOST_FOLDER = (
     'E2B does not keep the folder of the FROM image %s. This Dockerfile has no WORKDIR line, so '
     'its RUN and COPY lines start in /, and agent and tests in /home/user unless task.toml sets a '
     'workdir. To start in %s, as with Docker, add this line below FROM: WORKDIR %s'
+)
+_BUILDS_AGAIN = (
+    "E2B failed this build because it can't read a character that a step printed. Building the "
+    'image once more: the steps that are done print nothing then.'
 )
 
 
@@ -126,7 +131,7 @@ def _build(
 
     Of processes that need the same one at once, each uses the build that E2B goes on with, whoever
     asked for it (see :mod:`~deepgym.sandboxes.e2b.builds`), and builds once more itself if that
-    one fails.
+    one fails. So it does if E2B can't read what a step printed.
     """
     cpus, memory = resources.cpus, resources.memory_mb
     if cpus is not None and cpus > 1:
@@ -150,8 +155,8 @@ def _build(
             name = f'deepgym-{uuid4().hex}'
             recording.built.append(name)
         size = SandboxResources(cpus, memory)
-        for _ in range(2):
-            ended = _build_now(template, name, size, resources, digest)
+        for last in (False, True):
+            ended = _build_now(template, name, size, resources, digest, last=last)
             if ended is None:
                 return name
             now, failure = state_after(name, UNSTARTED_S)
@@ -159,7 +164,7 @@ def _build(
                 return name
     why = failure or ended
     raise SandboxError(
-        f'{FAILED} {resources}: ended twice for one of another process, that did not '
+        f'{FAILED} {resources}: ended for one of another process, that did not '
         f'get ready either: {why}'
     ) from why
 
@@ -170,12 +175,16 @@ def _build_now(
     size: SandboxResources,
     resources: SandboxResources,
     source: str,
+    *,
+    last: bool,
 ) -> Exception | None:
     """Have E2B build *template*, made from *source*, in the *size* it has for the *resources* asked
     for.
 
     Returns:
-        None once it is built. If E2B ended this build for one of another process, its error.
+        None once it is built. Its error if E2B ended this build for one of another process or, but
+        for the *last* build, if it can't read what a step printed: a step that is done isn't run
+        again, so it prints nothing in the next one.
     """
     from e2b import BuildException, SandboxException, Template
 
@@ -201,12 +210,18 @@ def _build_now(
             # connection, a 503) without chaining it; chained, the reason it failed is
             # one is_infrastructure_failure can read.
             exc.__cause__ = exc.__context__
+        unread = UNREAD in str(exc)
+        if unread and (last or recording is not None):  # else nobody sees them
+            logs[:] = read_again(logs)
         if reason := refusal(logs):
             raise IncompatibleTaskError(reason) from exc
+        if unread and not last:
+            logger.warning(_BUILDS_AGAIN)
+            return exc
         message = f'{FAILED} {resources}: {exc}'
         if _RESOURCE_LIMIT.search(str(exc)):
             raise IncompatibleTaskError(message) from exc
-        raise SandboxError(message + log_end(logs, source)) from exc
+        raise SandboxError(message + log_end(logs, source, str(exc))) from exc
     finally:
         if recording is not None:
             recording.logs.extend(without_secrets(logs, source))

@@ -47,8 +47,12 @@ def _run(line: str) -> str:
     return f'[builder 4/5] RUN {line} [{HASH}]'
 
 
+def _printed(*lines: str) -> list[str]:
+    return [f'[builder 4/5] [stdout]: {line}' for line in lines]
+
+
 def _numbered(count: int) -> list[str]:
-    return [f'[builder 4/5] [stdout]: {number}' for number in range(1, count + 1)]
+    return _printed(*(str(number) for number in range(1, count + 1)))
 
 
 def _shown(numbers: range) -> str:
@@ -133,6 +137,11 @@ def _error(log: list[str], dockerfile: str | None = None, folder: Path | None = 
             '\nThe command: COPY a /b/c\nThe end of the build log:\n> mkdir: /b',
             id='a COPY that fails',
         ),
+        pytest.param(
+            _log(_run('make'), '[builder 4/5] [stdout]: caf\ufffd'),
+            '\nThe command: RUN make\nThe end of the build log:\n> caf\ufffd',
+            id='a character that E2B could read',
+        ),
         pytest.param([], '', id='an SDK without a log'),
         pytest.param(['Build failed: no space'], '', id='no step was reached'),
         pytest.param(_log(_run('make'))[:-2], '', id='E2B fails while a step goes on'),
@@ -159,6 +168,14 @@ def test_the_error_shows_the_end_of_the_failed_step(log: list[str], below: str) 
                 '[builder 4/5] [stdout]: denied for Winter-2031-hunter2',
             ),
             id='its name is above the last lines',
+        ),
+        pytest.param(
+            'RUN env\nRUN ./migrate',
+            [
+                *(_run('env'), *_printed("  DB_PASSWORD = 'Winter-2031-hunter2'")),
+                *_log(_run('./migrate'), *_printed('denied for Winter-2031-hunter2')),
+            ],
+            id='an earlier step printed its name',
         ),
         pytest.param(
             'RUN ./migrate --password=Winter-2031-hunter2',

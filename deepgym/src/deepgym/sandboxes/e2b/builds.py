@@ -16,6 +16,8 @@ _BUILD_S = 3600
 _LIVE = ['ready', 'building', 'waiting']
 # E2B's own setup says so at its end. A RUN line that fails like this is the Dockerfile's fault.
 _HELD_BACK = re.compile(r'provisioning.*\nE: Held packages were changed', re.S)
+_IDS = re.compile(r'Template created with ID: (\S+), Build ID: (\S+)')
+"""What the SDK logs of the build that it asks for."""
 _held_back: set[str] = set()
 """The templates of which a build of this process ended so. Any other build would, too."""
 
@@ -58,6 +60,28 @@ def live(name: str) -> dict[str, str]:
         return {}
     builds = Template.list_builds(name, statuses=_LIVE).next_items()
     return {build.build_id: build.status for build in builds}
+
+
+def read_again(logs: list[str]) -> list[str]:
+    """*logs*, which the SDK read of a build that failed, with all that E2B has of it. Once a step
+    printed what E2B can't read, the SDK misses some lines and gets others twice. As they are if E2B
+    doesn't give them again."""
+    from e2b import BuildInfo, Template
+
+    ids = next(filter(None, map(_IDS.fullmatch, logs)), None)
+    if ids is None:
+        return logs
+    build = BuildInfo(*ids.groups(), '', '')
+    whole: list[str] = []
+    try:
+        # The SDK read as many as there were. What comes after them is of steps that go on.
+        while len(whole) < len(logs) and (
+            page := Template.get_build_status(build, logs_offset=len(whole)).log_entries
+        ):
+            whole += [entry.message for entry in page]
+    except Exception:  # why the build failed counts, not this
+        return logs
+    return [*logs[: logs.index(ids[0]) + 1], *whole]
 
 
 def state(builds: dict[str, str]) -> str | None:

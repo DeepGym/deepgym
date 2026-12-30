@@ -645,6 +645,12 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
 - If a line of the Dockerfile fails on E2B, the error names it and shows the last 20 lines of
   what it printed. What looks like a secret is hidden there, as in traces.
   [`deepgym check`](#check-a-harbor-task) keeps the whole log of the build, with the same hidden.
+- E2B fails a build if it can't read a character that a step prints, even if the step works. The
+  character isn't UTF-8 then, or E2B cut it in two, since it reads a long output in pieces.
+  DeepGym then builds the image once more. E2B keeps the steps that are done, so they print
+  nothing. If the second build fails for this too, as it does if the `CMD` prints the character,
+  the error names the command. Let that command print nothing: `RUN exec > /dev/null 2>&1 && make`,
+  or `exec > /dev/null 2>&1` as the first line of a heredoc.
 - E2B builds use the phase's `cpus` and `memory_mb` from `task.toml` when declared.
   E2B rounds CPU requests up to one vCPU or the next even count. For example,
   2.5 and 3 both get 4 vCPUs. Memory rounds up to an even number of MiB.

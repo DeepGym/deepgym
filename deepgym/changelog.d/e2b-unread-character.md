@@ -1,0 +1,3 @@
+### Fixed
+
+- **DeepGym builds an image at E2B once more if E2B couldn't read a character that a step printed.** E2B fails the whole build for such a character, even if every step works. Its error, `polling received unrecoverable error: ... string field contains invalid UTF-8`, doesn't say where the character comes from. It can be a valid one too, since E2B reads a long output in pieces and can cut a character in two. In the second build the steps that are done print nothing. If that build fails for the same reason, as it does if the `CMD` prints the character, the error names the command and says what to do: let it print nothing, as in `RUN exec > /dev/null 2>&1 && make`.

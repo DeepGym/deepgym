@@ -159,7 +159,8 @@ def test_the_error_says_why_the_other_build_failed(e2b: _E2B, log: list[str], wh
     from deepgym.sandboxes.e2b.images import image_template
 
     Template.log = log
-    with pytest.raises(SandboxError, match=f'did not get ready either: {why}$'):
+    said = f': ended for one of another process, that did not get ready either: {why}$'
+    with pytest.raises(SandboxError, match=said):
         image_template('python:stable')
     assert e2b.builds == 2
 

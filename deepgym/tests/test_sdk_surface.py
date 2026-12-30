@@ -19,6 +19,7 @@ import os
 import re
 import sys
 import threading
+from collections.abc import Iterator
 from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -180,11 +181,14 @@ def test_the_installed_sdk_takes_the_network_options_deepgym_passes(
 
 class _BuildApi(BaseHTTPRequestHandler):
     """E2B's answers about a template without a build, whose first one, OURS, ends at once. The
-    server's *builds* are then all of its builds, newest first, with the state of each."""
+    server's *builds* are then all of its builds, newest first, with the state of each. With a *log*
+    the build fails once it has written that, else before it starts."""
 
     def do_POST(self) -> None:
         self.rfile.read(int(self.headers['Content-Length']))
         if self.path != '/v3/templates':  # the start of the build
+            if self.server.log:
+                return self._answer(202, None)
             return self._answer(400, {'code': 400, 'message': 'the build is over'})
         self.server.asked = True
         nothing = {'public': False, 'names': [], 'tags': [], 'aliases': []}
@@ -196,6 +200,14 @@ class _BuildApi(BaseHTTPRequestHandler):
         if '/aliases/' in self.path:  # is there one?
             return self._answer(200, {'templateID': 'one', 'public': False})
         asked = parse_qs(urlsplit(self.path).query)
+        if '/status' in self.path:
+            begin = int(asked.get('logsOffset', ['0'])[0])
+            part = self.server.log[begin : begin + 100]
+            line = {'timestamp': '2026-01-01T00:00:00Z', 'level': 'info'}
+            ended = {'status': 'error', 'reason': {'message': 'the build is over'}, 'logs': []}
+            entries = [{**line, 'message': message} for message in part]
+            one = {'templateID': 'one', 'buildID': _OURS}
+            return self._answer(200, {**one, **ended, 'logEntries': entries})
         states = asked.get('statuses', ['ready,building,waiting,error'])[0].split(',')
         now = '2026-01-01T00:00:00Z'
         more = {'cpuCount': 2, 'memoryMB': 512, 'tags': [], 'createdAt': now, 'updatedAt': now}
@@ -218,6 +230,18 @@ class _BuildApi(BaseHTTPRequestHandler):
         pass
 
 
+@pytest.fixture
+def build_api(monkeypatch: pytest.MonkeyPatch) -> Iterator[ThreadingHTTPServer]:
+    _require('e2b')
+    with ThreadingHTTPServer(('127.0.0.1', 0), _BuildApi) as server:
+        server.asked, server.builds, server.log = False, [], []
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setenv('E2B_API_URL', f'http://127.0.0.1:{server.server_port}')
+        monkeypatch.setenv('E2B_API_KEY', f'e2b_{0:040}')
+        yield server
+        server.shutdown()
+
+
 @pytest.mark.parametrize(
     'builds',
     [
@@ -228,10 +252,9 @@ class _BuildApi(BaseHTTPRequestHandler):
     ids=['ours', 'a newer one', 'an older one'],
 )
 def test_the_installed_e2b_sdk_tells_our_build_from_anothers(
-    monkeypatch: pytest.MonkeyPatch, builds: list[tuple[str, str]]
+    build_api: ThreadingHTTPServer, builds: list[tuple[str, str]]
 ) -> None:
     """It names a build of its own only in a line that it logs."""
-    _require('e2b')
     from e2b import Template
 
     if not hasattr(Template, 'list_builds'):
@@ -239,13 +262,29 @@ def test_the_installed_e2b_sdk_tells_our_build_from_anothers(
     from deepgym.sandboxes import SandboxResources
     from deepgym.sandboxes.e2b.images import _build_now
 
-    with ThreadingHTTPServer(('127.0.0.1', 0), _BuildApi) as server:
-        server.asked, server.builds = False, builds
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        monkeypatch.setenv('E2B_API_URL', f'http://127.0.0.1:{server.server_port}')
-        monkeypatch.setenv('E2B_API_KEY', f'e2b_{0:040}')
-        template, size = Template().from_image('debian'), SandboxResources()
-        ours = len(builds) == 1
-        with pytest.raises(SandboxError, match='the build is over') if ours else nullcontext():
-            assert 'the build is over' in str(_build_now(template, 'one', size, size, ''))
-        server.shutdown()
+    build_api.builds = builds
+    template, size = Template().from_image('debian'), SandboxResources()
+    ours = len(builds) == 1
+    with pytest.raises(SandboxError, match='the build is over') if ours else nullcontext():
+        ended = _build_now(template, 'one', size, size, '', last=True)
+        assert 'the build is over' in str(ended)
+
+
+def test_the_installed_e2b_sdk_gives_a_log_again(build_api: ThreadingHTTPServer) -> None:
+    """In parts of 100 lines, if it is asked with the ids that it logs of a build."""
+    from e2b import BuildException, Template
+
+    from deepgym.sandboxes.e2b.builds import read_again
+
+    build_api.log = [f'line {number}' for number in range(250)]
+    logs = []
+    with pytest.raises(BuildException, match='the build is over'):
+        Template.build(
+            Template().from_image('debian'),
+            'one',
+            on_build_logs=lambda entry: logs.append(entry.message),
+        )
+    ids = next(line for line in logs if _OURS in line)
+    assert 'line 249' in logs
+    logs.remove('line 7')
+    assert read_again(logs) == [*logs[: logs.index(ids) + 1], *build_api.log]

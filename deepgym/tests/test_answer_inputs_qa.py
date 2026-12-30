@@ -228,4 +228,4 @@ def test_a_verifier_that_never_applies_the_patch_is_named(
 
     out = _qa(gym, capsys, '--answers', str(mine))
 
-    assert 'mine/words.diff is meant as wrong and scored 1 (its input did not run: ' in out
+    assert 'mine/words.diff is meant as wrong and scored 1 (its input gave no result: ' in out

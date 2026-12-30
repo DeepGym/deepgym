@@ -48,7 +48,7 @@ Meaning = Literal['nothing', 'against', 'unclear', 'alone', 'hole', 'changed', '
 
 * nothing: it prints the same with the fix.
 * against: the same, but another right answer prints something else.
-* unclear: it prints something else from run to run, fails with the fix itself, or did not run.
+* unclear: it prints something else from run to run, fails with the fix itself, or gave no result.
 * alone: no other right answer is known that could tell.
 * hole: only this answer differs. The old code and every other right answer print what the fix does.
 * changed: the same, but for the old code. So it is a hole if the task asks for this change.
@@ -93,7 +93,7 @@ class Printed(BaseModel):
 
 class Shown(BaseModel):
     """What an input printed in each state: :data:`OLD`, :data:`FIX`, :data:`ANSWER` and, by their
-    names, the other right answers. Or the *problem* that kept it from running."""
+    names, the other right answers. Or the *problem*, if nothing is known of that."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -144,7 +144,7 @@ class Shown(BaseModel):
         if self.meaning != 'unclear':
             return self.told(_IN_SHORT[self.meaning])
         if self.problem:
-            return f'{self.told("its input")} did not run: {self.problem}'
+            return f'{self.told("its input")} gave no result: {self.problem}'
         if not self.printed[FIX].ended:
             return self.told('its input fails with the fix itself')
         return self.told('its input prints something else from run to run')

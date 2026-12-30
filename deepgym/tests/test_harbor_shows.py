@@ -62,6 +62,7 @@ def task(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (folder / 'solution').mkdir()
     (folder / 'solution/solve.sh').write_text(f'{_SUM}exit 0\n')
     monkeypatch.setenv('DEEPGYM_QA_DIR', str(tmp_path / 'reports'))
+    monkeypatch.setenv('SECONDS', '500')  # Bash counts on from there, as after a long answer.
     number = count()
 
     def agent(env: HarborEnvironment, dg: DeepGym, script: str) -> AgentRun:
@@ -124,7 +125,7 @@ def test_what_a_script_leaves_that_failed_there_shows_nothing(task: Path, failin
     shown = _show(task, _THREE, failed if failing == 'the answer' else _FIRST_TWO, right_1=right)
 
     why = f'after {failing}, its script ended with exit 6'
-    assert shown.in_short == f'its .show.sh did not run: {why}'
+    assert shown.in_short == f'its .show.sh gave no result: {why}'
 
 
 @pytest.mark.parametrize(
@@ -148,7 +149,7 @@ def test_a_machine_without_room_for_the_script_shows_nothing(
 
     shown = _show(task, _THREE, f'echo {calls} > calls\n')
 
-    assert shown.in_short == f'its .show.sh did not run: after the answer, {program}: no room'
+    assert shown.in_short == f'its .show.sh gave no result: after the answer, {program}: no room'
 
 
 def test_nothing_that_an_answer_prints_is_taken_for_the_script(
@@ -228,7 +229,9 @@ def test_a_machine_that_was_lost_shows_nothing(
     shown = _show(task, _THREE)
 
     assert shown.meaning == 'unclear'
-    assert shown.in_short == f'its .show.sh did not run: on the untouched machine, {why}'
+    assert shown.in_short == f'its .show.sh gave no result: on the untouched machine, {why}'
+    text = questions('sums', [Question(title='', path=task / 'wrong.sh', shown=shown)])
+    assert f'\nIts .show.sh gave no result: on the untouched machine, {why}. So this' in text
 
 
 @pytest.mark.skipif(not shutil.which('timeout'), reason='needs timeout(1), which a Mac lacks')

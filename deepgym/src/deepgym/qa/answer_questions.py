@@ -137,8 +137,8 @@ def printed(shown: Shown) -> Iterator[str]:
 
 def _evidence(shown: Shown) -> Iterator[str]:
     if shown.problem:
-        ran = f'{shown.told("Its input")} did not run: {written_out(shown.problem)}'
-        yield f'{ran}. {shown.told(_AT_LENGTH["unclear"])}'
+        why = f'{shown.told("Its input")} gave no result: {written_out(shown.problem)}'
+        yield f'{why}. {shown.told(_AT_LENGTH["unclear"])}'
         return
     yield from printed(shown)
     fix, answer = shown.printed[FIX], shown.printed[ANSWER]

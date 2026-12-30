@@ -243,7 +243,7 @@ def test_an_answer_that_does_not_apply_stops_no_other(env: Environment, local_dg
     shown = compare(env, local_dg, asked, _RIGHT)
 
     assert shown['none'].in_short.startswith(
-        'its input did not run: the answer does not apply to the code ('
+        'its input gave no result: the answer does not apply to the code ('
     )
     assert shown['whole'].meaning == 'hole'
     assert shown['cut'].problem
@@ -267,9 +267,8 @@ def test_an_input_that_got_no_verdict_shows_nothing(env: Environment) -> None:
     asked = {'wrong': ('print(1)', patch('2'))}
     shown = compare(env, _Lost(), asked, _RIGHT)['wrong']  # type: ignore[arg-type]
 
-    assert (
-        shown.meaning == 'unclear' and shown.in_short == f'its input did not run: {shown.problem}'
-    )
+    assert shown.meaning == 'unclear'
+    assert shown.in_short == f'its input gave no result: {shown.problem}'
 
 
 def test_who_watches_is_told_whose_input_runs(env: Environment) -> None:

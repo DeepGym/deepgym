@@ -26,7 +26,7 @@ from deepgym.qa.answer_files import (
     words_for_none,
 )
 from deepgym.qa.answers import to_settle
-from deepgym.qa.control_files import input_beside
+from deepgym.qa.control_files import SHOWS, input_beside
 from deepgym.qa.marks import Marks
 from deepgym.qa.report import ANSWERS_CHECK, QAReport, report_dir, report_path
 from deepgym.registry import environment_dir, load_environment, load_environment_dir
@@ -94,9 +94,12 @@ def keep(given: Path, target: str | Path) -> str:
         said.append(f'No longer kept from {given.name}: {", ".join(gone)}')
     if lost := words_for_none(given, answers):
         said.append(f'Named in {WORDS}, but not here: {", ".join(map(written_out, lost))}')
-    if others:
+    if no_answers := [name for name in others if not name.endswith(suffix)]:
         kind = f'an answer to {env.name} is a {suffix} file'
-        said.append(f'Not taken from {given.name}: {", ".join(others)} ({kind})')
+        said.append(f'Not taken from {given.name}: {", ".join(no_answers)} ({kind})')
+    if shows := [name for name in others if name.endswith(suffix)]:  # All else that ends so is one.
+        kind = f'a {SHOWS} file goes with a wrong answer of its name, and is not empty'
+        said.append(f'Not taken from {given.name}: {", ".join(shows)} ({kind})')
     return '\n'.join(said)
 
 

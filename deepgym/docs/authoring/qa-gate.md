@@ -569,7 +569,7 @@ never ends takes twelve minutes or more. The `answers` line then says what the r
 - `its input fails with the fix itself`: it ends in an error there, or does not end. On a Mac,
   `--mode local` lets no input start a process. If yours does, use `--mode docker`.
 - `its input prints something else from run to run`: a time, say, or the address of an object.
-- `its input did not run`, with the reason, such as an answer that does not apply to the code.
+- `its input gave no result`, with the reason, such as an answer that does not apply to the code.
 
 This helps a person to decide, and decides nothing itself. What the script prints each time, and who
 agrees with whom, is in a file beside the report, `<name>-<digest>.questions.txt`. `mine/answers.json`

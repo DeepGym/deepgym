@@ -85,12 +85,15 @@ def test_a_person_reads_what_the_tests_printed_and_settles_the_script(
     task: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr('deepgym.cli_settle.shutil.which', lambda name: f'/bin/{name}')
-    mine = _mine(tmp_path, right_1=_AWK, fixed=_FIXED)
+    unused = {'fixed.show': '', 'lost.show': _AWK, 'right_1.show': _AWK}
+    mine = _mine(tmp_path, right_1=_AWK, fixed=_FIXED, **unused)
     (mine / 'notes.md').write_text('no answer')
 
     out = _qa(task, capsys, '--answers', str(mine))
 
     assert 'Not taken from mine: notes.md (an answer to sums is a .sh file)\n' in out
+    why = 'a .show.sh file goes with a wrong answer of its name, and is not empty'
+    assert f'Not taken from mine: fixed.show.sh, lost.show.sh, right_1.show.sh ({why})\n' in out
     assert (
         '2 to settle, as the verifier does not see them as meant: mine/fixed.sh is meant as wrong '
         'and scored 1, mine/right_1.sh is meant as right and scored 0'

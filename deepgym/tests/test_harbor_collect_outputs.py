@@ -1,5 +1,6 @@
 """What the collect hooks of other users wrote goes to the agent's user, which the outputs are read
-as. That happens once nothing of that user runs, and not for what is behind a link.
+as, with the way there. That happens once nothing of that user runs, and not for what is behind a
+link.
 
 The sandboxes are stand-ins, as in test_harbor_collect.py.
 """
@@ -72,20 +73,24 @@ def test_a_run_whose_agent_does_not_end_scores_zero(
     assert not any('chown -hR' in command or PACKS in command for command in box.commands)
 
 
-def test_what_is_behind_a_link_stays_as_it_is(tmp_path: Path) -> None:
-    """A real shell runs it here, with a stand-in for chown."""
+def test_the_agents_user_gets_what_no_link_leads_to_and_the_way_there(tmp_path: Path) -> None:
+    """A real shell runs it here, with stand-ins for chown and chmod."""
     top = tmp_path.resolve()
-    chown = top / 'bin' / 'chown'
-    chown.parent.mkdir()
-    chown.write_text('#!/bin/sh\nprintf "%s|" "$@" >> "$0.said"\n', encoding='utf-8')
-    chown.chmod(0o755)
+    commands = top / 'bin'
+    commands.mkdir()
+    for name in ('chown', 'chmod'):
+        (commands / name).write_text(f'#!/bin/sh\nprintf "%s|" {name} "$@" >> {commands}/said\n')
+        (commands / name).chmod(0o755)
     (top / "it's here" / 'below').mkdir(parents=True)
     (top / 'link').symlink_to("it's here")
     given = ["it's here", "it's here/a file", "it's here/below/x", 'link', '/at-the-top']
     paths = [str(top / name) for name in ('link/a file', 'link/below/x', *given)]
 
-    path = f'{chown.parent}:/usr/bin:/bin'
+    path = f'{commands}:/usr/bin:/bin'
     subprocess.run(['/bin/sh', '-c', _given_back(997, paths)], env={'PATH': path}, timeout=60)
 
-    said = (chown.parent / 'chown.said').read_text(encoding='utf-8')
-    assert said == ''.join(f'-hR|997|{top / name}|' for name in given)
+    expected = []
+    for output in (top / name for name in given):
+        opened = [f'chmod|a+x|{folder}|' for folder in list(output.parents)[:-1]]
+        expected += [f'chown|-hR|997|{output}|', *opened]
+    assert (commands / 'said').read_text(encoding='utf-8') == ''.join(expected)

@@ -17,16 +17,16 @@ pytestmark = pytest.mark.xdist_group('live-containers')
 
 _PROVIDERS = [pytest.param(name, marks=needs_live(name)) for name in ('apple', 'docker')]
 
-# Only root can read what the first hook writes, until the agent's user gets it.
+# Only root can get to what the first hook writes, until the agent's user gets it.
 _TASK = """
-artifacts = ["/tmp/by-root", "/tmp/by-nobody"]
+artifacts = ["/srv/new/by-root", "/tmp/by-nobody"]
 [environment]
 docker_image = "python:3.12-slim"
 workdir = "/app"
 [verifier]
 network_mode = "no-network"
 [[verifier.collect]]
-command = '''umask 077; ASK > /tmp/by-root'''
+command = '''umask 077; mkdir /srv/new && ASK > /srv/new/by-root'''
 [[verifier.collect]]
 command = '''ASK > /tmp/by-nobody'''
 user = "nobody"
@@ -36,7 +36,7 @@ _ASK = (
     """print(r.urlopen('http://127.0.0.1:8111/said').read())\""""
 )
 _TESTS = """
-grep yes /tmp/by-root && grep yes /tmp/by-nobody && reward=1
+grep yes /srv/new/by-root && grep yes /tmp/by-nobody && reward=1
 echo ${reward:-0} > /logs/verifier/reward.txt
 """
 # It leaves shared memory as well, as PostgreSQL does.

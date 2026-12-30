@@ -103,12 +103,14 @@ def run_hooks(
 
 
 def _given_back(agent: int, outputs: Sequence[str]) -> str:
-    """Shell that makes *agent* the owner of *outputs*. One that is not there is named when they
-    are packed. So is one behind a link, which stays as it is: nothing is handed over from there."""
+    """Shell that makes *agent* the owner of *outputs* and lets it through the folders above them,
+    as a hook can make one that is closed. An output that is not there is named when they are
+    packed. So is one behind a link, which stays as it is: nothing is handed over from there."""
     return (
         f'for path in {shlex.join(outputs)}; do folder=${{path%/*}}; '
-        '[ "$(realpath "$folder/")" = "${folder:-/}" ] && '
-        f'chown -hR {agent} "$path"; done'
+        '[ "$(realpath "$folder/")" = "${folder:-/}" ] || continue; '
+        f'chown -hR {agent} "$path"; '
+        'while [ "$folder" ]; do chmod a+x "$folder"; folder=${folder%/*}; done; done'
     )
 
 

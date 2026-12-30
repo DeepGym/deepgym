@@ -529,9 +529,20 @@ there after the solution alone. One that does not end is stopped after two minut
 Let `solution/solve.sh` end with exit code 0 too. If it or an answer ends there with another one, as when
 a download fails, QA names it and compares nothing.
 
-If the tests are wrong, repair them yourself: `deepgym build --repair` takes no Harbor task. While you
-work on them, `deepgym harbor grade ./my_task --patch ANSWER.sh` shows what one answer gets now, and what
-the tests printed ([how it works](../environments/importers.md#grade-patches-and-scripts)).
+**If a wrong one gets full marks,** QA names the file that tells what is known of it, the same
+`<name>-<digest>.questions.txt`: its mistake, the sentence of the task that it breaks, what its `.show.sh`
+printed, and where the answer lies. Then:
+
+1. Add a test for what it gets wrong. If the task leaves that open, first say in `instruction.md` what you
+   want. If both ways are fine, settle the answer as right and change nothing. While you work on the test,
+   `deepgym harbor grade ./my_task --patch ANSWER.sh` shows what the answer gets now, and what the tests
+   printed ([how it works](../environments/importers.md#grade-patches-and-scripts)).
+2. Run `deepgym qa ./my_task --mode e2b` again. It grades all answers again, and the right ones show if
+   the new test asks too much.
+3. [Settle](#settle-an-answer) the answer as wrong, so that it goes with the task as a control.
+
+If the tests refuse a right one, repair them in the same way, and settle it as right. You have to do that
+yourself: `deepgym build --repair` takes no Harbor task.
 
 ### An input that shows the mistake
 

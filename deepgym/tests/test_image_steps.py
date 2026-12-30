@@ -201,6 +201,17 @@ def test_seal_gives_root_the_trusted_path_or_refuses_with_why(tmp_path: Path, se
     assert (code, refusal([output])) == ((0, None) if sealed else (1, REFUSAL + why))
 
 
+def test_an_image_with_too_old_a_python_is_refused_with_the_reason(tmp_path: Path) -> None:
+    """Before 3.7 it stops at the first line of sealed_path.py, with a SyntaxError."""
+    program(tmp_path, 'python3', 'echo "SyntaxError: future feature annotations" >&2; exit 1')
+    code, output, _ = run_step(SEAL, tmp_path)
+    said = [line.strip() for line in output.splitlines()]  # as E2B logs it
+    assert (code, refusal(said)) == (
+        1,
+        f"{REFUSAL}its python3 can't run DeepGym's files, which need Python 3.7 or newer",
+    )
+
+
 def test_refusal_reads_the_printed_reason_never_a_command_echoed_in_the_log() -> None:
     assert refusal(['[stdout] step 3: ' + REFUSAL + 'it lacks npm\nnext line']) == (
         REFUSAL + 'it lacks npm'

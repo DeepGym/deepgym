@@ -14,12 +14,16 @@ import shlex
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from deepgym.image_python import source_of
+from deepgym.image_python import HARBOR_PYTHON, source_of
 from deepgym.sandboxes import sealed_path
 from deepgym.sandboxes.protocol import TRUSTED_PATH
 
 REFUSAL = 'DeepGym cannot use this image: '
 """Starts the reason a step gives for refusing the image."""
+_NO_REASON = "its python3 can't run DeepGym's files, which need Python {}.{} or newer".format(
+    *HARBOR_PYTHON
+)
+"""The reason if a step gives none: a file of ours ended before it could say one."""
 
 # How each package manager DeepGym knows installs packages, in the order they are looked for.
 # A failed install fails the build: `set -e` stops at the update, which `&&` would hide.
@@ -184,6 +188,7 @@ def refusal(logs: Iterable[str]) -> str | None:
     no step refused it."""
     for entry in logs:
         for line in entry.splitlines():
-            if REFUSAL in line:
-                return line[line.index(REFUSAL) :]
+            _, refused, reason = line.partition(REFUSAL.rstrip())
+            if refused:
+                return REFUSAL + (reason.strip() or _NO_REASON)
     return None

@@ -3,12 +3,10 @@
 import subprocess
 from pathlib import Path
 
-import pytest
-
 from deepgym.sandboxes.docker import DockerContainer
 from tests.live_providers import needs_live
 
-pytestmark = [pytest.mark.xdist_group('live-containers'), *needs_live('docker')]
+pytestmark = needs_live('docker')
 
 
 def _docker(*args: str) -> subprocess.CompletedProcess[str]:

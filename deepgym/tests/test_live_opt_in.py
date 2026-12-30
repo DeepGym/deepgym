@@ -19,6 +19,7 @@ import pytest
 
 import deepgym
 from tests.agents import test_live as live_agents
+from tests.live_providers import needs_live
 from tests.test_import_mimo_rl import _LIVE_ID
 from tests.test_sandboxes import _fake_tool
 
@@ -106,6 +107,14 @@ def test_a_run_starts_live_tests_on_the_providers_it_names_and_on_no_other(
         'test_old_systems_live.py',
         'test_signals_live.py',
     }
+
+
+@pytest.mark.parametrize('provider', ['apple', 'docker'])
+def test_a_test_that_starts_a_container_here_keeps_to_one_worker(provider: str) -> None:
+    """Wherever the test is: needs_live hands out the group with the other marks."""
+    groups = [mark.args for mark in needs_live(provider) if mark.name == 'xdist_group']
+
+    assert groups == [('live-containers',)]
 
 
 def test_every_live_test_runs_in_the_developers_home() -> None:

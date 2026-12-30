@@ -21,7 +21,7 @@ from tests.live_providers import needs_live
 from tests.test_harbor import HELLO
 from tests.test_image_python import GYM, HARBOR
 
-pytestmark = [pytest.mark.xdist_group('live-containers'), *needs_live('docker')]
+pytestmark = needs_live('docker')
 
 FOR_HARBOR, FOR_GYMS = 'python:3.7-slim-buster', 'python:3.8-slim-buster'
 _TASK = f"""[environment]

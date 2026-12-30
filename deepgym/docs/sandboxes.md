@@ -308,6 +308,12 @@ env = Environment(task=..., verifier_code=..., image='python:3.11-slim')
   `ubuntu` images lack python3. An Alpine image needs
   `RUN apk add --no-cache bash coreutils python3 shadow util-linux`. On Ubuntu 18.04, setpriv is
   a package of its own, `setpriv`.
+- If the Dockerfile of such an image names another `USER`, put `USER root` right below its last
+  `FROM` and take out the `USER` lines after it. A line that a message of DeepGym advises, such as
+  `RUN chmod o+x /root`, goes below `USER root` too. If the image isn't yours, write a Dockerfile
+  that starts with `FROM` and its name and then says `USER root`. What was installed for that user
+  alone, as `pip install` does after `USER dev`, is then missing for the agent and the tests. In
+  Docker, an image-based repo task runs as the image's own user, so it needs none of this.
 - The image's python3 must be 3.8 or later, or 3.7 or later for a Harbor task. Give it its whole
   standard library, which Debian's `python3-minimal` lacks, in a place that every user can read.
   If a run needs more of it than the image has, the run ends without a score, before the agent's

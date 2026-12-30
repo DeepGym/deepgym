@@ -65,6 +65,7 @@ from deepgym.image_python import ImagePython, new_enough, source_of
 from deepgym.json_reading import read_json, read_json_whole
 from deepgym.judge import (
     DEADLINE_GRACE_S,
+    NEEDS_ROOT,
     RUNTIME_FILE,
     RUNTIME_SOURCE,
     SANDBOX_ROOT,
@@ -779,6 +780,7 @@ class SandboxBackend:
                 trusted(
                     'set -eu\n'
                     f'{new_enough(needs.oldest)}\n'
+                    f'[ "$(id -u)" = 0 ] || {{\n{NEEDS_ROOT}}}\n'
                     "command -v setpriv >/dev/null || { echo 'the image has no setpriv. Install "
                     "util-linux in it, or on Ubuntu 18.04 the package setpriv'; exit 1; }\n"
                     f'{READ_CAPS}'

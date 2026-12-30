@@ -1,0 +1,3 @@
+### Fixed
+
+- **Docker says why it can't use an image with a `USER` of its own.** Shell sessions, Harbor tasks and function gyms need root for their setup. They ended with `chown: changing ownership of '/opt': Operation not permitted` or `sudo: command not found`. The error now names that user and says what to do: put `USER root` right below the last `FROM` in the Dockerfile and take out the `USER` lines after it. An image that isn't yours needs a Dockerfile with `FROM` and its name, then `USER root`. What was installed for that user alone is then missing for the agent and the tests. [More on this](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/sandboxes.md#per-environment-images).

@@ -532,6 +532,9 @@ header (see [Read the report](../screen.md#read-the-report)).
   in `[environment]` and `[verifier.environment]`, `mcp_servers` and `skills_dir` in
   `[environment]`, `allowed_hosts` in `[agent]` and `[verifier]`, `user` in `[verifier]` (the
   tests run as root), `env` in `[solution]`, and the file `environment/docker-compose.yaml`.
+- Harbor runs the tests as the image's `USER` unless `[verifier]` names another, and DeepGym always
+  as root. So the tests lack what the image installed for its own user alone, as `pip install` does
+  after `USER dev`. Install what they need for everybody, ahead of that line.
 - `difficulty` under `[metadata]` is the maker's word. DeepGym shows it if it is `easy`,
   `medium` or `hard`, and a registered task is in the [suite](built-ins.md#suites) of that
   name. It changes nothing of a run.

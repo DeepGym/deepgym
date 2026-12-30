@@ -93,18 +93,35 @@ def ids_are_exclusive(*users: str) -> str:
     )
 
 
+# How a setup ends that isn't root and can't become root. It names who it runs as, the image's
+# USER, which can be a number without an account.
+NEEDS_ROOT = """\
+me=$(id -un 2>/dev/null) || me=$(id -u)
+echo "the image starts as its user $me, and setup needs root. Put USER root right below the last \
+FROM in its Dockerfile, and take out the USER lines after it. If the image isn't yours, write a \
+Dockerfile with FROM and its name, then USER root. What was installed for $me alone, such as with \
+pip, is then missing for the agent and the tests" >&2
+exit 1
+"""
+
 # Run once per sandbox (Daytona or Apple container), as its default user (root or a sudoer).
 # A solver account the image already has is used only if its ids are its own.
 SANDBOX_SETUP = f"""
 set -e
 {READ_CAPS}
 [ -z "$(command -v python3)" ] || {new_enough(GYM_PYTHON)}
-if [ "$(id -u)" = 0 ]; then SUDO=; else SUDO="sudo -n"; fi
+folders="{SANDBOX_ROOT}/judge {SANDBOX_ROOT}/runtime {SANDBOX_ROOT}/solution {SANDBOX_ROOT}/tmp"
+SUDO=
+if [ "$(id -u)" != 0 ]; then
+  SUDO="sudo -n"
+  # A command that setup needs anyway, since a sudo can allow single ones and no other.
+  $SUDO mkdir -p $folders 2>/dev/null || {{
+{NEEDS_ROOT}}}
+fi
 id {SOLVER_USER} >/dev/null 2>&1 || \\
   $SUDO useradd --system --no-create-home --shell /usr/sbin/nologin {SOLVER_USER}
 {ids_are_exclusive(SOLVER_USER)}
-$SUDO mkdir -p {SANDBOX_ROOT}/judge {SANDBOX_ROOT}/runtime {SANDBOX_ROOT}/solution \\
-  {SANDBOX_ROOT}/tmp
+$SUDO mkdir -p $folders
 $SUDO chown -R "$(id -u):$(id -g)" {SANDBOX_ROOT}
 chmod 755 {SANDBOX_ROOT} {SANDBOX_ROOT}/runtime
 chmod 700 {SANDBOX_ROOT}/judge

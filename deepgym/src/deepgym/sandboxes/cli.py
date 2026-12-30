@@ -258,12 +258,13 @@ class CliContainer:
             if time.monotonic() - start >= timeout:
                 raise SandboxTimeoutError(f'command exceeded {timeout}s', output)
         # A failed exec may mean the container itself is gone; only the listing can tell.
-        if done.returncode != 0 and self._gone():
-            raise SandboxDiedError(f'Container {self.id} stopped: {output}', output)
+        if done.returncode != 0 and self._gone(done):
+            raise self._died(output)
         return ExecResult(done.returncode, output)
 
-    def _gone(self) -> bool:
-        """Whether the container no longer runs.
+    def _gone(self, failed: subprocess.CompletedProcess | None = None) -> bool:
+        """Whether the container no longer runs, after a command in it that *failed* or gave no
+        answer.
 
         Raises:
             SandboxUnreachableError: If the CLI can't list containers, so what it reported
@@ -273,6 +274,15 @@ class CliContainer:
             return all(box.id != self.id for box in self.running())
         except SandboxError as exc:
             raise SandboxUnreachableError(f'{self.cli} cannot list containers: {exc}') from exc
+
+    def _died(self, printed: str) -> SandboxDiedError:
+        """The error of a command whose container stopped, after it had *printed* so much."""
+        said = '\n'.join(filter(None, (printed.strip(), self._main_program())))
+        return SandboxDiedError(f'Container {self.id} stopped: {said}', printed)
+
+    def _main_program(self) -> str:
+        """Why the image itself may be what stopped its container, or '' if it can't be told."""
+        return ''
 
     def booted_image(self) -> SandboxImage:
         """Return the image the container runs and its digest, as the CLI reports them.
@@ -329,8 +339,10 @@ class CliContainer:
                 raise SandboxDiedError(f'Container {self.id} stopped uploading {path}') from exc
             raise SandboxError(f'Upload of {path} timed out') from exc
         if done.returncode != 0:
-            message = f'Failed to upload {path}: {done.stderr.decode()}'
-            raise SandboxDiedError(message) if self._gone() else SandboxError(message)
+            said = (done.stdout + done.stderr).decode('utf-8', 'replace')
+            if self._gone(done):
+                raise self._died(said)
+            raise SandboxError(f'Failed to upload {path}: {said}')
 
     def delete(self) -> bool:
         """Stop and remove the container; never raises, and a failure is logged.

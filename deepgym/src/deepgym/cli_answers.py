@@ -26,6 +26,7 @@ from deepgym.qa.answer_files import (
     words_for_none,
 )
 from deepgym.qa.answers import to_settle
+from deepgym.qa.control_files import input_beside
 from deepgym.qa.marks import Marks
 from deepgym.qa.report import ANSWERS_CHECK, QAReport, report_dir, report_path
 from deepgym.registry import environment_dir, load_environment, load_environment_dir
@@ -63,7 +64,7 @@ def keep(given: Path, target: str | Path) -> str:
     if not given.is_dir():
         raise ValueError(f'{given} is not a folder')
     answers = {Path(answer.name).name: answer for answer in read_answers(given, suffix)}
-    inputs = [answer.path.with_suffix('.py').name for answer in answers.values() if answer.input]
+    inputs = [input_beside(answer.path).name for answer in answers.values() if answer.input]
     files = [*answers, *inputs, *([WORDS] if (given / WORDS).is_file() else [])]
     others = [path.name for path in _shown(given) if path.name not in files]
     beside = answers_place(target)

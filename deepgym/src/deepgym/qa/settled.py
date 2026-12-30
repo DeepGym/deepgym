@@ -20,7 +20,14 @@ from pydantic import BaseModel, ConfigDict
 from deepgym.file_writing import write_atomically
 from deepgym.models import CONTROLS_DIR
 from deepgym.qa.answer_files import Answer
-from deepgym.qa.control_files import EXPECT, SETTLED, Control, ControlKind, read_controls
+from deepgym.qa.control_files import (
+    EXPECT,
+    SETTLED,
+    Control,
+    ControlKind,
+    input_beside,
+    read_controls,
+)
 
 Word = Literal['wrong', 'right', 'open']
 """What a person can say of an answer. *open*: the task leaves it open, so nobody can tell."""
@@ -90,11 +97,11 @@ def settle(folder: Path, answer: Answer, task: str, word: Word, by: str, why: st
     write_atomically(path, line + answer.text, mode=0o644)
     shown = answer.input or next((c.input for c in held if c.input), '')
     if shown and word != 'right':  # DeepGym 0.8.22 would take it for a control that has to pass.
-        write_atomically(path.with_suffix('.py'), shown, mode=0o644)
+        write_atomically(input_beside(path), shown, mode=0o644)
     for control in held:
         if (old := controls / control.label) != path:
             if control.input:  # First, as without its patch it would be a control of its own.
-                old.with_suffix('.py').unlink()
+                input_beside(old).unlink()
             old.unlink()
     return path
 

@@ -3,7 +3,8 @@ lie in a folder.
 
 A folder holds one file for each answer, in the form of the reference. One that is named ``right``,
 ``right_1``, ``right_2_other_way`` and so on is meant as right, and any other as wrong. A wrong
-patch can bring an input that shows it, a script with its name such as ``off_by_one.py``, and
+patch can bring an input that shows it, a script with its name such as ``off_by_one.py``, and a
+wrong answer to a Harbor task ``off_by_one.show.sh``, which prints what the answer left. And
 :data:`WORDS` can say what is wrong with it.
 """
 
@@ -17,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from deepgym.harbor.environment import HarborEnvironment
 from deepgym.models import Environment, MultiTurnEnvironment
+from deepgym.qa.control_files import SHOWS, WITH_INPUT, input_beside
 
 _RIGHT = re.compile(r'right([_-]\d+([_-].*)?)?')
 """What an answer that is meant as right is named. Another name that begins so is refused: taken for
@@ -56,7 +58,9 @@ class Answer(BaseModel):
     path: Path
     text: str
     input: str = ''
-    """For a wrong patch: a script at the top of the code that shows how it differs from the fix."""
+    """The script that shows the mistake of a wrong one (see
+    :func:`~deepgym.qa.control_files.input_beside`): for a patch it runs at the top of the code, and
+    for a script on the machine where that has run."""
     said: Said = Said()
 
     @property
@@ -90,22 +94,29 @@ def answer_suffix(env: Environment | MultiTurnEnvironment) -> str:
     return path.suffix
 
 
+def answers_in(folder: Path, suffix: str) -> list[Path]:
+    """The files of the answers in *folder*, by name: those that end with *suffix*, but for one that
+    shows a mistake, also if the answer with that is missing."""
+    files = sorted(folder.glob(f'[!.]*{suffix}'))
+    return [path for path in files if not path.name.endswith(SHOWS)]
+
+
 def read_answers(folder: Path, suffix: str) -> list[Answer]:
-    """The answers in *folder*, by name: its files that end with *suffix*.
+    """The answers in *folder*, by name (see :func:`answers_in`).
 
     Raises:
         ValueError: If there is none, one cannot be read, or its name does not say how it is meant.
     """
     answers = []
     words = _words(folder / WORDS)
-    for path in sorted(folder.glob(f'[!.]*{suffix}')):
-        script = path.with_suffix('.py')
-        wrong_patch = suffix == '.diff' and not meant_right(path.name)
+    for path in answers_in(folder, suffix):
+        script = input_beside(path)
+        shown = suffix in WITH_INPUT and not meant_right(path.name) and script.is_file()
         answer = Answer(
             name=f'{folder.name}/{path.name}',
             path=path,
             text=_read(path),
-            input=_read(script) if wrong_patch and script.is_file() else '',
+            input=_read(script) if shown else '',
             said=words.get(path.stem) or words.get(path.name) or Said(),
         )
         if path.stem.lower().startswith('right') and not answer.right:

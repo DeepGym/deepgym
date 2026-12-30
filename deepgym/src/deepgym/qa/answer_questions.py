@@ -19,6 +19,7 @@ from deepgym.case_text import written_out
 from deepgym.file_writing import write_atomically
 from deepgym.qa.answer_files import Said
 from deepgym.qa.answer_inputs import ANSWER, FIX, OLD, Meaning, Shown
+from deepgym.qa.control_files import input_beside
 from deepgym.traces.redacted import redact_error
 
 QUESTIONS = 'What to settle, with what is known of each answer'
@@ -99,7 +100,7 @@ def _told(one: Question) -> Iterator[str]:
         yield from _evidence(one.shown)
     yield f'The answer: {one.path}'
     if one.shown:
-        yield f'Its input: {one.path.with_suffix(".py")}'
+        yield f'{one.shown.told("Its input")}: {input_beside(one.path)}'
 
 
 def mistake(said: Said | Question, but: str = '') -> Iterator[str]:
@@ -123,11 +124,11 @@ def printed(shown: Shown) -> Iterator[str]:
     fixed, answered = fix.text.split('\n'), answer.text.split('\n')
     changed = [*unified_diff(fixed, answered, lineterm='', n=len(fixed))][3:]
     if changed:
-        yield 'Its input prints this, with the fix (-) and with the answer (+):\n'
+        yield shown.told('Its input prints this, with the fix (-) and with the answer (+):\n')
         yield from (f'    {line[0]} {written_out(line[1:])}' for line in changed)
         yield ''
     else:
-        yield 'Its input prints this, with the fix and with the answer:\n'
+        yield shown.told('Its input prints this, with the fix and with the answer:\n')
         yield from (f'      {written_out(line)}' for line in fixed)
         yield ''
     if not (fix.steady and answer.steady):
@@ -136,7 +137,8 @@ def printed(shown: Shown) -> Iterator[str]:
 
 def _evidence(shown: Shown) -> Iterator[str]:
     if shown.problem:
-        yield f'Its input did not run: {written_out(shown.problem)}. {_AT_LENGTH["unclear"]}'
+        ran = f'{shown.told("Its input")} did not run: {written_out(shown.problem)}'
+        yield f'{ran}. {shown.told(_AT_LENGTH["unclear"])}'
         return
     yield from printed(shown)
     fix, answer = shown.printed[FIX], shown.printed[ANSWER]
@@ -145,11 +147,12 @@ def _evidence(shown: Shown) -> Iterator[str]:
         if name not in (FIX, ANSWER):
             like = 'Prints the same as the fix' if seen == fix else 'Prints the same as this answer'
             like = like if seen in (fix, answer) else 'Prints something else'
-            groups.setdefault(like, []).append('the code before the fix' if name == OLD else name)
+            name = shown.told('the code before the fix') if name == OLD else name
+            groups.setdefault(shown.told(like), []).append(name)
     for like, names in groups.items():
         yield f'{like}: {", ".join(map(written_out, names))}.'
-    yield _AT_LENGTH[shown.meaning]
-    if shown.meaning in ('nothing', 'unclear') and sys.platform == 'darwin':
+    yield shown.told(_AT_LENGTH[shown.meaning])
+    if shown.meaning in ('nothing', 'unclear') and sys.platform == 'darwin' and not shown.by_script:
         yield _NO_PROCESS
 
 

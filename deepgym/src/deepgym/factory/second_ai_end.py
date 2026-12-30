@@ -15,7 +15,7 @@ from pydantic import JsonValue
 from deepgym.exceptions import ProviderUnavailableError
 from deepgym.factory.builder_session import own_error
 from deepgym.json_reading import read_json
-from deepgym.qa.answer_files import WORDS
+from deepgym.qa.answer_files import WORDS, answers_in
 from deepgym.qa.evidence import printable, quoted, shown
 from deepgym.redaction import Scrub
 
@@ -59,7 +59,7 @@ def hand_over(
         ProviderUnavailableError: If it left none.
     """
     answers = place / ANSWERS
-    names = sorted(path.stem for path in answers.glob(f'*{suffix}'))
+    names = [path.stem for path in answers_in(answers, suffix)]
     why = error or 'It gave no reason.'
     if not names:
         raise ProviderUnavailableError(f'The second AI ended without an answer. {why}')

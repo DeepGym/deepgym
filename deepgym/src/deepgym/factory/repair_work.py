@@ -22,7 +22,7 @@ from deepgym.models import CONTROLS_DIR, RunResult, is_control
 from deepgym.qa.answer_files import Said
 from deepgym.qa.answer_inputs import Shown
 from deepgym.qa.answer_questions import mistake, printed
-from deepgym.qa.control_files import SETTLED, Control, parts
+from deepgym.qa.control_files import SETTLED, Control, input_beside, parts
 from deepgym.qa.equivalent import EQUIVALENT_FILE
 from deepgym.qa.failed_cases import told_run
 from deepgym.registry import listed_support_files, support_file_paths
@@ -86,7 +86,7 @@ def lay_out(gym: Path, holes: Sequence[Hole], workspace: Path) -> None:
         shown = f'envs/{gym.name}/{CONTROLS_DIR}/{hole.control.label}'
         if hole.held_back:
             answer.unlink(missing_ok=True)
-            answer.with_suffix('.py').unlink()
+            input_beside(answer).unlink()
             shown = f'holes/{number}.py'
             (workspace / shown).write_text(hole.control.input, encoding='utf-8')
         told.append('\n'.join(_told(number, shown, hole)))

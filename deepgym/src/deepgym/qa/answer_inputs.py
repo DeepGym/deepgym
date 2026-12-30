@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, ConfigDict
 
 from deepgym.models import CONTROLS_DIR, Environment
+from deepgym.qa.control_files import input_beside
 from deepgym.qa.evidence import short_why
 from deepgym.solution_runtime import apply_patch
 
@@ -66,6 +67,16 @@ _IN_SHORT: dict[Meaning, str] = {
     'question': 'on its input another right answer differs from the fix too',
 }
 """Each of them but *unclear*, which has several reasons, for a line of the report."""
+_BY_A_SCRIPT = (
+    ('on its input', 'by its .show.sh'),
+    ('its input', 'its .show.sh'),
+    ('Its input', 'Its .show.sh'),
+    ('this input', 'this script'),
+    ('the code before the fix', 'the untouched machine'),
+    ('the fix', "the task's solution"),
+    ('The fix', "The task's solution"),
+)
+"""What to say of a Harbor task in the place of these words, in this order."""
 
 
 class Printed(BaseModel):
@@ -88,6 +99,14 @@ class Shown(BaseModel):
 
     printed: dict[str, Printed] = {}
     problem: str = ''
+    by_script: bool = False
+    """Whether a script did it for an answer to a Harbor task (:mod:`deepgym.qa.harbor_shows`)."""
+
+    def told(self, words: str) -> str:
+        """*words* of ours on an input and a fix, or the same on what a script shows."""
+        for ours, script in _BY_A_SCRIPT if self.by_script else ():
+            words = words.replace(ours, script)
+        return words
 
     @property
     def others(self) -> dict[str, Printed]:
@@ -123,12 +142,12 @@ class Shown(BaseModel):
     def in_short(self) -> str:
         """The same for a line of the report."""
         if self.meaning != 'unclear':
-            return _IN_SHORT[self.meaning]
+            return self.told(_IN_SHORT[self.meaning])
         if self.problem:
-            return f'its input did not run: {self.problem}'
+            return f'{self.told("its input")} did not run: {self.problem}'
         if not self.printed[FIX].ended:
-            return 'its input fails with the fix itself'
-        return 'its input prints something else from run to run'
+            return self.told('its input fails with the fix itself')
+        return self.told('its input prints something else from run to run')
 
 
 def compare(
@@ -215,7 +234,7 @@ class Code:
             timeout=most * _RUNS * (_SECONDS + _COPYING_SECONDS),
         )
         ran = dg.run_batch(
-            judge, asked, watch=lambda one: watch(str(Path(names[one]).with_suffix('.py')))
+            judge, asked, watch=lambda one: watch(str(input_beside(Path(names[one]))))
         )
         return {
             name: Shown(printed=json.loads(run.output))

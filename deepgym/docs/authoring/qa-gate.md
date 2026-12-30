@@ -415,6 +415,7 @@ as a person can.
 
 Beside a patch such as `typo.diff`, `typo.py` is no control of its own but
 [its input](#an-input-that-shows-the-mistake): a script that shows how the patch differs from the fix.
+Beside a script for a Harbor task such as `typo.sh`, that is [`typo.show.sh`](#answers-to-a-harbor-task).
 It is there for whoever reads the control. QA does not run it.
 
 A folder without `controls/` gets the check only when shortcut coverage is missing.
@@ -509,6 +510,25 @@ beside the report, `<name>-<digest>.questions.txt`, holds all of it. If your tes
 give your tests away: keep them from every person and every agent that is to solve the task.** A right one
 that was stopped at its time limit gets no verdict, as a slow machine can be why, and nothing stands there.
 
+A wrong one can bring a script that shows its mistake: `mine/off_by_one.show.sh` beside
+`mine/off_by_one.sh`. It tries what the answer left and prints to stdout what comes out:
+
+```text
+printf '1\n2\n3\n' > three.txt
+sh sum.sh three.txt
+```
+
+If that answer gets full marks, QA runs it once more on a new machine, and then the script. On other
+machines the script runs after the task's solution, after every other right answer that QA knows, and
+where nobody has done anything. Each is a machine as the task's agents get it, and on each the script
+runs twice. The `answers` line then says the same as of [an input](#an-input-that-shows-the-mistake),
+with `its .show.sh` for the input and `the task's solution` for the fix. So let the script end with exit
+code 0 after the solution, print nothing that changes from run to run, and not read `/solution`, which is
+there after the solution alone. One that does not end is stopped after two minutes.
+
+Let `solution/solve.sh` end with exit code 0 too. If it or an answer ends there with another one, as when
+a download fails, QA names it and compares nothing.
+
 If the tests are wrong, repair them yourself: `deepgym build --repair` takes no Harbor task. While you
 work on them, `deepgym harbor grade ./my_task --patch ANSWER.sh` shows what one answer gets now, and what
 the tests printed ([how it works](../environments/importers.md#grade-patches-and-scripts)).
@@ -585,8 +605,8 @@ another input. One that was settled as wrong stays a control: QA fails if the ve
 marks. If an answer that you settled as open prints the same on somebody else's input, the question
 is still asked, and the file beside the report says so.
 
-If an answer that is wrong or open came with [an input](#an-input-that-shows-the-mistake), that lies
-beside it and goes along.
+If an answer that is wrong or open came with [an input](#an-input-that-shows-the-mistake) or a
+`.show.sh`, that lies beside it and goes along.
 
 You can change your mind: the last word counts, and the earlier file goes. A control without that
 line settles nothing, as whoever wrote the environment can have written it. In a build the agent can

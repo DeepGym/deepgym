@@ -24,6 +24,7 @@ from deepgym.models import (
     RunResult,
     of_harbor,
 )
+from deepgym.qa import harbor_shows
 from deepgym.qa.answer_files import Answer, answer_suffix, meant_right, read_answers
 from deepgym.qa.answer_inputs import Shown, Watch, compare
 from deepgym.qa.answer_questions import Question, questions
@@ -103,7 +104,9 @@ def answers_check(
     texts = {text for _, text in asked.values()}
     others = [c for c in controls if not (c.settled and c.answer in texts)]  # None of these again.
     known = _known(answers, graded, others, env.task)
-    shown = compare(env, dg, asked, known, watch)
+    harbor = isinstance(env, HarborEnvironment)
+    show = harbor_shows.compare if harbor else compare
+    shown = show(env, dg, asked, known, watch)
     told: list[Question] = []
     settle, lost, idle, right, wrong = [], [], [], [], []
     for answer in answers:
@@ -127,7 +130,6 @@ def answers_check(
             right.append(answer.name)
         else:
             wrong.append(f'{answer.name} scored {run.score:g}')
-    harbor = isinstance(env, HarborEnvironment)
     failed = 'with a failed script or no reward' if harbor else 'that did not apply or run'
     said = [
         f'{len(named)} {what}: {", ".join(named)}'
@@ -158,7 +160,7 @@ def _known(
     controls: Sequence[Control],
     task: str,
 ) -> dict[str, str]:
-    """The patches that an input is tried with too, by the name to show: the right answers among
+    """The answers that an input is tried with too, by the name to show: the right ones among
     *answers* and *controls*, and those that a person settled as open."""
     known = {a.name: a.text for a in answers if a.right and solved(graded[a.name])}
     for control in controls:

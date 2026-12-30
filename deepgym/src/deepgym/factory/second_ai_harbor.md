@@ -19,6 +19,13 @@ Each of the eight is a bash script that does an agent's whole work and ends with
 this machine, as the user that you are and in the folder that you start in, $network and for at most $seconds seconds. What it
 leaves is scored.$collected `/check`, `/solution` and your own files are not there, so it brings along all that it needs.
 
+For each wrong answer also a bash script that shows what is wrong, `wrong_1.show.sh` to `wrong_5.show.sh`. It tries on one input
+what an answer left, and prints to stdout what comes out, so that a reader sees the difference at a glance. It runs right after
+an answer, on that machine, as the same user and in the same folder: after the task's own solution, after its wrong answer,
+after each right answer, and where nobody has done anything. After the solution it ends with exit code 0, and after its wrong
+answer it prints something else than after the solution. Each time it runs twice in a row and has to print the same, so print
+nothing that changes from run to run, such as a time. It finds none of your own files either.
+
 At the end `answers.json`, in the same folder:
 
 ```json
@@ -34,9 +41,9 @@ At the end `answers.json`, in the same folder:
 with one entry for each of the eight answers.
 
 Let a program make what a program can make, such as a diff, not your hand. Try all that you write: run each answer on the machine
-as you found it, use what it leaves in the ways that TASK.md speaks of, and see each wrong answer go wrong. This is the only
-machine you have, so put back what one try changed before the next. Don't clean up at the end: only `/logs/artifacts/answers/` is
-kept, and the rest goes away with the machine.
+as you found it, use what it leaves in the ways that TASK.md speaks of, and run each show script after the task's own solution and
+after its wrong answer. This is the only machine you have, so put back what one try changed before the next. Don't clean up at the
+end: only `/logs/artifacts/answers/` is kept, and the rest goes away with the machine.
 
 Your last message goes to the person who made the task. Say in it:
 

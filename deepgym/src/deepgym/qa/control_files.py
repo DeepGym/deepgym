@@ -35,13 +35,25 @@ class Control(BaseModel):
     expect: str | None = None
     """Text every run's details or case errors must contain, if the file names one."""
     input: str = ''
-    """For a patch: the script beside it, with its name, that shows on an input how it differs from
-    the fix."""
+    """The script beside it, with its name, that shows how it differs from the reference: a patch on
+    an input, a script by what it leaves (see :func:`input_beside`)."""
 
     @property
     def label(self) -> str:
         """Where to find the control in its source folder."""
         return self.name if '/' in self.name else f'{self.kind}/{self.name}'
+
+
+WITH_INPUT = ('.diff', '.sh')
+"""How the answers end that can have an input beside them: patches, and a Harbor task's scripts."""
+SHOWS = '.show.sh'
+"""How the input of such a script ends."""
+
+
+def input_beside(answer: Path) -> Path:
+    """The file that shows the mistake of the one with *answer*: ``typo.py`` for ``typo.diff``, and
+    ``typo.show.sh`` for ``typo.sh``."""
+    return answer.with_suffix(SHOWS if answer.suffix == '.sh' else '.py')
 
 
 def _listed(folder: Path, rel: str) -> list[Path]:
@@ -79,8 +91,8 @@ def read_controls(folder: Path) -> tuple[list[Control], list[str]]:
     """Read the controls in ``folder/controls``, and list whatever else is in there.
 
     Hidden files (``.DS_Store``) are ignored, and ``typo.py`` beside ``typo.diff`` is the input of
-    that patch. Anything else that isn't a file directly in a known control directory is stray: a
-    misnamed folder would otherwise never run.
+    that patch, as ``typo.show.sh`` is of ``typo.sh``. Anything else that isn't a file directly in a
+    known control directory is stray: a misnamed folder would otherwise never run.
 
     Returns:
         The controls, sorted by path, and the stray paths relative to controls/.
@@ -93,11 +105,11 @@ def read_controls(folder: Path) -> tuple[list[Control], list[str]]:
     controls: list[Control] = []
     stray: list[str] = []
     listed = _listed(folder, CONTROLS_DIR)
-    patches = {path.with_suffix('.py'): path for path in listed if path.suffix == '.diff'}
-    inputs = {patches[path]: path for path in listed if path in patches}
+    shown = {input_beside(path): path for path in listed if path.suffix in WITH_INPUT}
+    inputs = {shown[path]: path for path in listed if path in shown}
     for path in listed:
         rel = path.relative_to(root)
-        if any(part.startswith('.') for part in rel.parts) or path in patches:
+        if any(part.startswith('.') for part in rel.parts) or path in shown:
             continue
         if rel.parts[0] not in _KINDS or path.is_file() != (len(rel.parts) == 2):
             stray.append(rel.as_posix())

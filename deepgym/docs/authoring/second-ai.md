@@ -172,7 +172,7 @@ as `solution/solve.sh` is. This is what is different:
 | What it gets, and its model provider with it | the task, the files under `repo/` and the fix | `instruction.md`, `solution/` and what is on that machine |
 | Its network | none | the internet if the task gives it to its agents, else none |
 | Its model with `--second-ai claude` | the default of your login or key | Claude Opus 5.6 |
-| What shows the mistake of a wrong answer | an input, which DeepGym runs with the fix and with the answer | its own words |
+| What shows the mistake of a wrong answer | an input, which DeepGym runs with the fix and with the answer | [a script](qa-gate.md#answers-to-a-harbor-task), which DeepGym runs after the task's solution and after the answer |
 | Where its answers run | wherever QA runs | at E2B only |
 | What it takes | ten minutes to an hour | ten minutes to two hours |
 

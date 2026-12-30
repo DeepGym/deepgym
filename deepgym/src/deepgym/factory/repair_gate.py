@@ -26,7 +26,7 @@ from deepgym.qa.answer_files import Said, answer_suffix, read_answers
 from deepgym.qa.answer_inputs import compare
 from deepgym.qa.answers import failure, to_settle
 from deepgym.qa.checks import solved
-from deepgym.qa.control_files import Control, read_controls
+from deepgym.qa.control_files import Control, input_beside, read_controls
 from deepgym.qa.evidence import sandbox_failed
 from deepgym.qa.marks import UNSTEADY, Known, Marks, change, cost, known_answers, mark, marks
 from deepgym.qa.outage import QAClient
@@ -207,7 +207,7 @@ def _leave_out(made: Path, held: Container[str]) -> str:
     left = [c for c in read_controls(made)[0] if c.kind == 'must_zero' and c.answer in held]
     for control in left:
         file = made / CONTROLS_DIR / control.label
-        for part in {file, file.with_suffix('.py')}:  # Its input goes with it.
+        for part in {file, input_beside(file)}:  # Its input goes with it.
             part.unlink(missing_ok=True)
     if not left:
         return ''

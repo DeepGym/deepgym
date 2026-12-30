@@ -14,7 +14,7 @@ from deepgym.factory.approval import APPROVAL_FILE, folder_argument
 from deepgym.harbor.environment import HarborEnvironment
 from deepgym.models import CONTROLS_DIR
 from deepgym.qa.answer_files import Answer
-from deepgym.qa.control_files import read_controls
+from deepgym.qa.control_files import input_beside, read_controls
 from deepgym.qa.settled import WORDS, Word, check_word, settle, word_on
 from deepgym.registry import environment_dir
 
@@ -84,8 +84,10 @@ def run(args: argparse.Namespace, target: str | Path) -> None:
         beside = ''
         if answer.input or any(c.input for c in controls if c.answer == answer.text):
             # One from an earlier word stays there too. An answer that is right has none.
-            shown = path.with_suffix('.py').is_file()
-            beside = ', with its input beside it' if shown else ', without the input that it had'
+            its, shown = 'input' if path.suffix == '.diff' else '.show.sh', input_beside(path)
+            beside = f', with its {its} beside it'
+            if not shown.is_file():
+                beside = f', without the {its} that it had'
         print(f'{answer.name} is settled as {args.word}: {path}{beside}')
     settled_again(target, again)
     print(_FOLLOWS[args.word])

@@ -279,7 +279,7 @@ def test_shared_tmp_is_never_handed_over_or_replaced() -> None:
     box = _box(_ENCODED, workdir='/tmp')
     run = run_agent(box, task, 'echo "[]" > /tmp/answer.json')
     assert run.workdir == '/tmp'
-    assert not any('chown -R' in command for command in box.commands)
+    assert not any('chown -R dgagent:' in command for command in box.commands)
     pack_command = next(_inner(c) for c in box.commands if 'kill -9 -1' in c)
     assert pack_command.count('/usr/bin/setpriv --reuid=997') == 2
     assert 'tar -C /tmp' not in pack_command and '"/tmp/answer.json"' in pack_command

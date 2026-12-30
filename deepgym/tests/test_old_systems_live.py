@@ -74,13 +74,14 @@ def test_a_gym_gets_its_scores(dg: DeepGym) -> None:
 def test_its_python_loads_each_file_that_an_image_runs(
     image: str, scripts: tuple[str, ...]
 ) -> None:
-    load = ImagePython(scripts=scripts).load('/dev/stdin')
-    loaded = subprocess.run(
-        ['docker', 'run', '--rm', '-i', image, 'sh', '-c', f'{load} 2>&1'],
-        input=source_of('solution_runtime.py'), capture_output=True, text=True,
-    )  # fmt: skip
-    # Docker's own stderr tells of its download, if the machine did not have the image yet.
-    assert (loaded.returncode, loaded.stdout) == (0, ''), loaded.stderr
+    for script in scripts:  # Together they are longer than Linux lets one argument be.
+        load = ImagePython(scripts=(script,)).load('/dev/stdin')
+        loaded = subprocess.run(
+            ['docker', 'run', '--rm', '-i', image, 'sh', '-c', f'{load} 2>&1'],
+            input=source_of('solution_runtime.py'), capture_output=True, text=True,
+        )  # fmt: skip
+        # Docker's own stderr tells of its download, if the machine did not have the image yet.
+        assert (loaded.returncode, loaded.stdout) == (0, ''), loaded.stderr
 
 
 @pytest.mark.parametrize('stops', [False, True], ids=['goes on', 'stops the agent'])

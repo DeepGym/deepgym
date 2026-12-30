@@ -12,7 +12,8 @@ It prints :data:`SEALED` and exits 0, or prints why not and exits 1. Anything it
 (an entry it can't stat, a link loop, a folder that is a file) fails, never passes.
 
 An image build runs it with ``--fix`` before the folders: each path that would fail is first
-given to root where that is safe (see :func:`_give_to_root`), then checked the same way.
+given to root where that is safe (see :func:`_give_to_root`), then checked the same way. The
+setup of a session does that with ``--agent UID GID`` (see :func:`_give_to_root_beside`).
 """
 
 from __future__ import annotations
@@ -22,6 +23,12 @@ import stat
 import sys
 from os import listdir, lstat, readlink
 from os.path import dirname, join, realpath
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    Fix = Callable[[str, os.stat_result], None]
 
 SEALED = 'sealed'
 _MAX_LINKS = 40
@@ -39,7 +46,7 @@ def _changeable(info: os.stat_result) -> bool:
 
 def _homes() -> set[str]:
     """The home folders of the image's accounts other than root, as they really are."""
-    import pwd  # only the image build gives anything to root, and only it reads accounts
+    import pwd  # only what gives something to root reads accounts
 
     return {realpath(entry.pw_dir) for entry in pwd.getpwall() if entry.pw_uid != 0}
 
@@ -68,15 +75,64 @@ def _give_to_root(path: str, info: os.stat_result) -> None:
     os.chmod(path, mode)
 
 
-def _checked(path: str, fix: bool = False) -> os.stat_result | None:
+def _line(command: str, path: str) -> str:
+    """The line of a Dockerfile that runs *command* on *path*."""
+    import shlex
+
+    return f'RUN {command} {shlex.quote(path)}'
+
+
+def _groups(uid: int, gid: int) -> list[int]:
+    """The account's own group *gid* and all others that list it."""
+    import pwd
+
+    try:
+        return os.getgrouplist(pwd.getpwuid(uid).pw_name, gid)
+    except KeyError:  # a number without an account
+        return [gid]
+
+
+def _give_to_root_beside(uid: int, gid: int) -> Fix:
+    """What does that in a sandbox whose agent has the account *uid* and *gid*. What the agent may
+    change stays as it is, as it may have to, and is refused. So are what another group than root's
+    or everybody may write to, as the image may count on that, and what would no longer work: a
+    program that starts with its owner's rights, and what others can't read or run, but its owner
+    or its group can."""
+
+    def give(path: str, info: os.stat_result) -> None:
+        mode = info.st_mode
+        if stat.S_ISREG(mode) and mode & (stat.S_ISUID | stat.S_ISGID):
+            return
+        writers = mode & 0o022
+        if writers:
+            if (info.st_uid, info.st_gid, writers) != (0, 0, 0o020):
+                return
+            if 0 in _groups(uid, gid):
+                raise UnsealedError(
+                    f"{path} can be changed by root's group, and the agent is in it. Close it in "
+                    f'the image: {_line("chmod -R g-w", path)}'
+                )
+        elif info.st_uid == uid:
+            raise UnsealedError(
+                f'{path} belongs to the agent. If it is not in the work directory, give it to root '
+                f'in the image: {_line("chown -R 0:0", path)}'
+            )
+        elif (mode >> 6 | mode >> 3) & ~mode & 0o5:
+            return
+        _give_to_root(path, info)
+
+    return give
+
+
+def _checked(path: str, fix: Fix | None = None) -> os.stat_result | None:
     """Return *path*'s own lstat, None if it doesn't exist; raise unless only root can
-    change it, once given to root if *fix* (see :func:`_give_to_root`)."""
+    change it, once *fix* has seen what would fail."""
     try:
         info = lstat(path)
     except FileNotFoundError:
         return None
     if fix and _changeable(info):
-        _give_to_root(path, info)
+        fix(path, info)
         info = lstat(path)
     if _changeable(info):
         mode = stat.filemode(info.st_mode)
@@ -84,7 +140,7 @@ def _checked(path: str, fix: bool = False) -> os.stat_result | None:
     return info
 
 
-def resolve(path: str, links: int = 0, *, fix: bool = False) -> str | None:
+def resolve(path: str, links: int = 0, *, fix: Fix | None = None) -> str | None:
     """Return where absolute *path* really leads, or None if that doesn't exist, after
     checking ``/``, every component on the way, and every link's target the same way."""
     if links > _MAX_LINKS:
@@ -112,12 +168,12 @@ def resolve(path: str, links: int = 0, *, fix: bool = False) -> str | None:
     return real
 
 
-def check(folders: list[str], *, fix: bool = False) -> None:
+def check(folders: list[str], *, fix: Fix | None = None) -> None:
     """Raise unless only root can change *folders*, what's in them and what leads to them.
 
     Args:
         folders: The folders, as on a PATH.
-        fix: First give root each path that fails, where that is safe (an image build).
+        fix: What first tries to mend each path that would fail (see the module).
 
     Raises:
         UnsealedError: If something besides root could change one of them.
@@ -131,9 +187,13 @@ def check(folders: list[str], *, fix: bool = False) -> None:
 
 
 if __name__ == '__main__':
-    fix = sys.argv[1:2] == ['--fix']
+    fix, folders = None, sys.argv[1:]
+    if folders[:1] == ['--fix']:
+        fix, folders = _give_to_root, folders[1:]
+    elif folders[:1] == ['--agent']:
+        fix, folders = _give_to_root_beside(int(folders[1]), int(folders[2])), folders[3:]
     try:
-        check(sys.argv[2:] if fix else sys.argv[1:], fix=fix)
+        check(folders, fix=fix)
     except (OSError, UnsealedError) as exc:
         print(f'root would run what others can change: {exc}')
         sys.exit(1)

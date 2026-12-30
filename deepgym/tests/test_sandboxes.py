@@ -1188,9 +1188,8 @@ def test_session_proves_the_trusted_path_sealed_once_at_setup() -> None:
     agents_first = next(i for i, c in enumerate(box.commands) if 'chmod 777' in c)
     assert len(checks) == 1 and handover < checks[0] == agents_first - 1
     folders = ' '.join(TRUSTED_PATH.split(':'))
-    assert shlex.split(box.commands[checks[0]])[-1].endswith(
-        f'\npython3 -I -c {shlex.quote(_SEALED_PATH_CHECK)} {folders}'
-    )
+    check = f'\npython3 -I -c {shlex.quote(_SEALED_PATH_CHECK)} --agent 997 997 {folders} && {{ '
+    assert check in shlex.split(box.commands[checks[0]])[-1]
 
 
 @pytest.mark.parametrize(
@@ -1201,8 +1200,11 @@ def test_session_proves_the_trusted_path_sealed_once_at_setup() -> None:
         (0, ''),
         (0, 'sealed\nsealed'),
         (0, 'unsealed'),
+        (0, 'sealed\n[]'),
+        (0, '{"programs": []}\nsealed'),
+        (1, 'sealed\n{"programs": []}'),
     ],
-    ids=['unsealed', 'no-python', 'silent', 'garbled', 'other-word'],
+    ids=['unsealed', 'no-python', 'silent', 'garbled', 'other-word', 'more', 'before', 'failed'],
 )
 def test_session_refuses_the_sandbox_unless_the_check_passes_cleanly(
     exit_code: int, output: str

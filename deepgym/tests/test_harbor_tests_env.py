@@ -17,7 +17,7 @@ from deepgym.harbor.task import HarborArtifact
 from deepgym.harbor.tests_env import tests_env as variables
 from deepgym.models import RunResult
 from deepgym.qa.checks import said
-from deepgym.sandboxes import TRUSTED_PATH, ExecResult
+from deepgym.sandboxes import TRUSTED_PATH, ExecResult, closed_path
 from tests.local_box import local_box_backend
 from tests.test_harbor import HELLO
 
@@ -206,11 +206,12 @@ def test_the_remark_names_no_value() -> None:
 @pytest.mark.parametrize('score', [0.0, 1.0])
 def test_qa_shows_the_remark_unless_the_answer_got_full_marks(score: float) -> None:
     _, remark = got({'PYTHONPATH': '/app'})
+    closed = f'{closed_path.REMARK}/root/.local/bin.'
     run = RunResult(
         **{'score': score, 'passed': score == 1, 'output': 'reward.txt', 'exit_code': 0},
-        **{'stderr': f'{remark}\nran 3 tests', 'execution_time_ms': 1, 'sandbox_id': ''},
+        **{'stderr': f'{closed}\n{remark}\nran 3 tests', 'execution_time_ms': 1, 'sandbox_id': ''},
     )
-    assert said(run) == ('reward.txt' if score else f'reward.txt\n{remark}')
+    assert said(run) == ('reward.txt' if score else f'reward.txt\n{closed}\n{remark}')
 
 
 def test_each_step_and_link_on_the_way_counts(tmp_path: Path) -> None:

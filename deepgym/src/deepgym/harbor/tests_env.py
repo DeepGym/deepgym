@@ -25,7 +25,7 @@ from collections.abc import Sequence
 from deepgym.exceptions import SandboxError
 from deepgym.harbor.handed_in import SAID
 from deepgym.harbor.task import HarborTask
-from deepgym.sandboxes import TRUSTED_PATH
+from deepgym.sandboxes import TRUSTED_PATH, closed_path
 from deepgym.sandboxes.image_variables import Part, for_others, in_parts, is_path, paths_of, without
 from deepgym.session import SandboxBackend, _standalone
 
@@ -102,9 +102,13 @@ def _images(backend: SandboxBackend, resumed: bool) -> dict[str, str]:
     return image
 
 
-def remark_in(stderr: str) -> str:
-    """The remark that :func:`tests_env` gave for a run, out of what the run printed."""
-    return next((line for line in stderr.splitlines() if line.startswith(_REMARK)), '')
+def remarks_in(stderr: str) -> list[str]:
+    """What a run was told of its image, out of what the run printed: which programs are closed to
+    the agent, and the remark of :func:`tests_env`."""
+    lines = stderr.splitlines()
+    starts = closed_path.REMARK, _REMARK
+    first = (next((line for line in lines if line.startswith(start)), '') for start in starts)
+    return [line for line in first if line]
 
 
 def _loose(name: str, part: Part) -> bool:

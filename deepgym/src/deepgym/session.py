@@ -107,6 +107,7 @@ from deepgym.sandboxes import (
     Sandbox,
     SandboxImage,
     SandboxTimeoutError,
+    closed_path,
     open_now,
     sealed_path,
 )
@@ -636,6 +637,9 @@ _CAN_PACK = (
 
 # Run in the sandbox at setup to prove only root can change what TRUSTED_PATH finds.
 _SEALED_PATH_CHECK = Path(sealed_path.__file__).read_text(encoding='utf-8')
+_CLOSED_PATH_LOOK = Path(closed_path.__file__).read_text(encoding='utf-8')
+# What the first prints if all is well, and behind it what the second found, if anything.
+_CHECKED_PATH = re.compile(rf'{sealed_path.SEALED}(?:\s+(\{{.*\}}))?')
 
 
 _ArtifactPaths = Sequence[tuple[str, Sequence[str]]]
@@ -733,6 +737,8 @@ class SandboxBackend:
     _task_limit: int | None = None
     # Where Harbor's folder for outputs really is: an image may have a link at OUTPUT_DIR.
     output_dir = OUTPUT_DIR
+    remark = ''
+    """What the setup found of the image and the result of a run has to say, in ``stderr``."""
 
     def __init__(
         self,
@@ -897,9 +903,13 @@ class SandboxBackend:
                 self._make_agent_namespace()
             # An agent with a namespace of its own enters its work directory by the path each time.
             by_path = by_path or bool(own_workdir and self._agent_namespace)
+            own = vm_user is None  # else the agent has the account that the image is made for
+            starts = self._starts(needs, by_path=by_path and own)
             # The last command before the agent acts. The agent owns its work directory by now,
             # which no folder on TRUSTED_PATH may lead into.
-            self._check_path(*self._starts(needs, by_path=by_path and vm_user is None))
+            closed = self._check_path(*starts, agent=(agent_uid, agent_gid), looks=own)
+            if closed:
+                self.remark = closed_path.remark(closed, self.image_env)
         except BaseException:
             self.close()
             raise
@@ -962,16 +972,30 @@ class SandboxBackend:
             starts.append(must_start(user, f'{self._offline}{prefix} {needs.start(user)}'))
         return starts
 
-    def _check_path(self, *first: str) -> None:
+    def _check_path(
+        self, *first: str, agent: Sequence[str] = (), looks: bool = False
+    ) -> str | None:
         """Refuse the sandbox unless the lines of shell *first* pass, and only root may change
-        what TRUSTED_PATH finds, which root and verifiers run."""
+        what TRUSTED_PATH finds, which root and verifiers run.
+
+        The setup names the *agent*, by uid and gid. Then root first gets what is another
+        account's there (see :mod:`~deepgym.sandboxes.sealed_path`). If it *looks* too, this
+        returns which programs on the image's PATH the agent can't reach, if any (see
+        :mod:`~deepgym.sandboxes.closed_path`).
+        """
+        seal, look = [_SEALED_PATH_CHECK, *TRUSTED_PATH.split(':')], ''
+        if agent:
+            seal[1:1] = ['--agent', *agent]
+        if looks:
+            words = shlex.join((_CLOSED_PATH_LOOK, *agent, self._agent_env['PATH']))
+            look = f' && {{ {self.python} -I -S -c {words} 2>/dev/null || :; }}'
         checked = self.exec_trusted(
-            f'{"".join(first)}{self.python} -I -c {shlex.quote(_SEALED_PATH_CHECK)} '
-            f'{shlex.join(TRUSTED_PATH.split(":"))}',
-            60,
+            f'{"".join(first)}{self.python} -I -c {shlex.join(seal)}{look}', 60
         )
-        if checked.exit_code != 0 or checked.output.strip() != sealed_path.SEALED:
+        said = _CHECKED_PATH.fullmatch(checked.output.strip())
+        if checked.exit_code != 0 or said is None:
             raise SandboxError(f'Refusing the sandbox: {checked.output}')
+        return said[1]
 
     def only_roots(self, paths: Sequence[str]) -> list[str]:
         """Those of *paths* that nobody but root can change, a folder with what is right in it and
@@ -2289,12 +2313,16 @@ class Session:
         return result
 
     def _stamped(self, result: RunResult) -> RunResult:
-        """*result*, with the lifetime the provider granted the sandbox, if it sets one, and
-        with how the agent's actions were isolated: a :class:`LocalBackend`
+        """*result*, with the lifetime the provider granted the sandbox, if it sets one, with
+        the setup's remark on the image, which the model never reads, and with how the
+        agent's actions were isolated: a :class:`LocalBackend`
         runs them as plain host processes (``none``), whatever its verifier isolates. A
         sandbox provider's result keeps None: there they run as a separate user."""
         if self._cut_short:
             result = result.model_copy(update={'truncated': True})
+        if isinstance(self._backend, SandboxBackend) and self._backend.remark:
+            lines = filter(None, (self._backend.remark, result.stderr))
+            result = result.model_copy(update={'stderr': '\n'.join(lines)})
         # A backend class of the caller's own may be older than `sandbox_lifetime_s`.
         lifetime: int | None = getattr(self._backend, 'sandbox_lifetime_s', None)
         if lifetime is not None:

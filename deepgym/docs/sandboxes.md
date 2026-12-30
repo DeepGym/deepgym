@@ -232,10 +232,14 @@ one for anything shared or untrusted.
   namespace, and verifiers as another user, from a file only that user can read (see
   [sessions](environments/sessions.md)). Setup refuses an image where anyone but root can
   change a folder on root's PATH (`/usr/local/sbin` to `/bin`), a folder above one, or a
-  program in one. E2B ends every template build by opening `/usr/local` to every user, so
+  program in one. First it gives root what belongs there to another account, as Yarn does in the
+  official Node images 18 to 25, and closes what root's own group can write to. It leaves these as
+  they are, and refuses the image: what the agent itself owns or, if it is in root's group, can
+  change through it, what another group or everybody can write to, what only its owner or its
+  group can read or run, and a program with the setuid or setgid bit, such as `at`. E2B ends
+  every template build by opening `/usr/local` to every user, so
   each E2B sandbox takes group and other write access off `/usr/local` and those folders
-  as it boots, including root-owned programs linked from the PATH. A program on
-  the PATH that another user owns is still refused.
+  as it boots, including root-owned programs linked from the PATH.
 - **Network:** Docker is offline. Modal and E2B are offline by default. Apple container
   doesn't block egress, and Daytona, though it blocks the network, serves its toolbox API
   (run any command as its sudoer) on loopback, so on both DeepGym gives untrusted code its
@@ -308,6 +312,17 @@ env = Environment(task=..., verifier_code=..., image='python:3.11-slim')
   standard library, which Debian's `python3-minimal` lacks, in a place that every user can read.
   If a run needs more of it than the image has, the run ends without a score, before the agent's
   first command, and says what is missing.
+- The agent has an account of its own, `dgagent`, except in
+  [Harbor VM mode](environments/sessions.md#harbor-sessions). Most images close root's home to
+  other accounts. So a program that an installer put there, such as uv in `/root/.local/bin`, is
+  `command not found` for the agent, although the folder is on the image's `PATH`. The `stderr` of
+  the result names such folders and the line for your Dockerfile that opens the way, mostly
+  `RUN chmod o+x /root`. uv, bun, Node from nvm and what `go install` made work then. What rustup
+  installed, such as cargo, also needs `ENV RUSTUP_HOME=/root/.rustup`. Other version managers
+  need the variable for their folder too, such as `ENV VOLTA_HOME=/root/.volta` or
+  `ENV ELAN_HOME=/root/.elan`. A ready image gets these lines in a Dockerfile that starts with
+  `FROM` and its name. The agent can then also open other files in that folder that their own
+  mode doesn't close to it, so keep nothing there that it must not see.
 - On Daytona the image's default user may instead be a passwordless sudoer, as on
   Daytona's own snapshots: `DeepGym` and `AsyncDeepGym` both run the judge as root
   through sudo. A judge that would run as the solution's own user ends the run without a

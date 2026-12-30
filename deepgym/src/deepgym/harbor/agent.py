@@ -200,7 +200,7 @@ def run_agent(
         started = time.monotonic()
         acting_s = None
         phase = 'agent'
-        diagnostics: list[str] = []
+        diagnostics = [backend.remark] if backend.remark else []
         backend.policy_next()
         try:
             try:

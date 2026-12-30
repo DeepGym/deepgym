@@ -12,11 +12,15 @@ from types import SimpleNamespace
 import pytest
 
 from deepgym.sandboxes import sealed_path
-from deepgym.sandboxes.sealed_path import UnsealedError, check
+from deepgym.sandboxes.sealed_path import (
+    UnsealedError,
+    _give_to_root,
+    check,
+)
 from deepgym.session import _SEALED_PATH_CHECK
 
 
-@pytest.fixture()
+@pytest.fixture(name='image')
 def image(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, dict]:
     """A root-built image under tmp_path, as lstat reports it: tmp_path, the folders above
     it and everything in it are owned by root, with their real types and modes. Map a path
@@ -165,7 +169,7 @@ def test_python_runs_the_script_as_setup_does(tmp_path: Path) -> None:
     assert done.stdout.startswith('root would run what others can change: ')
 
 
-@pytest.fixture()
+@pytest.fixture(name='given')
 def given(image: tuple[Path, dict], monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
     """The owner changes the fix makes, in order; each is what lstat then reports."""
     _, owners = image
@@ -204,7 +208,7 @@ def test_fix_gives_root_a_program_another_uid_left_behind_a_link(
     with pytest.raises(UnsealedError, match=re.escape(f'{uv} is owned by uid 1001')):
         check([str(bin_)])
     assert (given, _mode(uv)) == ([], bits)
-    check([str(bin_)], fix=True)
+    check([str(bin_)], fix=_give_to_root)
     assert (given, _mode(uv)) == ([(str(uv), 0, 0)], 0o755)
     check([str(bin_)])
 
@@ -216,7 +220,7 @@ def test_fix_closes_group_and_other_writes_on_root_s_own(
     bin_ = base / 'usr' / 'bin'
     bin_.chmod(0o777)
     (bin_ / 'date').chmod(0o4777)
-    check([str(bin_)], fix=True)
+    check([str(bin_)], fix=_give_to_root)
     assert (given, _mode(bin_), _mode(bin_ / 'date')) == ([], 0o755, 0o4755)
 
 
@@ -242,7 +246,7 @@ def test_fix_refuses_what_root_cannot_take_without_breaking_it(
         reason = f'{place} is a shared folder'
     before = _mode(place)
     with pytest.raises(UnsealedError, match=re.escape(reason)):
-        check([str(bin_)], fix=True)
+        check([str(bin_)], fix=_give_to_root)
     assert (given, _mode(place)) == ([], before)
 
 
@@ -273,26 +277,33 @@ def test_fix_takes_a_program_in_an_account_s_home_only_if_root_alone_has_the_hom
     monkeypatch.setattr(pwd, 'getpwall', lambda: [SimpleNamespace(pw_uid=1000, pw_dir=str(home))])
     if refused:
         with pytest.raises(UnsealedError, match=re.escape(f'{home} is the home folder of')):
-            check([str(bin_)], fix=True)
+            check([str(bin_)], fix=_give_to_root)
         assert (given, _mode(home)) == ([], mode)
         return
-    check([str(bin_)], fix=True)
+    check([str(bin_)], fix=_give_to_root)
     assert given == [(str(tool.parent), 0, 0), (str(tool), 0, 0)]
 
 
+@pytest.mark.parametrize(
+    ('flags', 'owner'),
+    [(['--fix'], 1001), (['--fix'], 995), (['--agent', '995', '995'], 1001)],
+    ids=['a build', 'a build, whoever owns it', 'a session'],
+)
 def test_script_fixes_with_its_flag_then_prints_sealed(
     image: tuple[Path, dict],
     given: list[tuple],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture,
+    flags: list[str],
+    owner: int,
 ) -> None:
-    """``--fix`` before the folders, as an image build sends it."""
+    """The flags come before the folders, as an image build or a session's setup sends them."""
     base, owners = image
     bin_ = base / 'usr' / 'bin'
-    owners[bin_ / 'date'] = 1001
+    owners[bin_ / 'date'] = owner
     with monkeypatch.context() as patched:
         patched.setattr(os, 'lstat', sealed_path.lstat)
-        patched.setattr(sys, 'argv', ['-c', '--fix', str(bin_)])
+        patched.setattr(sys, 'argv', ['-c', *flags, str(bin_)])
         exec(compile(_SEALED_PATH_CHECK, '<build>', 'exec'), {'__name__': '__main__'})
     assert (capsys.readouterr().out, given) == (
         f'{sealed_path.SEALED}\n',

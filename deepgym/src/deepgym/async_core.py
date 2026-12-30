@@ -20,7 +20,7 @@ from deepgym.benchmark_envs import (
     route_single_run,
 )
 from deepgym.core import build_batch_result, build_eval_result
-from deepgym.error_text import error_text
+from deepgym.error_text import error_text, once
 from deepgym.exceptions import (
     DeepGymError,
     IncompatibleTaskError,
@@ -284,9 +284,10 @@ class AsyncDeepGym:
         settled = await asyncio.gather(*tasks, return_exceptions=True)
 
         results: list[RunResult] = []
+        told: set[str] = set()
         for i, item in enumerate(settled):
             if isinstance(item, BaseException):
-                logger.warning('Async run %d failed: %s', i, error_text(item))
+                logger.warning('Async run %d failed: %s', i, once(error_text(item), told))
                 item = error_result(item)
             results.append(item)
         return build_batch_result(results, (time.perf_counter() - start) * 1000.0)

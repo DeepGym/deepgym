@@ -17,7 +17,7 @@ from deepgym import __version__
 from deepgym.answer_clock import answer_graded
 from deepgym.benchmark_envs import _infer_environment_name, build_run_requests, route_single_run
 from deepgym.cli_runtime import CLI_EGRESS_HOSTS
-from deepgym.error_text import error_text
+from deepgym.error_text import error_text, once
 from deepgym.exceptions import (
     DeepGymError,
     IncompatibleTaskError,
@@ -502,6 +502,7 @@ class DeepGym:
 
         start = time.perf_counter()
         results: list[RunResult | None] = [None] * len(outputs)
+        told: set[str] = set()
 
         run_requests = build_run_requests(env, outputs, dict(kwargs))
 
@@ -517,7 +518,7 @@ class DeepGym:
                 try:
                     results[idx] = future.result()
                 except Exception as exc:
-                    logger.warning('Run %d failed: %s', idx, error_text(exc))
+                    logger.warning('Run %d failed: %s', idx, once(error_text(exc), told))
                     results[idx] = error_result(exc)
 
         # Every slot must be filled — assert rather than silently drop.

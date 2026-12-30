@@ -4,6 +4,7 @@ always the newest, and ends the others, so all of them use that one."""
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from types import SimpleNamespace
 
 import pytest
@@ -161,6 +162,31 @@ def test_the_error_says_why_the_other_build_failed(e2b: _E2B, log: list[str], wh
     with pytest.raises(SandboxError, match=f'did not get ready either: {why}$'):
         image_template('python:stable')
     assert e2b.builds == 2
+
+
+@pytest.mark.parametrize(
+    'e2b',
+    [['', 'other building error, ours error', 'ours error']],
+    ids=['ended once'],
+    indirect=True,
+)
+def test_the_error_has_the_log_of_its_own_build(e2b: _E2B, monkeypatch: pytest.MonkeyPatch) -> None:
+    from deepgym.sandboxes.e2b.images import image_template
+
+    def build(template: Template, name: str, *, on_build_logs: Callable, **options: object) -> None:
+        for said in ('RUN make', f'[stdout]: number {e2b.builds + 1}'):
+            on_build_logs(SimpleNamespace(message=f'[builder 1/1] {said}'))
+        on_build_logs(SimpleNamespace(message='Build failed: what E2B says'))
+        e2b.build(template, name, on_build_logs=on_build_logs, **options)
+
+    monkeypatch.setattr(Template, 'build', build)
+    with pytest.raises(SandboxError) as failed:
+        image_template('python:stable')
+    assert str(failed.value).splitlines()[1:] == [
+        'The command: RUN make',
+        'The end of the build log:',
+        '> number 2',
+    ]
 
 
 @pytest.mark.parametrize('e2b', [['other building', 'other building']], indirect=True)

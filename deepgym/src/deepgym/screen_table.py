@@ -104,17 +104,21 @@ def difficulty_line(rows: Sequence[dict], model: str, *, harbor: bool = False) -
 def no_verdict_lines(rows: Sequence[dict]) -> list[str]:
     """Say why attempts of the finished tasks *rows* got no verdict, each reason once with how
     many it left without one. Of reasons that are :func:`~deepgym.case_text.alike`, the line gives
-    the first and says so."""
+    the first and says so. It is the first line of an error, but the whole one of an E2B build."""
     # Imported here: every command loads this module.
     from deepgym.case_text import alike, written_out
     from deepgym.qa.evidence import first_line
+    from deepgym.sandboxes.build_log import FAILED
 
     attempts = [attempt for row in rows for attempt in row['attempts']]
     whys = []
     for attempt in attempts:
         if attempt['score'] is None:
-            said = first_line(attempt['details'] or '') or attempt['reason']
-            whys.append(written_out(said.removeprefix('Not graded: ')))
+            details = attempt['details'] or ''
+            whole = details.startswith(FAILED)  # it ends with the end of the build log
+            said = (details if whole else first_line(details)) or attempt['reason']
+            lines = said.removeprefix('Not graded: ').splitlines()
+            whys.append('\n'.join(map(written_out, lines)))
     return [
         f'No verdict in {len(said)} of {len(attempts)} attempts'
         f'{", for example" if len(set(said)) > 1 else ""}: {said[0]}'

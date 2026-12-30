@@ -50,12 +50,17 @@ def written_out(text: str) -> str:
 
 
 def alike(said: Iterable[str]) -> list[list[str]]:
-    """The errors in *said* in groups: those that differ only in words with a digit, such as an id
-    or an exit code, are one."""
+    """The errors in *said* in groups: those whose first lines differ only in words with a digit,
+    such as an id or an exit code, are one."""
     groups: dict[str, list[str]] = {}
     for text in said:
-        groups.setdefault(re.sub(r'\S*\d\S*', '#', text), []).append(text)
+        groups.setdefault(without_numbers(text.partition('\n')[0]), []).append(text)
     return list(groups.values())
+
+
+def without_numbers(text: str) -> str:
+    """The words of *text*, with a mark for each that has a digit, such as an id or a time."""
+    return ' '.join('#' if re.search(r'\d', word) else word for word in text.split())
 
 
 _NAMED = 5

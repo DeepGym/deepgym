@@ -1,0 +1,3 @@
+### Fixed
+
+- **If a line of a Dockerfile fails on E2B, the error names the line and shows what it printed.** That goes for a `CMD` too, which E2B starts at the end of the build. Until now the error was only `E2B build requested ...: failed to run command: exit status 1`. Below that the error now has the command and the last 20 lines of its output, from E2B's build log. The same goes for DeepGym's own steps, such as the one that installs Claude Code and Codex, but without the command. You find it in the terminal, in the `output` of a run without a verdict, in traces and in the files of `deepgym screen` and `deepgym qa`. What looks like a secret is hidden there, as in traces. If a program of yours compares this error, let it compare the first line, which is as before.

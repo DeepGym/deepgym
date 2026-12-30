@@ -637,6 +637,9 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
   of its own, the agent and the tests start in `/home/user`, unless `[environment].workdir` is
   set. A warning then names the line to add to start where Docker does, such as `WORKDIR /go`
   below `FROM golang:1.23`.
+- If a line of the Dockerfile fails on E2B, the error names it and shows the last 20 lines of
+  what it printed. What looks like a secret is hidden there, as in traces.
+  [`deepgym check`](#check-a-harbor-task) keeps the whole log of the build.
 - E2B builds use the phase's `cpus` and `memory_mb` from `task.toml` when declared.
   E2B rounds CPU requests up to one vCPU or the next even count. For example,
   2.5 and 3 both get 4 vCPUs. Memory rounds up to an even number of MiB.

@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.sandboxes.availability import provider_api
+from deepgym.sandboxes.build_log import FAILED, log_end
 from deepgym.sandboxes.cli import context_digest
 from deepgym.sandboxes.e2b.builds import (
     UNSTARTED_S,
@@ -149,7 +150,7 @@ def _build(
             recording.built.append(name)
         size = SandboxResources(cpus, memory)
         for _ in range(2):
-            ended = _build_now(template, name, size, resources)
+            ended = _build_now(template, name, size, resources, digest)
             if ended is None:
                 return name
             now, failure = state_after(name, UNSTARTED_S)
@@ -157,15 +158,20 @@ def _build(
                 return name
     why = failure or ended
     raise SandboxError(
-        f'E2B build requested {resources}: ended twice for one of another process, that did not '
+        f'{FAILED} {resources}: ended twice for one of another process, that did not '
         f'get ready either: {why}'
     ) from why
 
 
 def _build_now(
-    template: TemplateClass, name: str, size: SandboxResources, resources: SandboxResources
+    template: TemplateClass,
+    name: str,
+    size: SandboxResources,
+    resources: SandboxResources,
+    source: str,
 ) -> Exception | None:
-    """Have E2B build *template* in the *size* it has for the *resources* asked for.
+    """Have E2B build *template*, made from *source*, in the *size* it has for the *resources* asked
+    for.
 
     Returns:
         None once it is built. If E2B ended this build for one of another process, its error.
@@ -196,10 +202,10 @@ def _build_now(
             exc.__cause__ = exc.__context__
         if reason := refusal(logs):
             raise IncompatibleTaskError(reason) from exc
-        message = f'E2B build requested {resources}: {exc}'
+        message = f'{FAILED} {resources}: {exc}'
         if _RESOURCE_LIMIT.search(str(exc)):
             raise IncompatibleTaskError(message) from exc
-        raise SandboxError(message) from exc
+        raise SandboxError(message + log_end(logs, source)) from exc
     finally:
         if recording is not None:
             recording.logs.extend(logs)

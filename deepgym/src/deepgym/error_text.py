@@ -4,10 +4,21 @@ from __future__ import annotations
 
 import traceback
 
+from deepgym.case_text import without_numbers
+
 
 def error_text(exc: BaseException) -> str:
     """What *exc* says, without the credentials it repeats."""
     return _redacted(str(exc))
+
+
+def once(said: str, told: set[str]) -> str:
+    """*said*, the error of one run of a batch, for the log: whole, or only its first line if *told*
+    has one that differs in numbers only. A batch on a broken image fails so in every run."""
+    if (like := without_numbers(said)) in told:
+        return said.partition('\n')[0]
+    told.add(like)
+    return said
 
 
 def error_trace() -> str:

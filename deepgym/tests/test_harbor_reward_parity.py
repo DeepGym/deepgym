@@ -30,6 +30,7 @@ LINES = [
     '{"score": 1, "passed": true}',
     '{"score": 0.0, "passed": false, "error_type": "invalid_patch"}',
     '{"score": 0.0, "passed": false, "error_type": "runtime_error"}',
+    '{"score": 0.0, "passed": false, "error_type": "verifier_error"}',
     '{"score": 1.0, "passed": true, "error_type": "sandbox_error"}',
     '{"score": 1.0, "passed": true, "error_type": "solution_error"}',
     '{"score": 1.0, "passed": true, "details": null, "error_type": null}',

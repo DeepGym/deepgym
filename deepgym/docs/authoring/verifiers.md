@@ -217,6 +217,12 @@ Detected by parsing, or set explicitly with `verifier_mode`:
 - `verify_function`: defines `verify(solution_path, test_cases_path=None)`.
 - `body` (the example above): the body of that function.
 
+Only a `script` gives its result by printing it; the other two return it. If the source shows
+that one can't give a result, as when it only prints its verdict, the run has no verdict
+(`verifier_error`). Where that can't be told, as with an import of a package or of a file of your
+own, the solution gets a judged 0, as a wrong one does after `if ok: return 1.0`. Both errors say
+what to write.
+
 Return a float, bool or dict; the wrapper turns it into the protocol. Say in a dict
 whether the answer passed, as in `return {'score': score, 'passed': score > 0.999999}`:
 added-up weights such as 0.7, 0.2 and 0.1 can give a little less than 1. A dict without

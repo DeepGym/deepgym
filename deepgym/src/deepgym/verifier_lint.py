@@ -37,7 +37,7 @@ _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 _DYNAMIC = frozenset({'exec', 'eval', 'compile', '__import__', 'globals', 'locals', 'vars'})
 """Builtins that run code or reach namespaces by computed names."""
-_RISKY_MODULES = frozenset(
+RISKY_MODULES = frozenset(
     {
         'importlib',
         'runpy',
@@ -71,8 +71,8 @@ runners."""
 
 
 def _risky_module(name: str) -> bool:
-    """True if module *name* is, or is inside, one of :data:`_RISKY_MODULES`."""
-    return any(name == risky or name.startswith(f'{risky}.') for risky in _RISKY_MODULES)
+    """True if module *name* is, or is inside, one of :data:`RISKY_MODULES`."""
+    return any(name == risky or name.startswith(f'{risky}.') for risky in RISKY_MODULES)
 
 
 _SPAWNERS = {
@@ -164,7 +164,7 @@ def _risks(tree: ast.AST, filename: str) -> list[str]:
     """Lines of *tree* (from *filename*) that could import or run the solution in the judge.
 
     Importing a module that can execute source (importlib, runpy, ``solution``,
-    pickle, timeit, profilers, debuggers, test runners: :data:`_RISKY_MODULES`), or a
+    pickle, timeit, profilers, debuggers, test runners: :data:`RISKY_MODULES`), or a
     risky name itself (``from subprocess import run``, which a support
     module could re-export); any use, under any import alias, of exec, eval, compile,
     __import__, globals, vars, sys.path, sys.modules or a call that starts a process
@@ -189,7 +189,7 @@ def _risks(tree: ast.AST, filename: str) -> list[str]:
     return found
 
 
-def _imports(tree: ast.AST) -> set[str]:
+def imported_modules(tree: ast.AST) -> set[str]:
     """Names of every module *tree* imports: top-level packages, and relative ones."""
     names = set()
     for node in ast.walk(tree):
@@ -265,7 +265,7 @@ def lint_verifier(verifier: str, support: Mapping[str, str], *, prepended: bool)
     """
     tree = ast.parse(verifier, filename='verifier.py')
     parsed = {'verifier.py': tree}
-    wanted = _imports(tree)
+    wanted = imported_modules(tree)
     modules = {path: text for path, text in support.items() if prepended or path.endswith('.py')}
     while pending := [
         path
@@ -275,7 +275,7 @@ def lint_verifier(verifier: str, support: Mapping[str, str], *, prepended: bool)
     ]:
         for path in pending:
             parsed[path] = ast.parse(modules[path], filename=path)
-            wanted |= _imports(parsed[path])
+            wanted |= imported_modules(parsed[path])
     found = [
         warning
         for path, node in parsed.items()

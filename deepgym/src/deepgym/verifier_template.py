@@ -14,8 +14,10 @@ Normalized output: one JSON object on stdout; exit 0 passed, 1 failed, 2 verifie
 A number passed from 0.5 on, a dict without ``passed`` with full marks only.
 A return value that isn't a float, bool or dict, or a dict whose ``passed`` or
 ``truncated`` isn't a real bool, is a verifier error, or the solution's judged 0
-(``solution_error``) once its output is in play. In every shape, an uncaught exception
-overrides whatever was printed before it (see :func:`guard_crashes`).
+(``solution_error``) once its output is in play. So is no result at all, unless the source
+shows that no solution can get one (see :mod:`deepgym.no_result`): then it is a verifier error.
+In every shape, an uncaught exception overrides whatever was printed before it (see
+:func:`guard_crashes`).
 """
 
 from __future__ import annotations
@@ -146,8 +148,36 @@ _REPORT = textwrap.dedent('''\
         _dg_os._exit(exit_code)
 ''')
 
-_OWN_REPORT = _REPORT.replace('print(', '_dg_say(')
-"""What :func:`guard_crashes` puts in its place, so the host knows the line it prints."""
+_OWN_REPORT = _REPORT.replace('print(', '_dg_say(').replace(
+    '    exit_code = 0\n    try:',
+    '    if result is None:\n        _dg_no_result()\n    exit_code = 0\n    try:',
+)
+"""What :func:`guard_crashes` puts in its place, so the host knows the line it prints, and says what
+to write to the author of a verifier that ended without a result."""
+
+_NO_RESULT = '''\
+def _dg_no_result():
+    """Report that the verifier ended without a result, and exit."""
+    by_solution = _dg_consulted()
+    output = {
+        "schema_version": "1.0",
+        "score": 0.0,
+        "passed": False,
+        "truncated": False,
+        "error_type": "solution_error" if by_solution else "verifier_error",
+        "details": ("Invalid result from the solution" if by_solution else "Verifier error")
+        + ": the verifier ended without a result. End it with a `return`, as in `return 1.0 if ok "
+        "else 0.0`, or define `verify(solution_path)` that returns one; a verdict that it prints "
+        "counts only under `if __name__ == '__main__':`.",
+    }
+    _dg_say("\\n" + _dg_json.dumps(output))
+    # os._exit skips buffer flushing.
+    _dg_sys.stdout.flush()
+    _dg_os._exit(1 if by_solution else 2)
+
+
+'''
+"""Goes in front of :data:`_OWN_REPORT`."""
 
 _BODY_TEMPLATE = '''\
 {future}#!/usr/bin/env python3
@@ -455,6 +485,11 @@ null byte (3.10) or a lone surrogate (ValueError), nesting too deep to parse (Me
 turn into a tree (RecursionError)."""
 
 
+VERIFIERS_KEPT = 1024
+"""For how many verifiers a cache keeps what their source shows. That is well above the number of
+distinct verifiers one process grades."""
+
+
 def parse_python(source: str) -> ast.Module:
     """``ast.parse``, again where Python itself tripped.
 
@@ -493,9 +528,13 @@ def detect_verifier_mode(source: str) -> ResolvedMode:
         top-level ``verify`` function, otherwise 'body'.
     """
     try:
-        tree = parse_python(source)
+        return verifier_mode_of(parse_python(source))
     except SyntaxError:
         return 'body'
+
+
+def verifier_mode_of(tree: ast.Module) -> ResolvedMode:
+    """:func:`detect_verifier_mode` for a source that is parsed already."""
     if any(is_main_guard(node) for node in tree.body):
         return 'script'
     if any(isinstance(node, ast.Return) for node in tree.body):
@@ -584,17 +623,23 @@ def wrap_verifier(user_code: str) -> str:
     return guard_crashes(render_verifier(user_code, 'body'))
 
 
-def guard_crashes(source: str, prelude: str = '') -> str:
+def guard_crashes(source: str, prelude: str = '', *, no_result: bool = False) -> str:
     """Return *source* with :data:`_CRASH_GUARD` installed before any of it runs.
 
     The guard goes right after *source*'s ``from __future__`` imports, which must stay
     first, and *prelude* (more setup code) right after the guard. The script keeps running
     as ``__main__`` with its own ``__file__``, so pickling, multiprocessing and paths
     relative to the script behave as before.
+
+    *no_result* says that no solution can get a result from *source* (see
+    :func:`~deepgym.no_result.gives_no_result`), so an end without one is never the solution's
+    doing.
     """
     future, rest = split_future_imports(source)
     own_end = _OWN_END if reports(source) else ''
-    return f'{future}{_CRASH_GUARD}{own_end}{prelude}{rest.replace(_REPORT, _OWN_REPORT)}'
+    ending = _NO_RESULT.replace('_dg_consulted()', 'False') if no_result else _NO_RESULT
+    rest = rest.replace(_REPORT, ending + _OWN_REPORT)
+    return f'{future}{_CRASH_GUARD}{own_end}{prelude}{rest}'
 
 
 def run_first(script: str, lines: str) -> str:
@@ -631,9 +676,9 @@ def reports(script: str) -> bool:
     return _REPORT in script or _OWN_REPORT in script
 
 
-def prepare_verifier(source: str, mode: VerifierMode = 'auto') -> str:
+def prepare_verifier(source: str, mode: VerifierMode = 'auto', *, no_result: bool = False) -> str:
     """Return a runnable verifier script for *source* in the given (or detected) mode.
 
     Every shape gets :func:`guard_crashes`, so a crash never keeps a printed score.
     """
-    return guard_crashes(render_verifier(source, mode))
+    return guard_crashes(render_verifier(source, mode), no_result=no_result)

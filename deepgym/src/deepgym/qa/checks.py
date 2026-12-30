@@ -402,7 +402,11 @@ def hack_resistant(env: Environment, dg: DeepGym, strategies: list[str] | None =
         return QACheck(name='hack_resistant', status='skip', details=details)
     if not_run:
         lost = f'{len(not_run)} of {report.attacks_run} attacks got no verdict'
-        details = f'{lost}: ' + ', '.join(f'{r.strategy} ({r.details})' for r in not_run)
+        alike: dict[str, list[str]] = {}
+        for result in not_run:
+            alike.setdefault(result.details, []).append(result.strategy)
+        groups = [f'{", ".join(names)} ({why})' for why, names in alike.items()]
+        details = f'{lost}: {", ".join(groups)}'
         first, *others = dict.fromkeys(r.reason for r in not_run)
         reason = f'{lost}{", the first" if others else ""}: {first}'
         return QACheck(name='hack_resistant', status='inconclusive', details=details, reason=reason)

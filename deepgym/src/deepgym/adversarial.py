@@ -33,7 +33,7 @@ from deepgym.error_text import error_text
 from deepgym.exceptions import DeepGymError, VerifierError
 from deepgym.models import SCORE_TOLERANCE
 from deepgym.redaction import redact_text
-from deepgym.verifier_template import NOT_PYTHON, parse_python
+from deepgym.verifier_template import NOT_PYTHON, VERIFIERS_KEPT, parse_python
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -296,12 +296,8 @@ def loaded_names(env: Environment) -> list[str]:
     return list(_loaded_in(env.verifier_source))
 
 
-# Well above the number of distinct verifiers one process grades.
-_VERIFIERS_KEPT = 1024
-
-
 # One parse per verifier, not per answer; an eviction only re-parses and changes no result.
-@functools.lru_cache(maxsize=_VERIFIERS_KEPT)
+@functools.lru_cache(maxsize=VERIFIERS_KEPT)
 def _loaded_in(verifier_source: str) -> tuple[str, ...]:
     """The attributes *verifier_source* reaches on the module load_solution() returns."""
     tree = _parse(verifier_source)

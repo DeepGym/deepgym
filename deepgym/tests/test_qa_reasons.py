@@ -43,7 +43,7 @@ def test_the_attacks_reason_counts_them_and_says_why(
 
     counted = '5 of 5 attacks got no verdict'
     assert (check.status, check.reason) == ('inconclusive', f'{counted}: {_VERIFIER_BROKE}')
-    assert check.details.startswith(f'{counted}: empty (') and _PRINTED in check.details
+    assert check.details.startswith(f'{counted}: empty, ') and _PRINTED in check.details
 
 
 def test_the_mutants_reason_is_that_the_reference_needs_more_than_a_confined_run(

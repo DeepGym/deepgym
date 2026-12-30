@@ -48,6 +48,7 @@ from deepgym.bwrap_help import way_out
 from deepgym.core import DeepGym
 from deepgym.judge import judges_at_once, local_isolation_kind
 from deepgym.models import Environment, RunResult
+from deepgym.no_result import own_returns
 from deepgym.qa.artifact_edits import Member, applied, trade
 from deepgym.qa.baselines import graded_difference
 from deepgym.qa.checks import _summary, case_score_check, solved
@@ -257,17 +258,6 @@ def _constants(value: ast.expr, annotation: ast.expr | None) -> list[str]:
     return [_EMPTY[kind]] if kind else ['None']
 
 
-def _returns(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.Return]:
-    """Return statements of *function* itself, not of functions nested in it."""
-    stack: list[ast.AST] = list(function.body)
-    while stack:
-        node = stack.pop()
-        if isinstance(node, ast.Return):
-            yield node
-        if not isinstance(node, (*_FUNCTIONS, ast.Lambda, ast.ClassDef)):
-            stack.extend(ast.iter_child_nodes(node))
-
-
 def _container_edits(
     source: _Source, node: ast.Dict | ast.List, pragma_lines: set[int]
 ) -> Iterator[tuple[int, str, str]]:
@@ -336,7 +326,8 @@ def _edits(
         if len(args) == 1 and not node.args.vararg and not node.args.kwarg:
             arg = args[0].arg
             statements = node.body[1:] if ast.get_docstring(node) is not None else node.body
-            if arg not in {'self', 'cls'} and statements and any(r.value for r in _returns(node)):
+            returns = any(ret.value for ret in own_returns(node))
+            if arg not in {'self', 'cls'} and statements and returns:
                 first = statements[0]
                 if not (
                     isinstance(first, ast.Return)
@@ -489,7 +480,7 @@ def mutants(reference: str, *, changed_from: str | None = None) -> list[Mutant]:
         id(ret): function
         for function in nodes
         if isinstance(function, _FUNCTIONS)
-        for ret in _returns(function)
+        for ret in own_returns(function)
     }
     source = _Source(reference)
     seen = {reference}

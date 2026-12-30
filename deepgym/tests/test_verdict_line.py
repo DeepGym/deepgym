@@ -194,15 +194,23 @@ def verify(solution_path, test_cases_path=None):
             "{'score': len(open(solution_path).read())}",
             (0.0, 'solution_error', 'Invalid result from the solution: invalid score 5.0'),
         ),
+        (
+            'print(open(solution_path).read())',
+            (
+                0.0,
+                'solution_error',
+                'Invalid result from the solution: the verifier ended without a result',
+            ),
+        ),
     ],
-    ids=['a-score', 'a-crash', 'no-valid-score'],
+    ids=['a-score', 'a-crash', 'no-valid-score', 'no-result'],
 )
 async def test_what_verify_returns_counts_whatever_a_server_logs(
     local_dg: DeepGym, way: str, returned: str, expected: tuple[float, str | None, str]
 ) -> None:
     env = Environment(task='t', verifier_code=STARTS_A_SEARCH.replace('WHAT', returned))
     score, error_type, said = await _graded(local_dg, way, env, 'x = 1')
-    assert (score, error_type, re.split(': could|; must', said)[0]) == expected
+    assert (score, error_type, re.split(r': could|; must|\. End it', said)[0]) == expected
 
 
 @pytest.mark.parametrize(

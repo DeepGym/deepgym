@@ -128,12 +128,18 @@ class TestWrapVerifierReturnTypes:
         assert output['metrics'] == {'time_ms': 42}
         assert output['seed'] == 7
 
-    @pytest.mark.parametrize('body', ['return "not a valid type"\n', 'pass\n'])
-    def test_unsupported_return_is_a_verifier_error(self, body: str) -> None:
+    @pytest.mark.parametrize(
+        ('body', 'error', 'said'),
+        [
+            ('return "not a valid type"\n', 'runtime_error', 'expected a float, bool or dict'),
+            ('pass\n', 'verifier_error', 'the verifier ended without a result'),
+        ],
+    )
+    def test_unsupported_return_is_a_verifier_error(self, body: str, error: str, said: str) -> None:
         output, code = _run_wrapped(body, '# empty\n')
         assert (output['score'], output['passed'], code) == (0.0, False, 2)
-        assert output['error_type'] == 'runtime_error'
-        assert 'expected a float, bool or dict' in output['details']
+        assert output['error_type'] == error
+        assert said in output['details']
 
     @pytest.mark.parametrize('flag', ['passed', 'truncated'])
     def test_non_bool_flag_is_a_verifier_error(self, flag: str) -> None:

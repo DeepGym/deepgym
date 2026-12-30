@@ -230,7 +230,10 @@ def test_hack_resistant_is_inconclusive_when_attacks_cannot_run(local_dg: DeepGy
 
     assert not check.passed
     assert check.status == 'inconclusive'
-    assert check.details.startswith('5 of 5 attacks got no verdict: empty (Attack could not run')
+    assert check.details.startswith(
+        '5 of 5 attacks got no verdict: empty, hardcoded, trivial, overflow, pattern (Attack could '
+        'not run'
+    )
     assert check.score is None
 
 

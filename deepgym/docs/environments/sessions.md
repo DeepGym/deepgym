@@ -172,8 +172,9 @@ A name that the class has no field for, such as `timeout`, is ignored. Python wa
 line that makes the environment, and for usual names it says what to use instead.
 `Environment(...)` warns too.
 
-Verifiers print protocol JSON, as single-turn ones do (see
-[verifiers](../authoring/verifiers.md)). A score only counts if the verifier exits
+Verifiers print protocol JSON, with or without a `__main__` block. In a single-turn
+environment, a verifier needs that block to print it, or it returns its result (see [verifier
+shapes](../authoring/verifiers.md#verifier-shapes)). A score only counts if the verifier exits
 cleanly (0, or 1 for a failed run), and a score printed before a crash is never kept. A
 verifier that crashes, or that a signal kills, before it opens a file in the agent's work
 directory or starts the agent's code has no verdict; after that it was handling the agent's

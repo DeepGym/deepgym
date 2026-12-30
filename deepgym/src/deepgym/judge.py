@@ -53,6 +53,7 @@ from deepgym.local_reads import (
     system_trees,
 )
 from deepgym.models import Environment
+from deepgym.no_result import gives_no_result
 from deepgym.sandboxes.setpriv import READ_CAPS, drop_to
 from deepgym.solution_runtime import _NOT_ALONE, LOOPBACK_UP, _cpus, lock_over_forks
 from deepgym.verifier_template import prepare_verifier, reports, run_first
@@ -175,8 +176,10 @@ class JudgeJob(BaseModel):
         # The support files dict can still change, and model_copy(update=) runs no checks.
         env.check_verifier_source()
         reference = env.reference_solution_path
+        source, mode = env.verifier_source, env.verifier_mode
+        no_result = gives_no_result(source, mode, env.support_files)
         return cls(
-            verifier=prepare_verifier(env.verifier_source, env.verifier_mode),
+            verifier=prepare_verifier(source, mode, no_result=no_result),
             solution=model_output,
             test_cases=env.test_cases,
             support_files=env.support_files,

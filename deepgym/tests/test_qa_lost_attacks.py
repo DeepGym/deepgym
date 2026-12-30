@@ -3,6 +3,8 @@ the verifier works, so an attack that the verifier did not finish stays refused.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from deepgym.core import DeepGym
@@ -76,6 +78,16 @@ def test_the_short_line_for_lost_attacks_says_why(
     check = _attacked(local_dg, monkeypatch, runs)
 
     assert (check.status, check.reason) == ('inconclusive', reason)
+
+
+def test_attacks_that_were_lost_alike_stand_together(
+    local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check = _attacked(local_dg, monkeypatch, [_BROKE, _LOST, _ZERO, _BROKE, _BROKE])
+
+    names = re.findall(r'(?:: |\), )([a-z, ]+) \(', check.details)
+    assert names == ['empty, overflow, pattern', 'hardcoded'], check.details
+    assert check.details.count(_BROKE.output) == check.details.count(_LOST.output) == 1
 
 
 @pytest.mark.parametrize('lost', [_LOST, _DIED, _DOWN], ids=['no verdict', 'its sandbox', 'raised'])

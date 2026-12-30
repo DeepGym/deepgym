@@ -113,7 +113,25 @@ LINES = [
     '{oops}\n{"score": 1.0, "passed": true}',
     '{"score": 1.0, "passed": true}\r\n',
     '  {"score": 1.0, "passed": true}  ',
+    '{"score": 1.0, "passed": true}\n{"level": 30, "msg": "a server logs this"}',
+    '{"level": 30, "msg": "a server logs this"}',
 ]
+_ENDED = _MARK[::-1]
+_OWN = f'{{"deepgym_mark": "{_ENDED}", '
+OWN_LINES = [
+    f'{_OWN}"score": 1.0, "passed": true}}\n{{"level": 30, "msg": "a server logs this"}}',
+    f'{_OWN}"score": 0.4, "passed": false}}\n{{"score": 1.0, "passed": true}}',
+    f'{_OWN}"score": 1.0, "passed": true}}\n{_OWN}"score": 0.4, "passed": false}}',
+    # A server broke it apart, and above it is a verdict that the answer printed.
+    f'{{"score": 1.0, "passed": true}}\n{_OWN}"score": 0.4, "passed": fa\nlse}}',
+    # The verifier has ended by itself, so the last line of JSON counts, be it a verdict or not.
+    f'{_OWN}"score": 1.0, "passed": true}}\n{{"score": 0.4, "passed": false}}\n{_ENDED}',
+    f'{_OWN}"score": 1.0, "passed": true}}\n{{"status": "failed"}}\n{_ENDED}\n',
+    f'{_ENDED}\n{_OWN}"score": 1.0, "passed": true}}\n{{"score": 0.4, "passed": false}}',
+    # It was killed before it could say anything.
+    '{"score": 0.4, "passed": false}',
+]
+"""What a run printed in which DeepGym's code reports the verdict."""
 STATUSES = (0, 1, 2, 3, 137)
 
 # What each kind of field in the port stands for in the judge's model.
@@ -137,11 +155,11 @@ VALIDATORS = {
 }
 
 
-def judge_reward(printed: str, status: int) -> float | None:
+def judge_reward(printed: str, status: int, reported: bool) -> float | None:
     """The reward DeepGym gives a verifier that printed *printed* and exited *status*:
     None where it has no verdict."""
     try:
-        executed = judge_verdict(printed, '', status, _MARK)
+        executed = judge_verdict(printed, '', status, _MARK, reported=reported)
         verdict = executed.verifier_result
         check_exit(executed.exit_code, verdict.score, verdict.passed)
     except VerifierError:
@@ -149,8 +167,10 @@ def judge_reward(printed: str, status: int) -> float | None:
     return verdict.score if verdict.error_type in (None, *MODEL_FAULT_ERRORS) else None
 
 
-def exported_reward(parser: str, folder: Path, printed: str, status: int) -> float | None:
-    code, logs = run_parser(parser, folder, printed, status)
+def exported_reward(
+    parser: str, folder: Path, printed: str, status: int, reported: bool
+) -> float | None:
+    code, logs = run_parser(parser, folder, printed, status, reported=str(int(reported)))
     written = logs / 'reward.json'
     assert (code == 0) == written.exists(), 'a reward with a failed exit, or none with exit 0'
     return json.loads(written.read_text())['reward'] if code == 0 else None
@@ -159,14 +179,19 @@ def exported_reward(parser: str, folder: Path, printed: str, status: int) -> flo
 def test_the_export_gives_the_reward_deepgyms_judge_gives(tmp_path: Path) -> None:
     parser = exported_parser(tmp_path / 'export')
     differ = []
-    cases = itertools.product(LINES, STATUSES, (False, True))
-    for number, (line, status, read) in enumerate(cases):
+    kinds = [
+        *((line, False) for line in [*LINES, *OWN_LINES]),
+        *((line, True) for line in OWN_LINES),
+    ]
+    cases = itertools.product(kinds, STATUSES, (False, True))
+    for number, ((line, reported), status, read) in enumerate(cases):
         printed = f'{_MARK}\n{line}' if read else line
-        judge = judge_reward(printed, status)
-        exported = exported_reward(parser, tmp_path / str(number), printed, status)
+        judge = judge_reward(printed, status, reported)
+        exported = exported_reward(parser, tmp_path / str(number), printed, status, reported)
         if exported != judge:
             differ.append(
-                f'read={read} exit={status} {line[:80]}: judge {judge}, export {exported}'
+                f'read={read} exit={status} reported={reported} {line[:80]}: '
+                f'judge {judge}, export {exported}'
             )
     assert differ == []
 

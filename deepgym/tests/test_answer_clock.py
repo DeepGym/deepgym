@@ -206,7 +206,7 @@ def _patch(box: FakeSandbox) -> None:
 def test_a_grade_is_there_before_the_sandbox_goes(
     monkeypatch: pytest.MonkeyPatch, run: Callable[[FakeSandbox], None]
 ) -> None:
-    monkeypatch.setattr('deepgym.sandbox.parse_wrapped_output', lambda *output: _GRADE)
+    monkeypatch.setattr('deepgym.sandbox.parse_wrapped_output', lambda *output, **kind: _GRADE)
     monkeypatch.setattr('deepgym.benchmark_envs._parse_runner_output', lambda *output: _GRADE)
     clock, seen = AnswerClock(), []
     box = FakeSandbox(True, [('useradd', '0 999 987 /usr/bin/python3 0 -cap_0')])

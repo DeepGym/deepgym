@@ -119,7 +119,7 @@ status=$?
 fi
 {{ {kill_solver}; }} 2>/dev/null
 cp {verdict} /logs/verifier/verifier.out
-/usr/bin/env -i PATH={path} python3 -I - {verdict} "$status" "${{run_uuid//-/}}" <<'EOF'
+/usr/bin/env -i PATH={path} python3 -I - {verdict} "$status" "${{run_uuid//-/}}" {reported} <<'EOF'
 {reward_script}
 EOF
 """
@@ -256,6 +256,7 @@ def verifier_folder(
         limit=job.timeout + DEADLINE_GRACE_S,
         read_caps=READ_CAPS,
         kill_solver=_with_caps(shlex.join([*solver, 'sh', '-c', 'kill -9 -1'])),
+        reported=int(job.reported),
         reward_script=Path(reward_script.__file__).read_text().rstrip('\n'),
     )
     return files

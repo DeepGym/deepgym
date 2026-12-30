@@ -32,6 +32,8 @@ ResolvedMode = Literal['script', 'verify_function', 'body']
 # The kinds of node that a string can be; the last one is new in Python 3.14.
 _STRINGS = (ast.Constant, ast.JoinedStr, getattr(ast, 'TemplateStr', ast.JoinedStr))
 
+# Session gyms keep this text (see as_session_env), and traces and screens hold its hash. So it
+# never changes. What a run needs to be different goes into _OWN_REPORT.
 _REPORT = textwrap.dedent('''\
     import json as _dg_json
     import math as _dg_math
@@ -144,6 +146,9 @@ _REPORT = textwrap.dedent('''\
         _dg_os._exit(exit_code)
 ''')
 
+_OWN_REPORT = _REPORT.replace('print(', '_dg_say(')
+"""What :func:`guard_crashes` puts in its place, so the host knows the line it prints."""
+
 _BODY_TEMPLATE = '''\
 {future}#!/usr/bin/env python3
 """DeepGym verifier wrapper. Ensures structured JSON output."""
@@ -186,6 +191,8 @@ if __name__ == "__main__":
 # the hook prints the last protocol line. SystemExit raised from an excepthook still runs
 # atexit handlers; a deliberate sys.exit() never reaches it.
 _CRASH_GUARD = '''\
+import atexit as _dg_atexit
+import fcntl as _dg_fcntl
 import json as _dg_json
 import os as _dg_os
 import sys as _dg_sys
@@ -194,7 +201,7 @@ import traceback as _dg_traceback
 
 # The run's limit starts here. What a busy machine took to start this process is not its time. It
 # is taken out, as a child that multiprocessing spawns runs these lines again: it has what is left.
-_dg_first = "DEEPGYM_LIMIT" in _dg_os.environ
+_dg_first = "DEEPGYM_LIMIT" in _dg_os.environ and _dg_os.getpid()
 if _dg_first:
     _dg_limit, _dg_began = float(_dg_os.environ.pop("DEEPGYM_LIMIT")), _dg_time.time()
     _dg_os.environ["DEEPGYM_BEGAN"] = str(_dg_began)
@@ -275,6 +282,8 @@ def _dg_audit(event, args):
     on one (an absolute path of the policy's among its program and arguments), as
     consulting it."""
     global _dg_touched
+    if event == "os.exec":
+        _dg_end()  # Another program takes the verifier's place.
     if _dg_touched or not _dg_policy:
         return
     if event in _dg_reads:
@@ -314,6 +323,52 @@ def _dg_formatting_a_trace():
 
 
 _dg_sys.addaudithook(_dg_audit)
+_dg_reports = False  # True for a function and a body, until the host has their verdict or end.
+
+
+def _dg_mark():
+    """What the host knows DeepGym's own line by, among all that the programs of a function or a
+    body print: the run's mark, reversed, as by itself it says that the policy's output is in play.
+    "" where there is no such line to print: in a script, in a process that the verifier started."""
+    own = _dg_reports and _dg_os.getpid() == _dg_first
+    return _dg_told.get("DEEPGYM_CONSULTED", "")[::-1] if own else ""
+
+
+def _dg_say(line):
+    """Print *line*, the JSON of a verdict after a line break, with the mark in it, and flush it.
+
+    A long line that fills the pipe waits there, and what a server prints meanwhile breaks it apart.
+    So on Linux the pipe gets room for 1 MB first. The mark is where a break is least likely."""
+    global _dg_reports
+    if _dg_mark():
+        line = line.replace("{", '{"deepgym_mark": "' + _dg_mark() + '", ', 1)
+    try:
+        _dg_fcntl.fcntl(1, 1031, 1 << 20)  # F_SETPIPE_SZ, which Python names since 3.10.
+    except OSError:
+        pass  # It is no pipe, or this is no Linux.
+    print(line + "\\n", end="", flush=True)
+    _dg_reports = False
+
+
+def _dg_end(at_exit=False):
+    """Tell the host that the verifier ends without a result for DeepGym's code to print. Then its
+    last line of JSON is the verdict, as for a script, and no line counts for its mark.
+
+    Written as in _dg_announce. What the verifier has not flushed yet can be the rest of a line. It
+    comes first *at_exit*, where Python prints it anyway. Elsewhere it is lost, as ever."""
+    global _dg_reports
+    mark, _dg_reports = _dg_mark(), False
+    if not mark:
+        return
+    if at_exit:
+        try:
+            _dg_sys.stdout.flush()
+        except (AttributeError, OSError, ValueError):
+            pass  # It has no stdout, or has closed it.
+    try:
+        _dg_os.write(1, ("\\n" + mark + "\\n").encode())
+    except OSError:
+        _dg_os._exit(2)  # as in _dg_crashed
 
 
 def _dg_consulted():
@@ -362,7 +417,7 @@ def _dg_crashed(kind, value, tb):
     output = {"schema_version": "1.0", "score": 0.0, "passed": False, "truncated": False}
     try:
         # On a line of its own, even after a partial line the verifier left unterminated.
-        print("\\n" + _dg_json.dumps({**output, **report}), flush=True)
+        _dg_say("\\n" + _dg_json.dumps({**output, **report}))
     except (OSError, ValueError):
         _dg_os._exit(2)  # no verdict line can get out, so nothing printed before counts
     try:
@@ -376,6 +431,21 @@ def _dg_crashed(kind, value, tb):
 
 _dg_sys.excepthook = _dg_crashed
 '''
+
+# Only in a function or a body. Instead of returning its result, it may print a verdict itself and
+# end, in one of three ways: as every program does, by os._exit, or by os.exec (see _dg_audit).
+_OWN_END = """\
+_dg_reports = True
+_dg_atexit.register(_dg_end, True)
+
+
+def _dg_exit(status, _exit=_dg_os._exit):
+    _dg_end()
+    _exit(status)
+
+
+_dg_os._exit = _dg_exit
+"""
 
 
 NOT_PYTHON = (SyntaxError, ValueError, MemoryError, RecursionError)
@@ -522,7 +592,8 @@ def guard_crashes(source: str, prelude: str = '') -> str:
     relative to the script behave as before.
     """
     future, rest = split_future_imports(source)
-    return f'{future}{_CRASH_GUARD}{prelude}{rest}'
+    own_end = _OWN_END if reports(source) else ''
+    return f'{future}{_CRASH_GUARD}{own_end}{prelude}{rest.replace(_REPORT, _OWN_REPORT)}'
 
 
 def run_first(script: str, lines: str) -> str:
@@ -550,6 +621,13 @@ def render_verifier(source: str, mode: VerifierMode = 'auto') -> str:
     if resolved == 'verify_function':
         return _VERIFY_FUNCTION_TEMPLATE.format(source=source.rstrip(), report=_REPORT)
     return source
+
+
+def reports(script: str) -> bool:
+    """Whether DeepGym's code prints the verdict of *script*, one from :func:`render_verifier` or
+    :func:`guard_crashes`. It does for a function or a body, while a verifier that is a script
+    prints its own."""
+    return _REPORT in script or _OWN_REPORT in script
 
 
 def prepare_verifier(source: str, mode: VerifierMode = 'auto') -> str:

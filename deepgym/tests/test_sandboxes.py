@@ -1403,8 +1403,15 @@ class ShellSandbox(FakeSandbox):
         return ExecResult(*_run_as_provider(['sh', '-c', command], *self.streams))
 
 
-def test_judge_parses_stdout_only_and_keeps_stderr(tmp_path: Path) -> None:
-    executed = run_judge_in_sandbox(ShellSandbox(tmp_path, _PASS, _FAIL), _JOB)
+_OWN_THEN_A_LOG = f"""\
+{{"deepgym_mark": "{_JOB.consulted_mark[::-1]}", "score": 1.0, "passed": true}}
+{{"level": 30, "msg": "a server that the verifier started logs this"}}"""
+_STDOUTS = pytest.mark.parametrize('stdout', [_PASS, _OWN_THEN_A_LOG], ids=['plain', 'own'])
+
+
+@_STDOUTS
+def test_judge_parses_stdout_only_and_keeps_stderr(tmp_path: Path, stdout: str) -> None:
+    executed = run_judge_in_sandbox(ShellSandbox(tmp_path, stdout, _FAIL), _JOB)
 
     assert (executed.verifier_result.score, executed.verifier_result.passed) == (1.0, True)
     assert executed.stderr == _FAIL
@@ -1457,7 +1464,8 @@ def _async_daytona_box(process: object) -> types.SimpleNamespace:
     return types.SimpleNamespace(process=process, fs=Files())
 
 
-def test_async_daytona_judge_parses_stdout_only(tmp_path: Path) -> None:
+@_STDOUTS
+def test_async_daytona_judge_parses_stdout_only(tmp_path: Path, stdout: str) -> None:
     from deepgym.async_core import AsyncDeepGym
 
     class Process:
@@ -1469,7 +1477,7 @@ def test_async_daytona_judge_parses_stdout_only(tmp_path: Path) -> None:
             if 'id -u' in command:  # an image whose default user is root
                 return types.SimpleNamespace(exit_code=0, result='root')
             # Daytona runs no shell of its own and returns one stream.
-            code, output = _run_as_provider(shlex.split(command), tmp_path, _PASS, _FAIL)
+            code, output = _run_as_provider(shlex.split(command), tmp_path, stdout, _FAIL)
             return types.SimpleNamespace(exit_code=code, result=output)
 
     client = AsyncDeepGym(mode='local')

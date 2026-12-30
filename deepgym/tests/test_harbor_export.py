@@ -220,18 +220,20 @@ def exported_parser(folder: Path) -> str:
     return rest.split('\nEOF\n', 1)[0]
 
 
-def run_parser(parser: str, folder: Path, verdict: str, status: int) -> tuple[int, Path]:
+def run_parser(
+    parser: str, folder: Path, verdict: str, status: int, *, reported: str = '0'
+) -> tuple[int, Path]:
     """Run *parser* as test.sh does, with ``python3 -I`` from a work dir with a decoy
     json.py. *verdict* is what the grade printed: ``_MARK`` in it says the verifier read
-    the agent's work. Returns the parser's exit code and the folder it writes reward.json
-    to."""
+    the agent's work. *reported* is '1' if DeepGym's code printed the verdict. Returns the
+    parser's exit code and the folder it writes reward.json to."""
     logs, workdir = folder / 'logs', folder / 'app'
     logs.mkdir(parents=True)
     workdir.mkdir()
     (workdir / 'json.py').write_text('raise SystemExit("decoy json imported")\n')
     (folder / 'verdict.out').write_text(verdict + '\n')
     done = subprocess.run(
-        [sys.executable, '-I', '-', str(folder / 'verdict.out'), str(status), _MARK],
+        [sys.executable, '-I', '-', str(folder / 'verdict.out'), str(status), _MARK, reported],
         input=parser.replace('/logs/verifier', str(logs)),
         cwd=workdir,
         capture_output=True,

@@ -14,9 +14,16 @@ from deepgym.factory.scaffold import KINDS, scaffold
 from deepgym.harbor import export_environment
 from deepgym.harbor.export_parts import WORKDIR
 from deepgym.judge import SANDBOX_ROOT
+from deepgym.models import Environment, VerifierMode
 from deepgym.registry import load_environment_dir
 from tests.test_envs_smoke import ENVS_DIR
 from tests.test_harbor_export import _MARK, run_parser
+from tests.test_verdict_line import (
+    READS_AND_PRINTS,
+    SAYS_IT_PASSED,
+    STARTS_A_SEARCH,
+    ends_itself,
+)
 
 _GYMS = [
     folder.relative_to(ENVS_DIR).as_posix()
@@ -57,8 +64,11 @@ def _reward(task: Path, place: Path, *, solved: bool) -> float:
     not_here = ('export', 'DEEPGYM_ISOLATION=')
     variables = [here(word) for word in shlex.split(given) if not word.startswith(not_here)]
     graded = bash(shlex.split(command)[-1], *variables, f'DEEPGYM_CONSULTED={_MARK}')
-    parser = test_sh.rsplit(" <<'EOF'\n", 1)[1].split('\nEOF\n', 1)[0]
-    code, logs = run_parser(parser, place / 'parser', graded.stdout, graded.returncode)
+    before, _, parser = test_sh.rpartition(" <<'EOF'\n")
+    parser, reported = parser.split('\nEOF\n', 1)[0], before[-1]
+    code, logs = run_parser(
+        parser, place / 'parser', graded.stdout, graded.returncode, reported=reported
+    )
     assert code == 0, graded.stdout + graded.stderr
     return json.loads((logs / 'reward.json').read_text())['reward']
 
@@ -70,6 +80,32 @@ def test_an_exported_gym_pays_its_own_solution_and_no_idle_agent(tmp_path: Path,
 
     assert _reward(task, tmp_path / 'solved', solved=True) == 1.0
     assert _reward(task, tmp_path / 'idle', solved=False) == 0.0
+
+
+_WRONG, _NO_VERDICT = '{"score": 0.0, "passed": false}', '{"status": "failed"}'
+
+
+@pytest.mark.parametrize(
+    ('mode', 'code', 'reward'),
+    [
+        *(
+            pytest.param(mode, ends_itself(last, how), 0.0, id=f'{mode}-{how}')
+            for mode in ('script', 'body', 'verify_function')
+            for last, how in ((_WRONG, 'another-program'), (_NO_VERDICT, 'os._exit'))
+        ),
+        pytest.param('auto', READS_AND_PRINTS, 0.0, id='what-verify-returns'),
+        pytest.param('auto', STARTS_A_SEARCH.replace('WHAT', '0.5'), 0.5, id='with-a-server'),
+    ],
+)
+def test_an_exported_task_pays_by_the_verifiers_own_word(
+    tmp_path: Path, mode: VerifierMode, code: str, reward: float
+) -> None:
+    env = Environment(name='made', task='t', verifier_code=code, verifier_mode=mode)
+    task = export_environment(env, tmp_path / 'tasks')
+    (files := task / 'environment' / 'files').mkdir()
+    (files / 'solution.py').write_text(SAYS_IT_PASSED)
+
+    assert _reward(task, tmp_path / 'run', solved=False) == reward
 
 
 @pytest.mark.parametrize('end', ['', '\n', '\n\n\n', '\n \n \n'])

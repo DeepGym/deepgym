@@ -2,8 +2,9 @@
 
 A Harbor verifier has no deepgym, so ``tests/test.sh`` runs this file's source in an
 isolated Python (see :mod:`deepgym.harbor.export_parts`) on what the environment's verifier
-printed, its exit code and the run's mark. It writes the reward DeepGym would give, or
-none. The rules are ported from, and kept beside, :func:`deepgym.sandbox.judge_verdict`,
+printed, its exit code, the run's mark and whether DeepGym's code reported the verdict. It writes
+the reward DeepGym would give, or none. The rules are ported from, and kept beside,
+:func:`deepgym.sandbox.judge_verdict`, :func:`deepgym.sandbox.own_verdict`,
 :func:`deepgym.models.checked_score`, :class:`deepgym.models.VerifierResult` and
 :func:`deepgym.sandbox.check_exit`. ``tests/test_harbor_reward_parity.py`` runs this and
 DeepGym's judge on one table of cases and checks they give the same reward in every one.
@@ -73,21 +74,22 @@ class BadScoreError(Exception):
     """A score that is not a reward (DeepGym's ``InvalidScoreError``)."""
 
 
-def reward(printed: str, status: int, mark: str) -> tuple[float | None, str]:
+def reward(printed: str, status: int, mark: str, reported: bool) -> tuple[float | None, str]:
     """Return the reward of a verifier that printed *printed* and exited *status*, or None
     for no verdict, and why.
 
     Once the verifier has read the agent's work (*mark* in its output), an abnormal end, a
     missing verdict or a bad score is the agent's doing: reward 0. Before that it is the
     verifier's own failure. The exit code must back the verdict, and a reported error that
-    is not the model's own fault carries no reward.
+    is not the model's own fault carries no reward. A verdict that DeepGym's code *reported* is
+    that code's own line.
     """
     read = mark in printed
     agents_zero = f"reward 0: the verifier ended with exit {status} after it read the agent's work"
     if read and status not in (0, 1, 2):
         return 0.0, agents_zero
     try:
-        verdict = _verdict(printed)
+        verdict = _verdict(_own_verdict(printed, mark) if reported else printed)
     except (BadScoreError, NoVerdictError) as exc:
         if read:
             return 0.0, agents_zero
@@ -98,6 +100,17 @@ def reward(printed: str, status: int, mark: str) -> tuple[float | None, str]:
     if verdict.get('error_type') not in (None, *MODEL_FAULTS):
         return None, f'no reward: the verifier reported {verdict["error_type"]}'
     return score, f'reward {score}'
+
+
+def _own_verdict(printed: str, mark: str) -> str:
+    """The last line that starts with *mark* reversed, be it readable or not. All of *printed* if
+    there is none, or if that mark stands on a line of its own too, as when the verifier ended by
+    itself."""
+    own = mark[::-1]
+    _, found, line = printed.rpartition(f'{{"deepgym_mark": "{own}", ')
+    if not found or own in printed.splitlines():
+        return printed
+    return '{' + line.partition('\n')[0]
 
 
 def _verdict(printed: str) -> dict[str, object]:
@@ -236,9 +249,9 @@ _READERS: dict[str, Callable[[object], object]] = {
 }
 
 
-def main(verdict_file: str, status: str, mark: str) -> None:
+def main(verdict_file: str, status: str, mark: str, reported: str) -> None:
     with open(verdict_file, errors='replace') as file:
-        score, why = reward(file.read(), int(status), mark)
+        score, why = reward(file.read(), int(status), mark, reported == '1')
     if score is None:
         sys.exit(why)
     print(why)

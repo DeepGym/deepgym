@@ -262,6 +262,9 @@ Verifiers print JSON to stdout:
 - `score` is in [0, 1], and `passed` is true or false. A script has to print both. Optional
   fields: `reward_components` (shaped rewards such as `{"correctness": 0.8}`), `metrics`,
   `truncated` and `error_type`.
+- The last JSON line that a script prints is its verdict. If a program that your script starts
+  logs in JSON, give it `stdout=subprocess.DEVNULL` or a file. A `verify` function or a body
+  that returns its result needs neither.
 - `cases` tells you which tests passed and failed, so your training loop gets a denser
   signal than 0 or 1. A failed case without an explicit `score` counts 0.
 - Exit codes back the result: 0 passed, 1 failed (it keeps its partial score but can't

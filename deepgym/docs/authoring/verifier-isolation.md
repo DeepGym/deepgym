@@ -99,7 +99,7 @@ judge's files, so this mode is for code that isn't adversarial.
 ## Which reward hacks this blocks
 
 - **A fake score line**: the solution's stdout is not the verdict channel, and only the
-  judge's last JSON line counts.
+  judge's verdict counts.
 - **Patching the verifier**: the solution never imports or edits the judge's module; the
   process is separate and its files are unreadable.
 - **An object that equals everything**: comparison happens in the judge, on plain data, so a

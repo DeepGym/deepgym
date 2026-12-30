@@ -530,7 +530,13 @@ class AsyncDeepGym:
             # A failed call returns nothing the verifier printed, so even a sandbox that died
             # can't be shown to have died after the solution started: no verdict.
             raise SandboxError(f'Verifier execution failed: {exc}') from exc
-        return parse_wrapped_output(response.output, marker, response.exit_code, job.consulted_mark)
+        return parse_wrapped_output(
+            response.output,
+            marker,
+            response.exit_code,
+            job.consulted_mark,
+            reported=job.reported,
+        )
 
     async def _cleanup_sandbox(self, sandbox: Sandbox) -> bool:
         """Safely destroy a sandbox, swallowing errors.

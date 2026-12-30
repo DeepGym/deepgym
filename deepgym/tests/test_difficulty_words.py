@@ -80,6 +80,7 @@ def test_a_gym_that_says_nothing_keeps_its_hash(tmp_path: Path, kind: Kind) -> N
 
 
 _MADE = {'task': 'Print 1.', 'verifier_code': 'return 1.0'}
+_WITH_A_FUNCTION = {**_MADE, 'verifier_code': 'def verify(path):\n    return 1.0\n'}
 
 
 @pytest.mark.parametrize(
@@ -93,6 +94,7 @@ _MADE = {'task': 'Print 1.', 'verifier_code': 'return 1.0'}
         (APIEnvironment(**_MADE).to_environment(), 'b2d14db19a52b63f'),
         (environment_from_dict(environment_to_dict(Environment(**_MADE))), 'b2d14db19a52b63f'),
         (HarborEnvironment.from_dir(HELLO), '18679d5b529dcf5e'),
+        (as_session_env(Environment(**_WITH_A_FUNCTION)), '1e3768be4707be40'),
     ],
 )
 def test_each_hash_is_the_one_that_0_8_23_made(env: Environment, by_0_8_23: str) -> None:

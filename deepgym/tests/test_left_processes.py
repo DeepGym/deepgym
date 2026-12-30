@@ -106,6 +106,16 @@ async def test_what_it_left_running_may_print_the_verdict(tmp_path: Path, kind: 
 
 
 @pytest.mark.parametrize('kind', ['sync', 'async', 'session'])
+async def test_nobody_waits_for_a_verdict_after_the_verifiers_own_json(
+    tmp_path: Path, kind: str
+) -> None:
+    late = [sys.executable, '-c', f'import json, time; time.sleep(1); {_verdict(1)}']
+    verifier = _leaves(late, 'print(json.dumps({"status": "failed"}))', stderr=subprocess.DEVNULL)
+    with pytest.raises(VerifierError, match='only status'):
+        await _run(kind, verifier, tmp_path / 'pid')
+
+
+@pytest.mark.parametrize('kind', ['sync', 'async', 'session'])
 async def test_without_a_verdict_only_what_is_in_its_group_is_waited_for(
     tmp_path: Path, kind: str
 ) -> None:

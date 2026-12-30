@@ -55,7 +55,7 @@ from deepgym.local_reads import (
 from deepgym.models import Environment
 from deepgym.sandboxes.setpriv import READ_CAPS, drop_to
 from deepgym.solution_runtime import _NOT_ALONE, LOOPBACK_UP, lock_over_forks
-from deepgym.verifier_template import prepare_verifier, run_first
+from deepgym.verifier_template import prepare_verifier, reports, run_first
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +170,11 @@ class JudgeJob(BaseModel):
             patch_driver=reference is not None and reference.suffix == '.diff',
             own_folders=env.own_folders,
         )
+
+    @property
+    def reported(self) -> bool:
+        """Whether DeepGym's code prints the verdict, for a function or a body, not the verifier."""
+        return reports(self.verifier)
 
     @property
     def host_timeout(self) -> int:

@@ -94,6 +94,17 @@ def test_every_verifier_shape_grades_the_answer_file(local_dg: DeepGym, source: 
     assert wrong.has_verdict and wrong.passed is False
 
 
+@pytest.mark.parametrize(('answer', 'score'), [('42', 1.0), ('41', 0.0)])
+def test_a_gym_that_an_older_release_saved_is_graded_as_a_new_one(
+    local_dg: DeepGym, answer: str, score: float
+) -> None:
+    """0.8.28 saved this one. Its verifier leaves a server running that logs in JSON."""
+    saved = Path(__file__).parent / 'fixtures/session_gym_0_8_28.json'
+    env = MultiTurnEnvironment.model_validate_json(saved.read_text())
+    result = episode(env, _write(answer), local_dg)
+    assert (result.score, result.error_type) == (score, None)
+
+
 @pytest.mark.parametrize('first', ['', 'import os; os.environ.clear(); '], ids=['', 'cleared'])
 def test_case_timeout_carries_over(local_dg: DeepGym, first: str) -> None:
     """Also if the verifier clears its environment."""

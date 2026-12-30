@@ -240,7 +240,12 @@ def split_wrapped_output(output: str, marker: str) -> tuple[str, str]:
 
 
 def parse_wrapped_output(
-    output: str, marker: str, exit_code: int, consulted_mark: str | None = None
+    output: str,
+    marker: str,
+    exit_code: int,
+    consulted_mark: str | None = None,
+    *,
+    reported: bool = False,
 ) -> ExecutionResult:
     """Parse the verdict from the stdout of a command wrapped by :func:`wrap_stderr`, as
     :func:`judge_verdict` does.
@@ -251,11 +256,16 @@ def parse_wrapped_output(
         VerifierError: If stdout has no protocol JSON before the solution started.
     """
     stdout, stderr = split_wrapped_output(output, marker)
-    return judge_verdict(stdout, stderr, exit_code, consulted_mark)
+    return judge_verdict(stdout, stderr, exit_code, consulted_mark, reported=reported)
 
 
 def judge_verdict(
-    stdout: str, stderr: str, exit_code: int, consulted_mark: str | None = None
+    stdout: str,
+    stderr: str,
+    exit_code: int,
+    consulted_mark: str | None = None,
+    *,
+    reported: bool = False,
 ) -> ExecutionResult:
     """Parse the verdict a judge printed on *stdout*.
 
@@ -267,6 +277,9 @@ def judge_verdict(
     So is an invalid score printed then, as the verifier template rules for a verifier
     function: the score came from the solution's output. Before then, it has no verdict.
 
+    The verdict is the last line of JSON. But if it was *reported* by DeepGym's code, for a function
+    or a body, it is that code's own line, whatever else was printed (see :func:`own_verdict`).
+
     Raises:
         InvalidScoreError: If the score is NaN, infinite, or outside [0, 1] before the
             solution started.
@@ -277,7 +290,10 @@ def judge_verdict(
         details = f'The judge ended abnormally (exit {exit_code}) after the solution ran'
         return _judged_zero(details, 'solution_error', {'verifier_exit_code': exit_code})
     try:
-        verdict = parse_verifier_output(stdout.strip(), f'exit_code={exit_code} stderr: {stderr!r}')
+        printed = own_verdict(stdout, consulted_mark) if reported and consulted_mark else stdout
+        verdict = parse_verifier_output(
+            printed.strip(), f'exit_code={exit_code} stderr: {stderr!r}'
+        )
     except VerifierError as exc:  # an InvalidScoreError too
         if not consulted:
             raise
@@ -389,7 +405,13 @@ def run_judge_in_sandbox(sandbox: Sandbox, job: JudgeJob) -> ExecutionResult:
         # The provider couldn't run the command or report back: an outage, not a verdict.
         raise SandboxError(f'Verifier execution failed: {exc}') from exc
     # Exit codes 0 (passed) and 1 (failed) are normal verifier outcomes, so parse regardless.
-    return parse_wrapped_output(response.output, marker, response.exit_code, job.consulted_mark)
+    return parse_wrapped_output(
+        response.output,
+        marker,
+        response.exit_code,
+        job.consulted_mark,
+        reported=job.reported,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -423,10 +445,16 @@ def parse_verifier_output(stdout: str, context: str = '') -> VerifierResult:
         data['score'] = checked_score(data['score'])
     if missing := [f'"{name}"' for name in ('score', 'passed') if name not in data]:
         found = f'only {", ".join(data)}' if data else 'it is empty'
-        raise VerifierError(
+        message = (
             f'Verifier JSON has no {" and no ".join(missing)}, {found}; print "score" and '
             '"passed", with "passed" true only if the answer solves the task'
         )
+        if {'score', 'passed', 'error_type'}.isdisjoint(data):
+            message += (
+                '. If a program that the verifier starts logs in JSON, give it '
+                'stdout=subprocess.DEVNULL or a file'
+            )
+        raise VerifierError(message)
     try:
         return VerifierResult.model_validate(data)
     except ValueError as exc:
@@ -440,6 +468,21 @@ def _extract_json_line(stdout: str) -> str | None:
         if stripped.startswith('{') and stripped.endswith('}'):
             return stripped
     return None
+
+
+def own_verdict(stdout: str, mark: str) -> str:
+    """Return the verdict that DeepGym's code printed on *stdout* for a function or a body: its
+    line, the last one that starts with *mark* reversed. Nothing else counts then, even if a
+    server's output broke that line apart and nobody can read it.
+
+    Return all of *stdout* if that code said, by the reversed *mark* on a line of its own, that the
+    verifier ended by itself. Its last line of JSON counts then, as for a script. So too if that
+    code said nothing, as after a kill."""
+    own = mark[::-1]
+    _, found, line = stdout.rpartition(f'{{"deepgym_mark": "{own}", ')
+    if not found or own in stdout.splitlines():
+        return stdout
+    return '{' + line.partition('\n')[0]
 
 
 # ---------------------------------------------------------------------------
@@ -498,7 +541,13 @@ class LocalExecutor:
                 raise TimeoutError(f'Local verifier exceeded {job.timeout}s') from exc
             kill_group(proc.pid)
             return answer_graded(
-                judge_verdict(stdout, stderr.strip(), proc.returncode, job.consulted_mark)
+                judge_verdict(
+                    stdout,
+                    stderr.strip(),
+                    proc.returncode,
+                    job.consulted_mark,
+                    reported=job.reported,
+                )
             )
 
 
@@ -556,4 +605,5 @@ class AsyncLocalExecutor:
             stderr.strip(),
             proc.returncode if proc.returncode is not None else -1,
             job.consulted_mark,
+            reported=job.reported,
         )

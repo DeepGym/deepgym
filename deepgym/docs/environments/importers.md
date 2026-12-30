@@ -796,7 +796,9 @@ each start.
 On E2B the agent's commands and the collect hooks also get what the image exports in a start file
 of root's login shell, such as `/root/.bashrc`. Of that, `test.sh` gets only `PATH`, `LANG`,
 `LC_ALL` and `TERM`. On the agent's own machine the folders that such a file adds to `PATH` come
-last there, behind those of `ENV` and the usual ones.
+last there, behind those of `ENV` and the usual ones. On a fresh machine they come first, so a
+`python3` in them goes before one from `ENV`. Tests that need another one activate it in `test.sh`
+or set `PATH` in `[verifier.env]`, which wins.
 
 An agent that runs as `dgagent`, the account that DeepGym makes, goes without a variable that leads
 to a folder closed to it, such as root's home, and without a cache or temporary folder that it can't

@@ -125,7 +125,7 @@ def test_a_template_that_another_process_builds_is_used(
         pytest.param(
             ['', 'other error, ours error', 'other error, ours error'],
             2,
-            r'that did not get ready either \(the error there says why\): what E2B says',
+            'that did not get ready either: what E2B says',
             id='newer ones failed too',
         ),
     ],
@@ -139,6 +139,21 @@ def test_a_build_of_our_own_that_failed_is_an_error_at_once(
     with pytest.raises(SandboxError, match=f'^E2B build requested default vCPU.*{said}'):
         image_template('python:stable')
     assert (e2b.builds, e2b.now) == (builds, 0)
+
+
+@pytest.mark.parametrize(
+    'e2b', [['', *['ours error, other building error'] * 2]], ids=['twice'], indirect=True
+)
+@pytest.mark.parametrize(
+    ('log', 'why'), [(['exit status 3'], 'exit status 3'), ([], 'Build failed')]
+)
+def test_the_error_says_why_the_other_build_failed(e2b: _E2B, log: list[str], why: str) -> None:
+    from deepgym.sandboxes.e2b.images import image_template
+
+    Template.log = log
+    with pytest.raises(SandboxError, match=f'did not get ready either: {why}$'):
+        image_template('python:stable')
+    assert e2b.builds == 2
 
 
 @pytest.mark.parametrize('e2b', [['other building', 'other building']], indirect=True)

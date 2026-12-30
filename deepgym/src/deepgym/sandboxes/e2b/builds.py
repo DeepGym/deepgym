@@ -3,7 +3,10 @@ one, not always the newest, and ends the others. So a process whose build it end
 
 from __future__ import annotations
 
+import re
 import time
+
+from deepgym.exceptions import IncompatibleTaskError
 
 UNSTARTED_S = 300
 """How long another process may take to start a build that it asked for, which it does once E2B has
@@ -11,6 +14,28 @@ its files. After that the process counts as gone."""
 _BUILD_S = 3600
 """How long another process's build may run. E2B itself ends one after an hour."""
 _LIVE = ['ready', 'building', 'waiting']
+# E2B's own setup says so at its end. A RUN line that fails like this is the Dockerfile's fault.
+_HELD_BACK = re.compile(r'provisioning.*\nE: Held packages were changed', re.S)
+_held_back: set[str] = set()
+"""The templates of which a build of this process ended so. Any other build would, too."""
+
+
+def refuse_held_back(name: str, failure: Exception | None = None) -> None:
+    """Refuse the template *name* if its image holds back a package that E2B has to update, by the
+    *failure* of a build now or of one before.
+
+    Raises:
+        IncompatibleTaskError: That it is so, and what to do.
+    """
+    if _HELD_BACK.search(str(failure)):
+        _held_back.add(name)
+    if name in _held_back:
+        raise IncompatibleTaskError(
+            "E2B can't build this image: E2B's own setup has to update a package that the image "
+            'holds back (apt-mark showhold lists those). That setup runs before every line of the '
+            "Dockerfile, so a RUN line can't release the package. Use a base image in which it is "
+            "released with apt-mark unhold, or, for a task that needs no network, mode='docker'"
+        ) from failure
 
 
 def newest(name: str) -> str | None:
@@ -35,20 +60,40 @@ def live(name: str) -> dict[str, str]:
     return {build.build_id: build.status for build in builds}
 
 
-def state(name: str) -> str | None:
-    """'ready' if a sandbox can start from the template *name*, else 'building' or 'waiting' if one
-    of its builds is, else None."""
-    states = live(name).values()
-    return next((state for state in _LIVE if state in states), None)
+def state(builds: dict[str, str]) -> str | None:
+    """'ready' if a sandbox can start from one of these :func:`live` *builds*, else 'building' or
+    'waiting' if one of them is, else None."""
+    return next((state for state in _LIVE if state in builds.values()), None)
 
 
-def state_after(name: str, unstarted_s: float = 0) -> str | None:
+def _failure(name: str, build: str) -> Exception | None:
+    """What the process gets that asked for this *build* of the template *name*, which failed. None
+    if the template was deleted."""
+    from e2b import BuildException, BuildInfo, Template
+
+    if not Template.exists(name):
+        return None
+    template = Template.get_info(name).template_id
+    reason = Template.get_build_status(BuildInfo(template, build, name, name)).reason
+    return BuildException(reason.message if reason else 'Build failed')
+
+
+def state_after(name: str, unstarted_s: float = 0) -> tuple[str | None, Exception | None]:
     """The :func:`state` of *name* once none of its builds can still get ready, or that took too
-    long: an hour, or *unstarted_s* if no process has started one."""
+    long: an hour, or *unstarted_s* if no process has started one. Then what the last of them that
+    ran meanwhile failed with, if it did.
+
+    Raises:
+        IncompatibleTaskError: It failed as :func:`refuse_held_back` says.
+    """
     begun = time.monotonic()
-    while (now := state(name)) in ('building', 'waiting'):
+    ran = None
+    while (now := state(builds := live(name))) in ('building', 'waiting'):
         limit = _BUILD_S if now == 'building' else unstarted_s
         if time.monotonic() - begun >= limit:
-            break
+            return now, None
+        ran = next((build for build, said in builds.items() if said == 'building'), ran)
         time.sleep(1)
-    return now
+    failure = _failure(name, ran) if ran and now is None else None
+    refuse_held_back(name, failure)
+    return now, failure

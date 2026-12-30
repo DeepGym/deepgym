@@ -6,7 +6,7 @@ import hashlib
 import json
 import sys
 import time
-from collections import Counter
+from collections import Counter, namedtuple
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -165,7 +165,14 @@ class Template:
     @classmethod
     def get_info(cls, name: str) -> SimpleNamespace:
         ready = SimpleNamespace(build_id=name) if name in cls.builds else None
-        return SimpleNamespace(default_build=ready)
+        return SimpleNamespace(default_build=ready, template_id=f'id of {name}')
+
+    @classmethod
+    def get_build_status(cls, build: SimpleNamespace) -> SimpleNamespace:
+        """Of one that failed. E2B wants the template's id here, not its name."""
+        assert build.template_id.startswith('id of ')
+        reason = SimpleNamespace(message='\n'.join(cls.log)) if cls.log else None
+        return SimpleNamespace(reason=reason)
 
     @classmethod
     def list_builds(
@@ -216,5 +223,7 @@ def stub_registry(monkeypatch: pytest.MonkeyPatch) -> Registry:
         raising=False,
     )
     Template.builds, Template.pending, Template.log, Template.failure = {}, None, [], None
-    monkeypatch.setattr(sys.modules['e2b'], 'Template', Template, raising=False)
+    monkeypatch.setattr(sdk, 'Template', Template, raising=False)
+    build = namedtuple('BuildInfo', 'template_id build_id name alias')
+    monkeypatch.setattr(sdk, 'BuildInfo', build, raising=False)
     return registry

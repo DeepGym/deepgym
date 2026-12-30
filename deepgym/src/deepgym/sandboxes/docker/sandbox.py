@@ -74,6 +74,11 @@ class DockerContainer(CliContainer):
             time.sleep(0.05)
         return super()._gone(failed)
 
+    def check_runs(self) -> None:
+        """Not by the listing alone, which has a container until it is cleared up."""
+        if not self._runs():
+            super().check_runs()
+
     def _runs(self) -> bool:
         """Whether the container runs. While Docker clears it up, the answer waits for that."""
         look = ('container', 'inspect', '--format', '{{.State.Running}}', self.id)

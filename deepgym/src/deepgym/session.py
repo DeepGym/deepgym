@@ -151,6 +151,8 @@ _STAGING_DIR = '/opt/deepgym-staging'
 _MAX_COMMAND_LINE = 32 << 10
 # Runs the bash command on its stdin as if it were on the command line, with no input of its own.
 _COMMAND_ON_STDIN = '_command=$(/bin/cat) || exit; exec < /dev/null; eval "$_command"'
+# The exit code of a command that was killed.
+_KILLED = 137
 # Verifier scripts: readable by the verifier user only.
 _VERIFIER_DIR = '/opt/deepgym-verifier'
 # What deepgym_solution notes of the code that it has at work, and the crash guard of what a
@@ -1211,6 +1213,13 @@ class SandboxBackend:
             sandbox.policy_next = True
             answer_next(sandbox)
 
+    def check_runs(self) -> None:
+        """Ask a container whether it still runs (see
+        :meth:`~deepgym.sandboxes.cli.CliContainer.check_runs`). No other sandbox ends with a
+        program of its image's."""
+        if check := getattr(getattr(self, '_sandbox', None), 'check_runs', None):
+            check()
+
     def exec_input(self, command: str, data: str, timeout: float) -> ExecResult:
         """Run *command* as the session user, offline, with *data* on its stdin.
 
@@ -2007,7 +2016,7 @@ class Session:
                 observation = self._observe(
                     output, done=done, exit_code=exit_code, timeout=_remaining(deadline)
                 )
-                reward = self._step_reward(output) if self._env.step_verifier_code else 0.0
+                reward = self._step_reward(action, output) if self._env.step_verifier_code else 0.0
                 open_now.check_not_interrupted()
             except BaseException as exc:
                 # Here an ActionError means the agent's own files blocked the step's output.
@@ -2118,7 +2127,11 @@ class Session:
                         'web_search': self._env.cli_web_search,
                     },
                 )
-                reward = self._step_reward(result.output) if self._env.step_verifier_code else 0.0
+                reward = (
+                    self._step_reward(action, result.output)
+                    if self._env.step_verifier_code
+                    else 0.0
+                )
                 open_now.check_not_interrupted()
                 self._record(action, observation, reward=reward, done=True)
                 return result
@@ -2293,7 +2306,12 @@ class Session:
             reply = self._backend.write_reply(self._reply.encode('utf-8', 'replace'))
             # A reply is output the verifier can read, but never an action in the sandbox.
             (exit_code, stdout, stderr), consulted = self._verify(
-                code, mark, {_FINAL_REPLY_ENV: reply}, acted=acted, replied=bool(self._reply)
+                code,
+                mark,
+                {_FINAL_REPLY_ENV: reply},
+                sent=self._sent(),
+                acted=acted,
+                replied=bool(self._reply),
             )
         except SandboxDiedError as exc:
             if not acted:
@@ -2411,8 +2429,11 @@ class Session:
             if timeout is not None
             else self._env.timeout_per_step
         )
+        if not self._reached and action.action_type not in NON_ACTING:
+            if isinstance(self._backend, SandboxBackend):
+                self._backend.check_runs()
+            self._reached = True
         started = time.monotonic()
-        self._reached = self._reached or action.action_type not in NON_ACTING
         try:
             try:
                 match action.action_type:
@@ -2584,8 +2605,8 @@ class Session:
             metadata=None if exit_code is None else {'exit_code': exit_code},
         )
 
-    def _step_reward(self, output: str) -> float:
-        """Run the step verifier and return its score in [0, 1].
+    def _step_reward(self, action: Action, output: str) -> float:
+        """Run the step verifier on the *output* of *action* and return its score in [0, 1].
 
         Only its stdout counts, so warnings on stderr can't break the plain-float form.
 
@@ -2604,6 +2625,7 @@ class Session:
                 self._env.step_verifier_code,
                 uuid4().hex,
                 {'STEP_OUTPUT_PATH': _STEP_OUTPUT, 'STEP_NUMBER': str(self._step)},
+                sent=self._sent(action),
             )
         except TimeoutError as exc:
             raise VerifierError(f'Step verifier timed out at step {self._step}') from exc
@@ -2644,6 +2666,7 @@ class Session:
         mark: str,
         env: dict[str, str] | None = None,
         *,
+        sent: bool,
         acted: bool = True,
         replied: bool = False,
     ) -> tuple[VerifierOutput, bool]:
@@ -2668,6 +2691,9 @@ class Session:
         judged 0 too (``policy_sandbox_failure``). A reply alone is no action there: then
         the lost output is the provider's failure, and there is no verdict.
 
+        A verifier that was killed before the mark may have ended with its sandbox. So once an
+        action of the agent's was *sent* there, the sandbox is asked whether it still runs.
+
         Returns:
             What the verifier printed, and whether it read the agent's output.
 
@@ -2675,6 +2701,7 @@ class Session:
             VerifierError: If DeepGym couldn't prepare the verifier (see :func:`_guarded`), or
                 it timed out before the mark, failed in any of these ways before the agent
                 acted or replied, or timed out with its output lost before the agent acted.
+            SandboxDiedError: If the sandbox stopped.
         """
         consulted, started = f'\n{mark}\n', f'\n{mark}:start\n'
         timeout = self._env.timeout_per_step
@@ -2705,10 +2732,26 @@ class Session:
             details = f"The verifier was killed (exit {exit_code}) handling the agent's output"
             killed = _judged_zero(details, 'solution_error', {'verifier_exit_code': exit_code})
             return _reported(killed), True
+        if sent and exit_code == _KILLED:
+            self._check_alive()
         if reports(code):
             stdout = own_verdict(stdout, mark).replace(f'\n{mark[::-1]}\n', '')
         stdout = stdout.replace(consulted, '').replace(started, '')
         return VerifierOutput(exit_code, stdout, stderr), read
+
+    def _check_alive(self) -> None:
+        """Run a command that does nothing, which a sandbox that is gone refuses. One that gives
+        no answer proves nothing: the provider may be why.
+
+        Raises:
+            SandboxDiedError: If the sandbox is gone.
+        """
+        try:
+            self._backend.exec('true', 30)
+        except SandboxDiedError:
+            raise
+        except Exception:
+            return
 
     def _failure(self, exc: BaseException) -> RunResult:
         """The result of an episode that *exc* ended once the agent had acted (see
@@ -2724,15 +2767,15 @@ class Session:
         failure after the steps may be the agent's doing (see :meth:`_score`)."""
         return bool(self._trajectory.steps)
 
-    def _sent(self, action: Action) -> bool:
-        """Whether an action of the agent's was sent to the sandbox: *action*, the one the
+    def _sent(self, *applied: Action) -> bool:
+        """Whether an action of the agent's was sent to the sandbox: *applied*, the one the
         step applies, or one on the record. Every type is sent but those in
         :data:`~deepgym.models.NON_ACTING` (a wait, a screenshot, done), and an action the
         environment rejects never goes on the record. Until one is, nothing of the agent's
         reached the sandbox, so a step's failure can't be its doing (see :meth:`_charged`)."""
         return any(
             sent.action_type not in NON_ACTING
-            for sent in (action, *(step for _, step in self._trajectory.steps))
+            for sent in (*applied, *(step for _, step in self._trajectory.steps))
         )
 
     def _charged(self, exc: BaseException) -> BaseException:

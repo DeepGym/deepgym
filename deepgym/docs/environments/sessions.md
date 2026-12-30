@@ -271,6 +271,8 @@ print(json.dumps({'score': float(ok), 'passed': ok}))
 - `run_episode` returns the result a failed step fixed instead of raising.
 - A sandbox that dies under the final verifier scores 0 (`policy_sandbox_failure`) once the
   agent has acted.
+- A run whose container stopped before the agent's first action has no verdict, since the image's
+  own program [can end it](../sandboxes.md#docker-and-apple-container).
 - With `stop_agent_before_grading`, a stop that fails (a process of the agent's is still
   running 10 minutes after it) is the agent's judged 0 once it has acted, unless the
   provider or the network failed; before, it has no verdict.

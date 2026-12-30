@@ -6,12 +6,13 @@ from __future__ import annotations
 import json
 import math
 import subprocess
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from deepgym.exceptions import SandboxDiedError
+from deepgym.exceptions import SandboxDiedError, SandboxUnreachableError
 from deepgym.sandboxes import ExecResult
 from deepgym.sandboxes.docker import DockerContainer, sandbox
 from tests.live_providers import needs_live
@@ -39,13 +40,17 @@ class _Docker:
     def sleep(self, seconds: float) -> None:
         self.now += seconds
 
+    def ends(self) -> None:
+        """The container's main program ends."""
+        self._noticed = self.now + self._notices
+
     def run(self, argv: list[str], **options: object) -> subprocess.CompletedProcess:
         code, said, cleared = 0, '', self._noticed + self._clears
         if argv[1] == 'run':
             self._name = argv[argv.index('--name') + 1]
         elif argv[1] == 'exec':
             code, said = self._code, self.says
-            self._noticed = self.now + self._notices
+            self.ends()
         elif argv[1] == 'ps' and self.now < cleared:
             row = {'Names': self._name, 'Image': 'img', 'State': 'running', 'CreatedAt': ''}
             said = json.dumps(row)
@@ -118,20 +123,53 @@ def test_a_command_keeps_its_result_unless_its_container_cut_it_off(
 @pytest.mark.parametrize(
     ('docker', 'named'),
     [
-        ((137, '', 0, 0, '["/bin/sh", "/my start.sh"]'), "ENTRYPOINT, /bin/sh '/my start.sh', "),
-        ((137, '', 0, 0, 'null'), ''),
-        ((137, '', 0, 0, ''), ''),
-        ((137, '', 0, 0, None), ''),
+        ((1, 'said', 0, 0, '["/bin/sh", "/my start.sh"]'), "/bin/sh '/my start.sh'"),
+        ((1, 'said', 0, 0, 'null'), ''),
+        ((1, 'said', 0, 0, ''), ''),
+        ((1, 'said', 0, 0, None), ''),
     ],
     ids=['one', 'none', 'not known', 'no answer'],
     indirect=['docker'],
 )
 def test_the_images_own_main_program_is_named(docker: _Docker, named: str) -> None:
-    with pytest.raises(SandboxDiedError) as died:
-        DockerContainer(image='img').exec('true')
+    """On the first line: many places show no other."""
+    box = DockerContainer(image='img')
 
-    assert named in str(died.value)
-    assert str(died.value).endswith('turns it off.' if named else ' stopped: ')
+    with pytest.raises(SandboxDiedError) as died:
+        box.exec('true')
+
+    first = (
+        f"stopped. Its main program was the image's ENTRYPOINT, {named}, started with "
+        if named
+        else 'stopped: said'
+    )
+    assert str(died.value).startswith(f'Container {box.id} {first}')
+    assert str(died.value).endswith('turns it off.\nsaid' if named else first)
+
+
+@pytest.mark.parametrize(
+    ('docker', 'ended'),
+    [
+        (
+            (0, '', 0, 0, '["/start.sh"]'),
+            "anything. Its main program was the image's ENTRYPOINT, /s",
+        ),
+        ((0, '', 0, 9), 'Container .* stopped before the agent did anything[.]$'),
+        ((0, '', 0, math.inf), ''),
+    ],
+    ids=['its main program is named', 'much to clear up', 'Docker hangs'],
+    indirect=['docker'],
+)
+def test_a_look_before_the_agents_first_action(docker: _Docker, ended: str) -> None:
+    """Docker's listing still has the container while it clears it up."""
+    box = DockerContainer(image='img')
+    box.check_runs()
+    assert docker.now == 0
+
+    docker.ends()
+
+    with pytest.raises(SandboxUnreachableError, match=ended) if ended else nullcontext():
+        box.check_runs()
 
 
 @pytest.mark.xdist_group('live-containers')

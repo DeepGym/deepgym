@@ -845,7 +845,7 @@ def test_staging_timeout_stops_setup_descendants_before_step_grading(monkeypatch
         if path.endswith('worker.py'):
             now[0] = 2.0
 
-    def grade(output: str) -> float:
+    def grade(action: Action, output: str) -> float:
         assert operations == ['kernel-teardown']
         operations.append('step-grade')
         return 0.0

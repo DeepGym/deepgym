@@ -275,10 +275,23 @@ class CliContainer:
         except SandboxError as exc:
             raise SandboxUnreachableError(f'{self.cli} cannot list containers: {exc}') from exc
 
+    def check_runs(self) -> None:
+        """For right before the agent's first action: until then, the container's end is no doing
+        of the agent's.
+
+        Raises:
+            SandboxUnreachableError: If the container has stopped, or the CLI can't list containers.
+        """
+        if self._gone():
+            said = f'Container {self.id} stopped before the agent did anything.'
+            raise SandboxUnreachableError(f'{said} {self._main_program()}'.rstrip())
+
     def _died(self, printed: str) -> SandboxDiedError:
-        """The error of a command whose container stopped, after it had *printed* so much."""
-        said = '\n'.join(filter(None, (printed.strip(), self._main_program())))
-        return SandboxDiedError(f'Container {self.id} stopped: {said}', printed)
+        """The error of a command whose container stopped, after it had *printed* so much. What
+        the image has to do with it is on the first line: many places show no other."""
+        why = self._main_program()
+        said = '\n'.join(filter(None, (why, printed.strip())))
+        return SandboxDiedError(f'Container {self.id} stopped{"." if why else ":"} {said}', printed)
 
     def _main_program(self) -> str:
         """Why the image itself may be what stopped its container, or '' if it can't be told."""

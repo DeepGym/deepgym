@@ -146,8 +146,9 @@ the VM-based providers (Apple container, E2B, Daytona).
   that runs Docker has only one CPU, a sandbox gets that one.
 - In Docker an image's `ENTRYPOINT` is the container's main program and gets `sleep infinity` as
   its arguments. It has to keep running or start that command, as a script does that ends with
-  `exec "$@"`. When it ends, the container stops, and the run's error names it. If the task
-  doesn't need it, the line `ENTRYPOINT []` in its Dockerfile turns it off.
+  `exec "$@"`. When it ends, the container stops, and the run's error names it. In a session
+  that gives no verdict before the agent's first action, and a 0 after it. If the task doesn't
+  need the `ENTRYPOINT`, the line `ENTRYPOINT []` in its Dockerfile turns it off.
 - Sessions run offline; servers inside the sandbox still work on localhost.
 - In Docker, DeepGym can't grade code that an agent wrote in a session
   ([why](environments/sessions.md#writing-a-multi-turn-environment)). Take [E2B](#e2b) for that.

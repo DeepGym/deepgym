@@ -66,19 +66,23 @@ _DECIDES = re.compile(r'`|\$\{')  # whether that one is a value: it ends, or tak
 _ANYWHERE = (
     re.compile('\n[<>]' + _LINE, re.M),  # the headers that `curl -v` prints
     # In JSON, in an argument, in a comparison, as a default after `||`, or after `const`, with a
-    # type or without.
+    # type or without. What follows the name is only looked at: after `Setup failed: ` the next name
+    # stands where a type or a value would.
     re.compile(
         rf'(?<![\w-])(?:(?<!\.)|(?<=[\])]\.))["\']?{_NAME}["\']?[\])]?'
-        r'(?:\??[ \t]*:[\w&.<>\[\]|\' ]{1,60}(?==)|[ \t]+string(?=[ \t]*=))?'
-        rf'[ \t]*(?::=|=>|[!=]?={{1,2}}|:|\|\||\?\?)[ \t]*[bBuU]?{_QUOTED}'
+        r'(?=(?:\??[ \t]*:[\w&.<>\[\]|\' ]{1,60}(?==)|[ \t]+string(?=[ \t]*=))?'
+        rf'[ \t]*(?::=|=>|[!=]?={{1,2}}|:|\|\||\?\?)[ \t]*[bBuU]?{_QUOTED}(?P<comma>\)?))'
     ),
     re.compile(rf'(?<![^\s"\'`?&;#,(\[{{])(?:--?)?{_BARE}'),
+    # The same in the value of another, which the one above takes whole: `url=https://...?NAME=value`.
+    # And after a colon: in what grep prints, `3:NAME=value`, and behind an npm registry's address.
+    re.compile(f'[:?#]{_BARE}'),
     # As the value of another: `--env=NAME=value`.
     re.compile(rf'(?<![^\s"\'`])(?=(?P<of>[\w-]+=))(?P=of)["\'{{]{{0,2}}{_BARE}'),
     # At the end of a line, after other words: `API key: value`. A comma or a semicolon ends a
     # declaration, `pub token: Token,`.
     re.compile(
-        rf'(?<=[ \t(]){_NAME}(?:[ \t]\d+)?\*{{0,2}}[ \t]*:\*{{0,2}}[ \t]+'
+        rf'(?<=[ \t(:]){_NAME}(?:[ \t]\d+)?\*{{0,2}}[ \t]*:\*{{0,2}}[ \t]+'
         r'(?P<value>(?:[^\s"\'`()\[\]{}]|\([^\s"\'`()]*\)|\[[^\s"\'`\[\]]*\])+?)'
         r'(?<![,;])(?P<comma>[)\]}]{0,3})[ \t]*$',
         re.M,
@@ -95,8 +99,9 @@ _ANYWHERE = (
         rf'{_NAME} +(?P<quote>["\']?)(?P<value>[^\s"\'`-][^\s"\'`]*?)["\']?[.,;]?(?=\s|$)'
     ),
     re.compile(
-        rf'^[ \t]*(?:(?:(?P<exported>ENV|SetEnv)|fastcgi_param|proxy_set_header)[ \t]+{_NAME}'
-        r'|requirepass|masterauth)[ \t]+["\']?(?P<value>[^\s"\'`]+?)["\']?(?(exported)|;?)[ \t]*$',
+        rf'(?:^[ \t]*(?:(?P<exported>ENV|SetEnv)|fastcgi_param|proxy_set_header)[ \t]+{_NAME}'
+        r'|\b(?:requirepass|masterauth))[ \t]+["\']?(?P<value>[^\s"\'`]+?)["\']?(?(exported)|;?)'
+        r'[ \t]*$',
         re.M,
     ),
     re.compile(  # in SQL, and in a sentence

@@ -91,10 +91,31 @@ def test_what_stands_around_the_two_is_told(text: str, before: str, what: str) -
         ('if knock: code = maple-77; open', ('code', 'maple-77')),
         ('{house: B, code: maple-77}', ('code', 'maple-77')),
         ('door = https://example.org/?code=maple-77 and more', ('code', 'maple-77')),
+        ('door=https://example.org/?code=maple-77', ('code', 'maple-77')),
+        ('INFO:root:door=https://example.org/#code=maple-77', ('code', 'maple-77')),
     ],
 )
 def test_a_value_is_read_whole(text: str, pair: tuple[str, str]) -> None:
     assert pair in _pairs(text)
+
+
+@pytest.mark.parametrize('before', ['Setup failed: ', 'INFO:root:', 'etc/app.conf:3:', '     3\t'])
+@pytest.mark.parametrize(
+    'line',
+    [
+        '"code": "maple-77"',
+        "code = 'maple-77'",
+        "export code='maple-77'",
+        'code: maple-77',
+        'code=maple-77 open door',
+        '//npm.example.org/:code=maple-77',
+        'requirepass maple-77',
+    ],
+)
+def test_what_stands_before_a_line_is_not_taken_for_its_name(before: str, line: str) -> None:
+    """A message, a log, grep or `cat -n` put it there."""
+    name = 'password' if line.startswith('requirepass') else 'code'
+    assert (name, 'maple-77') in _pairs(before + line)
 
 
 @pytest.mark.parametrize(
@@ -201,10 +222,12 @@ texts = lambda many: (
     'a:1:' * many, 'a-1-' * many, '1\\t' * many,  # after a file and a line
     'a.' * many + '!', 'sk-.' * many + '!', '"a":' * many, '`' * many, 'a:' * many,  # in quotes
     'a="' + 'b' * many, 'a="' + 'b ' * many, 'a="b ' * many, 'a="b' + ' ' * many + "'",  # in quotes
+    'a: b="' * many,  # one that is read as the type of another
     'a=' + '(' * many, 'a=' + '[' * many, '?a=b' * many + '(', ',a=b' * many + '(',  # without
-    '{a=b' * many + '(', '#a=b' * many + '(',
+    '{a=b' * many + '(', '#a=b' * many + '(', ':a=b' * many + '(',
     '--a=' * many + '(', 'a=a' * many + '(',  # as the value of another
     'x a: ' * many + '"', 'x a: b' + ',' * many + '"', 'a: ' + 'b ' * many,  # after other words
+    ':a: ' * many + '"',
     ' a = ' * many, ' a' + ' ' * many + 'b', ' a =' + ' ' * many + '(',  # in a sentence
     ' a = 1' + 'b,' * many + '(', ' a : 1' * many + '(', ' a: ' + 'b' * many, ' a = 1;' * many,
     ' a ' * many, ' a key' * many, ' key ' * many, ' ' + 'a' * many + ' key',
@@ -215,6 +238,7 @@ texts = lambda many: (
     '--a ' * many, '-' * many, 'config set ' * many, 'config ' + '-' * many,
     'config' + ' --config' * many + '!', 'config --a set ' * many,  # a space
     'ENV a\\n' * many, 'ENV a ' * many, 'login a ' * many, 'login ' + 'a' * many,
+    'requirepass ' * many,
     'password ' * many, 'identified with a ' * many, 'identified ' + ' ' * many,
     '<a>' * many, '<a.' * many,  # XML
     'cookie: ' * many, 'cookie: a' + '.' * many, '-b a=b ' * many,  # cookies

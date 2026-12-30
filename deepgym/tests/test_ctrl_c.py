@@ -263,6 +263,13 @@ try:
 except BlockingIOError:
     os.set_blocking(2, True)
 """
+_HEARS = """
+import os, signal
+def hear(*_):
+    os.write(1, b'heard\\n')
+    raise KeyboardInterrupt
+signal.signal(signal.SIGINT, hear)
+"""
 
 
 @pytest.mark.parametrize('read', [True, False], ids=['read', 'read by nobody'])
@@ -293,8 +300,14 @@ def test_what_was_printed_is_written_while_it_deletes(tmp_path: Path) -> None:
 
 
 def test_another_ctrl_c_ends_it_though_a_pager_does_not_read_on(tmp_path: Path) -> None:
-    """Its pipe is full then, and whatever is said waits."""
-    with _running(tmp_path, _FULL + _DELETES_FOR_LONG) as process:
+    """Its pipe is full then, and whatever is said waits. Python does not hear one that comes just
+    before the main thread waits, and a person presses again. The first one heard has to end it."""
+    with _running(tmp_path, _HEARS + _FULL + _DELETES_FOR_LONG) as process:
         assert process.stdout.readline() == 'deleting\n'
-        os.killpg(process.pid, signal.SIGINT)
+
+        def heard() -> bool:
+            os.killpg(process.pid, signal.SIGINT)
+            return bool(select.select([process.stdout], [], [], 1)[0])
+
+        _until(heard)
         assert process.wait(_LONG_S) == 130

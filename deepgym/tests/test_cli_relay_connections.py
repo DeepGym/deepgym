@@ -6,6 +6,7 @@ import errno
 import json
 import socket
 import socketserver
+import ssl
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -136,6 +137,23 @@ def test_no_two_requests_share_a_connection_and_each_closes_with_its_response(se
 def tls(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, Path]:
     """An authority's certificate, and a certificate and key it signed for this machine."""
     return certificates(tmp_path_factory.mktemp('tls'))
+
+
+def test_no_connection_changes_the_tls_context_that_all_are_made_from(
+    serve, monkeypatch, tls
+) -> None:
+    # OpenSSL frees what a change replaces, while a connection of another thread may be copying it.
+    changes, change = [], ssl.SSLContext.set_alpn_protocols
+    monkeypatch.setattr(
+        ssl.SSLContext,
+        'set_alpn_protocols',
+        lambda context, protocols: (changes.append(protocols), change(context, protocols)),
+    )
+    authority, certificate, key = tls
+    api = Upstream(_relay(serve(json_answer(), tls=(certificate, key)).url, authority))
+    for _ in range(2):
+        assert api.send(HEAD, b'{}').status_code == 200
+    assert changes == [['http/1.1']]
 
 
 @pytest.mark.parametrize('why', ['cli_hangs_up', 'run_ends', 'sandbox_is_full'])

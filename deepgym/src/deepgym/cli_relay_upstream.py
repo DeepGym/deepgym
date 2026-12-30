@@ -43,6 +43,11 @@ class _OwnConnection(httpx.BaseTransport):
         # The limit closes each with its response. One pool with it for all requests would not
         # do: that still passes some connections on, and closes some it has just passed on.
         limits = httpx.Limits(max_keepalive_connections=0)
+        # httpcore sets this list again before each connection. That frees the old one, which a
+        # connection that another thread opens may still be copying: the model API can't read its
+        # first message then, and the request fails. So it is set once, and later calls do nothing.
+        verify.set_alpn_protocols(['http/1.1'])
+        verify.set_alpn_protocols = lambda protocols: None
         self._new = partial(httpx.HTTPTransport, verify=verify, proxy=proxy, limits=limits)
         self._new()  # refuses a proxy it can't use now, as the run starts
 

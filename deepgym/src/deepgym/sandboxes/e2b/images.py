@@ -19,7 +19,7 @@ from uuid import uuid4
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.sandboxes.availability import provider_api
 from deepgym.sandboxes.cli import context_digest
-from deepgym.sandboxes.e2b.builds import UNSTARTED_S, newest, state, state_after
+from deepgym.sandboxes.e2b.builds import UNSTARTED_S, live, newest, state, state_after
 from deepgym.sandboxes.e2b.image_env import NO_GREETING, record
 from deepgym.sandboxes.image_steps import NODE, SEAL, SESSION_TOOLS, refusal
 from deepgym.sandboxes.protocol import Sandbox, SandboxResources
@@ -103,8 +103,9 @@ def _build(
 ) -> str:
     """Build *template*, unless it is ready, and return its name.
 
-    Of processes that need the same one at once, each uses the newest build, whoever asked for it
-    (see :mod:`~deepgym.sandboxes.e2b.builds`), and builds once more itself if that one fails.
+    Of processes that need the same one at once, each uses the build that E2B goes on with, whoever
+    asked for it (see :mod:`~deepgym.sandboxes.e2b.builds`), and builds once more itself if that
+    one fails.
     """
     cpus, memory = resources.cpus, resources.memory_mb
     if cpus is not None and cpus > 1:
@@ -128,23 +129,22 @@ def _build(
             recording.built.append(name)
         size = SandboxResources(cpus, memory)
         for _ in range(2):
-            if _build_now(template, name, size, resources):
-                return name
-            if state_after(name, UNSTARTED_S) == 'ready':
+            ended = _build_now(template, name, size, resources)
+            if ended is None or state_after(name, UNSTARTED_S) == 'ready':
                 return name
     raise SandboxError(
-        f'E2B build requested {resources}: ended twice for a newer one, of another process, that '
-        'did not get ready either'
-    )
+        f'E2B build requested {resources}: ended twice for one of another process, that did not '
+        f'get ready either (the error there says why): {ended}'
+    ) from ended
 
 
 def _build_now(
     template: TemplateClass, name: str, size: SandboxResources, resources: SandboxResources
-) -> bool:
+) -> Exception | None:
     """Have E2B build *template* in the *size* it has for the *resources* asked for.
 
     Returns:
-        Whether it is built. False if E2B ended this build for a newer one, of another process.
+        None once it is built. If E2B ended this build for one of another process, its error.
     """
     from e2b import BuildException, SandboxException, Template
 
@@ -160,9 +160,10 @@ def _build_now(
             on_build_logs=lambda entry: logs.append(entry.message),
         )
     except (BuildException, SandboxException) as exc:
-        last = newest(name)  # The SDK logs the id of ours.
-        if last not in (None, before) and not any(last in line for line in logs):
-            return False
+        others = ({newest(name)} - {None, before}) | live(name).keys()
+        # The SDK logs the id of ours.
+        if any(not any(other in line for line in logs) for other in others):
+            return exc
         if exc.__cause__ is None:
             # The SDK raises its upload error while it handles the transport's (no
             # connection, a 503) without chaining it; chained, the reason it failed is
@@ -177,7 +178,7 @@ def _build_now(
     finally:
         if recording is not None:
             recording.logs.extend(logs)
-    return True
+    return None
 
 
 def _ready_build(

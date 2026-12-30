@@ -156,7 +156,7 @@ def test_a_greeting_that_the_build_left_out_is_back_at_its_end(
 def test_older_sdk_does_not_trust_tags(monkeypatch: pytest.MonkeyPatch) -> None:
     from deepgym.sandboxes.e2b.images import image_template
 
-    monkeypatch.delattr(Template, 'get_info', raising=False)
+    monkeypatch.delattr(Template, 'list_builds')
     Template.pending = 'error'
     assert image_template('python:stable')[0] in Template.builds
 

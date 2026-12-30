@@ -53,7 +53,7 @@ def test_one_build_serves_every_patch(
     grades = grade_patches(task_env(tmp_path), [('a', FIX), ('b', OTHER), ('c', b'')], gym, 2)
 
     (template,) = Template.builds
-    assert len(asked) == 1  # E2B is asked about the task's template once, not per patch
+    assert len(asked) == len(set(asked))  # E2B is asked about a template once, not per patch
     assert e2b.images == [template] * 6
     assert [grade.reward for grade in grades] == [1.0, 1.0, 1.0]
 
@@ -64,7 +64,7 @@ def test_a_grade_deletes_only_templates_no_other_run_uses(
 ) -> None:
     """Another run's template of the task's image, under the name every run of it shares,
     is never deleted: a ready one is reused and kept; when another run is still building it,
-    or an older SDK can't tell it is ready (no Template.get_info), the grade builds one under
+    or an older SDK can't tell it is ready (no Template.list_builds), the grade builds one under
     a name of its own and deletes that."""
     from deepgym.sandboxes.e2b.images import image_template
 
@@ -73,7 +73,7 @@ def test_a_grade_deletes_only_templates_no_other_run_uses(
         del Template.builds[name]
         Template.pending = 'building'
     elif shared == 'old SDK':
-        monkeypatch.delattr(Template, 'get_info')
+        monkeypatch.delattr(Template, 'list_builds')
     gym = GradeGym('e2b')
 
     grade_patches(task_env(tmp_path), [('a', FIX)], gym, 1)

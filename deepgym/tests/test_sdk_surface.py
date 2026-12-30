@@ -23,6 +23,7 @@ from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -179,7 +180,7 @@ def test_the_installed_sdk_takes_the_network_options_deepgym_passes(
 
 class _BuildApi(BaseHTTPRequestHandler):
     """E2B's answers about a template without a build, whose first one, OURS, ends at once. The
-    server's *newest* is then its newest build."""
+    server's *builds* are then all of its builds, newest first, with the state of each."""
 
     def do_POST(self) -> None:
         self.rfile.read(int(self.headers['Content-Length']))
@@ -194,10 +195,16 @@ class _BuildApi(BaseHTTPRequestHandler):
             return self._answer(404, {'code': 404, 'message': 'no such template'})
         if '/aliases/' in self.path:  # is there one?
             return self._answer(200, {'templateID': 'one', 'public': False})
+        asked = parse_qs(urlsplit(self.path).query)
+        states = asked.get('statuses', ['ready,building,waiting,error'])[0].split(',')
         now = '2026-01-01T00:00:00Z'
-        build = {'buildID': self.server.newest, 'status': 'building', 'tags': []}
-        size = {'cpuCount': 2, 'memoryMB': 512}
-        self._answer(200, [{**build, **size, 'createdAt': now, 'updatedAt': now}])
+        more = {'cpuCount': 2, 'memoryMB': 512, 'tags': [], 'createdAt': now, 'updatedAt': now}
+        found = [
+            {'buildID': build, 'status': state, **more}
+            for build, state in self.server.builds
+            if state in states
+        ]
+        self._answer(200, found[: int(asked.get('limit', ['100'])[0])])
 
     def _answer(self, status: int, said: object) -> None:
         body = json.dumps(said).encode()
@@ -211,9 +218,17 @@ class _BuildApi(BaseHTTPRequestHandler):
         pass
 
 
-@pytest.mark.parametrize('newest', [_OURS, _ANOTHERS])
-def test_the_installed_e2b_sdk_tells_our_build_from_a_newer_one(
-    monkeypatch: pytest.MonkeyPatch, newest: str
+@pytest.mark.parametrize(
+    'builds',
+    [
+        [(_OURS, 'error')],
+        [(_ANOTHERS, 'error'), (_OURS, 'error')],
+        [(_OURS, 'error'), (_ANOTHERS, 'waiting')],
+    ],
+    ids=['ours', 'a newer one', 'an older one'],
+)
+def test_the_installed_e2b_sdk_tells_our_build_from_anothers(
+    monkeypatch: pytest.MonkeyPatch, builds: list[tuple[str, str]]
 ) -> None:
     """It names a build of its own only in a line that it logs."""
     _require('e2b')
@@ -225,12 +240,12 @@ def test_the_installed_e2b_sdk_tells_our_build_from_a_newer_one(
     from deepgym.sandboxes.e2b.images import _build_now
 
     with ThreadingHTTPServer(('127.0.0.1', 0), _BuildApi) as server:
-        server.asked, server.newest = False, newest
+        server.asked, server.builds = False, builds
         threading.Thread(target=server.serve_forever, daemon=True).start()
         monkeypatch.setenv('E2B_API_URL', f'http://127.0.0.1:{server.server_port}')
         monkeypatch.setenv('E2B_API_KEY', f'e2b_{0:040}')
         template, size = Template().from_image('debian'), SandboxResources()
-        ours = newest == _OURS
+        ours = len(builds) == 1
         with pytest.raises(SandboxError, match='the build is over') if ours else nullcontext():
-            assert not _build_now(template, 'one', size, size)
+            assert 'the build is over' in str(_build_now(template, 'one', size, size))
         server.shutdown()

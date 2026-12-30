@@ -165,7 +165,16 @@ class Template:
     @classmethod
     def get_info(cls, name: str) -> SimpleNamespace:
         ready = SimpleNamespace(build_id=name) if name in cls.builds else None
-        return SimpleNamespace(default_build=ready, build_status=cls.pending or 'ready')
+        return SimpleNamespace(default_build=ready)
+
+    @classmethod
+    def list_builds(
+        cls, name: str, *, statuses: list[str] | None = None, limit: int = 100
+    ) -> SimpleNamespace:
+        state = 'ready' if name in cls.builds else cls.pending
+        builds = [SimpleNamespace(build_id=name, status=state)]
+        found = builds[:limit] if statuses is None or state in statuses else []
+        return SimpleNamespace(next_items=lambda: found)
 
     @classmethod
     def build(

@@ -1,5 +1,5 @@
-"""What E2B says of a template's builds. E2B ends a build when a newer one of the same template
-begins, so of processes that need one at once, all but the newest wait for that one's build."""
+"""What E2B says of a template's builds. Of those that processes ask for at once, E2B goes on with
+one, not always the newest, and ends the others. So a process whose build it ended waits for any."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ UNSTARTED_S = 300
 its files. After that the process counts as gone."""
 _BUILD_S = 3600
 """How long another process's build may run. E2B itself ends one after an hour."""
+_LIVE = ['ready', 'building', 'waiting']
 
 
 def newest(name: str) -> str | None:
@@ -23,20 +24,27 @@ def newest(name: str) -> str | None:
     return builds[0].build_id if builds else None
 
 
-def state(name: str) -> str | None:
-    """'ready' if a sandbox can start from the template *name*, else the state of its newest build.
-    None as in :func:`newest`."""
+def live(name: str) -> dict[str, str]:
+    """The state of each build of the template *name* that is ready or can still get so, by its id.
+    None of them if the SDK is older than 2.65 and can't tell."""
     from e2b import Template
 
-    if not hasattr(Template, 'get_info') or not Template.exists(name):
-        return None
-    info = Template.get_info(name)
-    return 'ready' if info.default_build is not None else info.build_status
+    if not hasattr(Template, 'list_builds') or not Template.exists(name):
+        return {}
+    builds = Template.list_builds(name, statuses=_LIVE).next_items()
+    return {build.build_id: build.status for build in builds}
+
+
+def state(name: str) -> str | None:
+    """'ready' if a sandbox can start from the template *name*, else 'building' or 'waiting' if one
+    of its builds is, else None."""
+    states = live(name).values()
+    return next((state for state in _LIVE if state in states), None)
 
 
 def state_after(name: str, unstarted_s: float = 0) -> str | None:
-    """The :func:`state` of *name* once E2B no longer works on its newest build, or that took too
-    long: an hour, or *unstarted_s* if its process has not started it."""
+    """The :func:`state` of *name* once none of its builds can still get ready, or that took too
+    long: an hour, or *unstarted_s* if no process has started one."""
     begun = time.monotonic()
     while (now := state(name)) in ('building', 'waiting'):
         limit = _BUILD_S if now == 'building' else unstarted_s

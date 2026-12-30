@@ -5,6 +5,7 @@ each tool call runs through a local Session to a real HTTP server on 127.0.0.1.
 """
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -70,23 +71,32 @@ def text(value: str) -> dict:
     return {'type': 'text', 'text': value}
 
 
-def use(name: str, arguments: dict, ident: str = 'call-1') -> dict:
+def use(name: str, arguments: dict | str, ident: str = 'call-1') -> dict:
     return {'type': 'tool_use', 'id': ident, 'name': name, 'input': arguments}
 
 
+def thinking(value: str) -> dict:
+    return {'type': 'thinking', 'thinking': value, 'signature': 'c2lnbmVk'}
+
+
+CUT = re.compile('(?<=[\ud800-\udbff])(?=[\udc00-\udfff])')  # between two halves of a character
+
+
 def stream(*blocks: dict, stop: str = 'tool_use', finished: bool = True) -> bytes:
-    """An Anthropic SSE body with *blocks*, ending at message_stop when *finished*."""
+    """An Anthropic SSE body with *blocks*, ending at message_stop when *finished*. Two halves of a
+    character, side by side in a block, come in two deltas."""
     events: list[dict] = [START]
     for index, block in enumerate(blocks):
-        if block['type'] == 'text':
-            start = {'type': 'text', 'text': ''}
-            delta = {'type': 'text_delta', 'text': block['text']}
-        else:
-            start = {**block, 'input': {}}
-            delta = {'type': 'input_json_delta', 'partial_json': json.dumps(block['input'])}
+        if block['type'] == 'tool_use':
+            raw = block['input'] if isinstance(block['input'], str) else json.dumps(block['input'])
+            start, kind, field = {**block, 'input': {}}, 'input_json_delta', 'partial_json'
+        else:  # its text is under the name of its type
+            field = block['type']
+            raw, start, kind = block[field], {**block, field: ''}, f'{field}_delta'
+        deltas = [{'type': kind, field: piece} for piece in CUT.split(raw)]
         events += [
             {'type': 'content_block_start', 'index': index, 'content_block': start},
-            {'type': 'content_block_delta', 'index': index, 'delta': delta},
+            *({'type': 'content_block_delta', 'index': index, 'delta': each} for each in deltas),
             {'type': 'content_block_stop', 'index': index},
         ]
     events.append(

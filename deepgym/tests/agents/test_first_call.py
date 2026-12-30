@@ -20,9 +20,9 @@ from tests.agents.test_api import (
     _install,
     function_call,
     message,
+    openai,
     response,
     stream,
-    text,
     use,
 )
 from tests.agents.test_computer import CLICK, FakeSession
@@ -101,24 +101,13 @@ def test_a_first_reply_without_a_word_counts_as_an_output(
     assert (result.termination_reason, judged) == ('error', True)
 
 
-HALF = '\ud83d'  # the first half of an emoji, which UTF-8 can't hold
-UNRECORDABLE = {
-    'openai': json.dumps(response(message(HALF))).encode(),
-    'openai tool': json.dumps(response(function_call('tracker', HALF))).encode(),
-    'anthropic': stream(text(HALF), stop='end_turn'),
-    'anthropic tool': stream(use(HALF, {})),
-}
-
-
-@pytest.mark.parametrize('kind', UNRECORDABLE)
+@pytest.mark.parametrize('kind', ['openai', 'openai tool'])
 def test_a_first_reply_that_cannot_be_recorded_is_scored(
     kind: str, app: App, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The model wrote it, so what comes of it is the model's own."""
-    sdk = kind.split()[0]
-    headers = {'content-type': 'text/event-stream' if sdk == 'anthropic' else 'application/json'}
-    body = UNRECORDABLE[kind]
-    _install(monkeypatch, sdk, lambda httpx, _: httpx.Response(200, headers=headers, content=body))
+    """There was an output, whatever comes of it. JSON is written to 254 levels."""
+    too_deep = json.loads('[' * 300 + ']' * 300)
+    openai(monkeypatch, response(message('Done.'), extra=too_deep))
 
     result, judged = _run(kind, app)
 

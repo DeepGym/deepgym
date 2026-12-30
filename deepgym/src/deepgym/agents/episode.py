@@ -52,8 +52,8 @@ class Episode:
     def say(self, role: Literal['user', 'assistant', 'tool'], content: str | Mapping) -> None:
         """Record a message: text as it is, a provider payload as its full JSON.
 
-        Output of the model's counts as its answer before it is recorded, as that can fail: on half
-        a surrogate pair, for one."""
+        Output of the model's counts as its answer before it is recorded, as that can fail: on JSON
+        nested too deep, for one."""
         if role == 'assistant' and isinstance(content, Mapping):
             self.answered |= has_output(content)
         text = content if isinstance(content, str) else json_text(content)

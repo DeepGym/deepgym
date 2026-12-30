@@ -26,6 +26,7 @@ from deepgym.agents.base import (
     provider_failed,
     safety_block,
 )
+from deepgym.json_reading import whole_json, whole_text
 
 if TYPE_CHECKING:
     from anthropic import Anthropic
@@ -202,7 +203,8 @@ class NoResponseError(ConnectionError):
 def openai_message(
     client: Any, effort: OpenAIEffort | OpenAIMaximum | None, **request: Any
 ) -> dict[str, Any]:
-    """Return the whole response OpenAI gives to *request* (see :func:`openai_response`).
+    """Return the whole response OpenAI gives to *request* (see :func:`openai_response`), without
+    half a character in it (see :func:`~deepgym.json_reading.whole_json`).
 
     Raises:
         NoResponseError: Something else came back, under an HTTP 200.
@@ -213,7 +215,7 @@ def openai_message(
         raise NoResponseError from exc
     if not hasattr(answer, 'model_dump'):  # the SDK hands on a page as its text, for one
         raise NoResponseError
-    return answer.model_dump(exclude_none=True)
+    return whole_json(answer.model_dump(exclude_none=True))
 
 
 def check_parts(response: dict[str, Any]) -> None:
@@ -232,9 +234,11 @@ def check_parts(response: dict[str, Any]) -> None:
 def broke_the_stream(failure: Exception) -> bool:
     """Whether *failure*, raised while a model's stream was read, is the provider's or a
     gateway's: one that :func:`~deepgym.agents.base.provider_failed` names, bytes that are no
-    UTF-8 (a page in another encoding) or an event without its parts. The model writes none of
-    these. Its own is a tool call's input that the SDK can't parse, any other ValueError."""
-    return isinstance(failure, UnicodeDecodeError | AttributeError) or provider_failed(failure)
+    UTF-8 (a page in another encoding), an emoji cut in two inside a tool call's input or an
+    event without its parts. The model writes none of these: half a character of its own is an
+    escape in the input's JSON. Its own is a tool call's input that the SDK can't parse, any
+    other ValueError."""
+    return isinstance(failure, UnicodeError | AttributeError) or provider_failed(failure)
 
 
 def summary_refused(exc: BaseException) -> bool:
@@ -293,7 +297,9 @@ def anthropic_message(
     ``incomplete_details``, as OpenAI marks its own, with the text of what ended the
     stream as ``detail``. A message that didn't stop for tool use also carries
     ``input_json``: each tool call's input exactly as it streamed, by content index, since
-    the SDK's parse of an unfinished one drops what doesn't parse.
+    the SDK's parse of an unfinished one drops what doesn't parse. An emoji that the stream cut
+    in two is one again, also in the model's signed thinking, which may only go back as it was
+    signed (see :func:`~deepgym.json_reading.whole_json`).
 
     Args:
         client: The Anthropic client.
@@ -335,8 +341,8 @@ def anthropic_message(
                 'detail': str(failure),
                 'provider': broke_the_stream(failure),
             }
-        return {**message, 'status': 'incomplete', 'incomplete_details': details}
-    return message
+        message |= {'status': 'incomplete', 'incomplete_details': details}
+    return whole_json(message)
 
 
 def anthropic_incomplete(message: dict[str, Any]) -> tuple[TerminationReason, str] | None:
@@ -582,7 +588,7 @@ def api_error(exc: Exception) -> str:
     """Describe a provider API error by class, status and the provider's own validation message.
 
     Only the structured error body is used, never the exception text, which may echo request
-    content.
+    content. Half a character in the message is U+FFFD, as a trace can't hold one.
     """
     status = getattr(exc, 'status_code', None)
     body = getattr(exc, 'body', None)
@@ -590,4 +596,4 @@ def api_error(exc: Exception) -> str:
     detail = error.get('message') if isinstance(error, dict) else None
     status_text = f' {status}' if status else ''
     detail_text = f': {detail}' if detail else ''
-    return f'{type(exc).__name__}{status_text}{detail_text}'
+    return whole_text(f'{type(exc).__name__}{status_text}{detail_text}')

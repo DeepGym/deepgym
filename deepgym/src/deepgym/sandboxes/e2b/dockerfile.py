@@ -10,11 +10,12 @@ from typing import NamedTuple
 # The SDK's own parser, so it reads the result as this module does.
 from e2b_dockerfile_utils import DockerfileInstruction, ShellLex, parse_dockerfile_ast
 
-from deepgym.sandboxes.e2b.image_env import KEEP_PATH
+from deepgym.sandboxes.e2b.image_env import KEEP_PATH, NO_GREETING
 from deepgym.sandboxes.protocol import TRUSTED_PATH
 
 _TAKE_VARIABLES = frozenset({'ADD', 'ARG', 'COPY', 'ENV', 'USER', 'WORKDIR'})
 _VARIABLE = re.compile(r'\$[{\w]')
+_START_FILE = re.compile(r'[/._]profile|bash_login|bashrc')
 _PLATFORM = {
     'BUILDPLATFORM': 'linux/amd64',
     'BUILDOS': 'linux',
@@ -34,7 +35,7 @@ class Dockerfile(NamedTuple):
     text: str
     env: list[str]
     """What a container gets from ENV, NAME=VALUE each, as far as it is known. If the config of the
-    FROM image is not, no value with a ``$`` is: it can name a variable of that image."""
+    FROM image is not, no entry with a ``$`` is: it can name a variable of that image."""
     build_args: list[str]
     """The names that only ARG sets, which a container does not have."""
     misread: list[str]
@@ -105,8 +106,10 @@ class _Stage:
 
 
 def written_out(dockerfile: str, base: Iterable[str] | None) -> Dockerfile:
-    """*dockerfile*, of one stage, with the values of its variables in place of their names. If a
-    RUN line has a PATH of its own, :data:`~deepgym.sandboxes.e2b.image_env.KEEP_PATH` comes first.
+    """*dockerfile*, of one stage, with the values of its variables in place of their names. Two
+    steps of :mod:`~deepgym.sandboxes.e2b.image_env` can come first: ``NO_GREETING`` if it names a
+    start file of a login shell and none of its variables is left for E2B to fill in from one, and
+    ``KEEP_PATH`` if a RUN line has a PATH of its own.
 
     Args:
         dockerfile: Its text.
@@ -140,12 +143,14 @@ def written_out(dockerfile: str, base: Iterable[str] | None) -> Dockerfile:
             if _VARIABLE.search(ShellLex(ast.escape_token).process_word(text)):
                 misread.append(said.original)
     written += [*lines[done:], *stage.end()]
+    # Over an image that is not known, E2B's login shell fills in what is left.
+    fills_in = base is None and misread
+    first = [NO_GREETING] if _START_FILE.search(dockerfile) and not fills_in else []
     if keep_path:
-        written.insert(first_step, f'RUN {KEEP_PATH}')
-    env = [
-        f'{name}={value}'
-        for name, value in stage.env.items()
-        if base is not None or '$' not in value
-    ]
+        first.append(KEEP_PATH)
+    written[first_step:first_step] = [f'RUN {step}' for step in first]
+    env = [f'{name}={value}' for name, value in stage.env.items()]
+    if base is None:
+        env = [entry for entry in env if '$' not in entry]
     build_args = sorted(stage.build_args - stage.env.keys())
     return Dockerfile('\n'.join(written), env, build_args, misread)

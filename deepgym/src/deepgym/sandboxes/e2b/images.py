@@ -20,7 +20,7 @@ from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.sandboxes.availability import provider_api
 from deepgym.sandboxes.cli import context_digest
 from deepgym.sandboxes.e2b.builds import UNSTARTED_S, newest, state, state_after
-from deepgym.sandboxes.e2b.image_env import record
+from deepgym.sandboxes.e2b.image_env import NO_GREETING, record
 from deepgym.sandboxes.image_steps import NODE, SEAL, SESSION_TOOLS, refusal
 from deepgym.sandboxes.protocol import Sandbox, SandboxResources
 from deepgym.sandboxes.registry import (
@@ -196,8 +196,8 @@ def _ready_build(
 def _warn_misread(instruction: str) -> None:
     """Say it once in this process, however many runs build the file."""
     logger.warning(
-        'On E2B a variable in this Dockerfile line can get another value than with Docker, mostly '
-        'an empty one. Where you can, write the value itself: %s',
+        'While E2B builds this Dockerfile, a variable in this line can have another value than '
+        'with Docker, mostly an empty one. Where you can, write the value itself: %s',
         instruction,
     )
 
@@ -238,7 +238,8 @@ def build_context(
         _warn_misread(instruction)
     template = Template(file_context_path=context).from_dockerfile(definition)
     digest = f'{definition}\0{context_digest(context)}'
-    return _ready_build(template, digest, resources, record(env, build_args)), user
+    keep_env = record(env, build_args, no_greeting=NO_GREETING in definition)
+    return _ready_build(template, digest, resources, keep_env), user
 
 
 def check_allocation(box: Sandbox, requested: SandboxResources) -> None:

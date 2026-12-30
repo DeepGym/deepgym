@@ -140,6 +140,19 @@ def test_a_dockerfiles_variables_reach_its_template(
     assert len(Template.builds) == 2 and caplog.text.count(literal) == 1
 
 
+def test_a_greeting_that_the_build_left_out_is_back_at_its_end(
+    tmp_path: Path, registry: Registry
+) -> None:
+    from deepgym.sandboxes.e2b.image_env import record
+
+    greets = "RUN echo 'echo Hello' > /etc/profile.d/hello.sh"
+    (tmp_path / 'Dockerfile').write_text(f'FROM python:stable\n{greets}\n')
+
+    template = Template.builds[build_image('e2b', tmp_path)]
+
+    assert template.steps[0] == (record(registry.env, no_greeting=True), 'root')
+
+
 def test_older_sdk_does_not_trust_tags(monkeypatch: pytest.MonkeyPatch) -> None:
     from deepgym.sandboxes.e2b.images import image_template
 

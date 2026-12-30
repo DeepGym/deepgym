@@ -90,6 +90,40 @@ def test_a_login_shell_of_the_build_keeps_the_images_path(tmp_path: Path) -> Non
     assert _run(f'. {profile}; echo "$PATH"', files) == '/opt/my tools:/usr/bin:/bin\n'
 
 
+@pytest.mark.usefixtures('registry')
+def test_a_greeting_stays_out_of_the_values_that_e2b_reads(tmp_path: Path) -> None:
+    """From the start of the build until its last step. Any other command still gets it, also one
+    that begins as those for a value do."""
+    from deepgym.sandboxes.e2b import image_env
+
+    files = {
+        '/etc/profile.d': tmp_path,
+        '/etc/profile': tmp_path / 'profile',
+        '/proc/$$/environ': tmp_path / 'environ',
+        image_env.RECORD: tmp_path / 'record',
+    }
+    greeting = 'echo "Welcome \\\\ home"\n\necho Bye'
+    files['/etc/profile'].write_text(greeting)
+    files['/proc/$$/environ'].touch()
+    # Bash reads this file before the command, as a login shell reads /etc/profile.
+    (tmp_path / 'login').write_text(f'unset BASH_ENV; . {tmp_path}/profile')
+    asked = ['printf "%s" "b $((1 + 1))"', 'printf "root"', 'cd "/usr" && pwd']
+    asked += ['echo hi', 'printf "%s\\n" "hi" | cat', 'cd "/usr" && pwd | cat']
+    answers = ['b 2', 'root', '/usr\n', 'hi\n', 'hi\n', '/usr\n']
+
+    def say() -> list[str]:
+        shell = ['env', f'BASH_ENV={tmp_path}/login', '/bin/bash', '-c']
+        return [subprocess.check_output([*shell, each], text=True) for each in asked]
+
+    greeted = [f'Welcome \\ home\nBye\n{answer}' for answer in answers]
+    _run(image_env.record(), files)
+    assert say() == greeted and files['/etc/profile'].read_text() == greeting
+    _run(image_env.NO_GREETING, files)
+    assert say() == [*answers[:3], *greeted[3:]]
+    _run(image_env.record(no_greeting=True), files)
+    assert say() == greeted and files['/etc/profile'].read_text() == f'{greeting}\n'
+
+
 Boot = Callable[[str | None], object]
 
 

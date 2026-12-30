@@ -45,10 +45,28 @@ KEEP_PATH = (
 """A build step, as root. E2B starts each later one in a login shell, whose profile sets PATH anew.
 This has the shell keep the PATH that it was started with, until :func:`record`."""
 
+_MARK = '# deepgym'
+_NO_START_FILE_FOR_A_VALUE = (
+    """case ${BASH_EXECUTION_STRING-} in 'printf "'*'"' | 'cd "'*'" && pwd') """
+    f'exec /bin/bash -c "$BASH_EXECUTION_STRING" ;; esac {_MARK}'
+)
+NO_GREETING = (
+    f"profile=$(cat /etc/profile); printf '%s\\n' {shlex.quote(_NO_START_FILE_FOR_A_VALUE)} "
+    '"$profile" > /etc/profile'
+)
+"""A build step, as root, for an image that can print a greeting at login. E2B reads the value of an
+ENV, USER or WORKDIR line from what a login shell prints, so a greeting gets into it or ends the
+build. After this step the shell for such a value reads no start file, until :func:`record`."""
+_GREETING_AGAIN = (
+    f"profile=$(sed '/{_MARK}$/d' /etc/profile); printf '%s\\n' \"$profile\" > /etc/profile\n"
+)
 
-def record(known: Sequence[str] = (), build_args: Iterable[str] = ()) -> str:
+
+def record(
+    known: Sequence[str] = (), build_args: Iterable[str] = (), *, no_greeting: bool = False
+) -> str:
     """The build step, as root, that keeps what the image sets, without *build_args*. It is for
-    bash, which E2B starts each step in.
+    bash, which E2B starts each step in. With *no_greeting* it undoes :data:`NO_GREETING`.
 
     What is *known* of that, NAME=VALUE each, is kept as it stands, and any other variable as the
     step has it: if the image prints a greeting at login, E2B puts that in front of ENV's values.
@@ -57,6 +75,7 @@ def record(known: Sequence[str] = (), build_args: Iterable[str] = ()) -> str:
     others = '|'.join(["''", *map(shlex.quote, [*names, *build_args])])
     return (
         f'rm -f {_PROFILE}\n'
+        f'{_GREETING_AGAIN if no_greeting else ""}'
         '{\n'
         "while IFS= read -rd '' entry; do\n"
         f'case ${{entry%%=*}} in {others}) ;; *) printf \'%s\\0\' "$entry" ;; esac\n'

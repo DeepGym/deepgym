@@ -96,13 +96,13 @@ def test_a_container_has_a_dollar_as_docker_reads_it() -> None:
 
 
 def test_what_a_base_that_is_not_known_may_set_stays_and_is_named() -> None:
-    lines = ['ENV A=1', 'ENV PATH=/opt/$A/bin:$PATH', 'WORKDIR /w/$A']
+    lines = ['ENV A=1', 'ENV PATH=/opt/$A/bin:$PATH', 'ENV ${X}=1', 'WORKDIR /w/$A']
 
     written = _written('\n'.join(lines), base=None)
 
-    assert written.text == 'ENV A=1\nENV PATH="/opt/1/bin:\\$PATH"\nWORKDIR "/w/1"'
+    assert written.text == 'ENV A=1\nENV PATH="/opt/1/bin:\\$PATH"\nENV ${X}="1"\nWORKDIR "/w/1"'
     assert written.env == ['A=1']
-    assert written.misread == lines[1:2]
+    assert written.misread == lines[1:3]
 
 
 @pytest.mark.parametrize(
@@ -121,3 +121,49 @@ def test_a_step_gets_a_path_of_the_images_own(
     base: tuple[str, ...] | None, body: str, kept: bool
 ) -> None:
     assert _written(body, base).text.startswith('RUN mkdir -p /etc/profile.d') is kept
+
+
+@pytest.mark.parametrize(
+    ('line', 'first'),
+    [
+        ("RUN echo 'echo Hello' > /etc/profile.d/hello.sh", True),
+        ('RUN echo "echo Hello" >> ~/.bashrc', True),
+        ('RUN echo "echo Hello" >> ~/.profile', True),
+        ('COPY files/.bash_profile /root/', True),
+        ('COPY hello.sh /root/.bash_login', True),
+        ("ENV A='$LANG'\nCOPY .bashrc /root/", True),
+        ('RUN cargo build --profile dev', False),
+    ],
+)
+def test_a_greeting_can_come_from_any_line_that_names_a_start_file(line: str, first: bool) -> None:
+    """So the step that keeps it out of the values comes above all, even the one for PATH."""
+    from deepgym.sandboxes.e2b.image_env import KEEP_PATH, NO_GREETING
+
+    body = f'ENV PATH=/opt/bin\n{line}\nWORKDIR /app\nRUN make'
+    steps = [NO_GREETING, KEEP_PATH] if first else [KEEP_PATH]
+
+    text = _written(body).text
+
+    assert text.split('\n')[: len(steps) + 1] == [*(f'RUN {step}' for step in steps), body[:17]]
+
+
+@pytest.mark.parametrize(
+    'line',
+    [
+        'ENV PATH=/opt/bin:$PATH',
+        'ARG A=${PATH:-/opt/bin}',
+        'WORKDIR $HOME/app',
+        'USER ${NAME:-root}',
+        'COPY app $HOME/',
+    ],
+)
+def test_the_start_files_give_a_variable_of_an_image_that_is_not_known(line: str) -> None:
+    """E2B reads it from a login shell. So there they stay, unless the file itself sets it above."""
+    from deepgym.sandboxes.e2b.image_env import NO_GREETING
+
+    greets = f"RUN echo 'echo Hello' > /etc/profile.d/hello.sh\n{line}"
+    known = f'ENV PATH=/bin HOME=/root NAME=me\n{greets}'
+
+    texts = [_written(greets, None).text, _written(known, None).text, _written(greets).text]
+
+    assert [text.startswith(f'RUN {NO_GREETING}\n') for text in texts] == [False, True, True]

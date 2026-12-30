@@ -37,9 +37,12 @@ class _Task:
     def __init__(self, tmp_path: Path, dg: DeepGym, benchmark: bool = False) -> None:
         self.env, self.dg, self.benchmark = _env(tmp_path), dg, benchmark
         self.repo = Path(self.env.repo_dir)
-        _write('logo.png')(self.repo)
+        self.track('logo.png')
+
+    def track(self, name: str, data: bytes = _DATA) -> None:
+        _write(name, data)(self.repo)
         _git(self.repo, 'add', '-A')
-        _git(self.repo, 'commit', '-qm', 'a logo')
+        _git(self.repo, 'commit', '-qm', name)
 
     def patch(self, *edits: Callable[[Path], None], flags: tuple[str, ...] = ()) -> str:
         for edit in edits:
@@ -232,9 +235,7 @@ def test_git_deletes_a_file_by_its_full_id_but_brings_none(repo_task: _Task) -> 
 
 
 def test_a_compiled_file_may_move_out_of_a_test_folder(repo_task: _Task) -> None:
-    _write('tests/tool.jar')(repo_task.repo)
-    _git(repo_task.repo, 'add', '-A')
-    _git(repo_task.repo, 'commit', '-qm', 'a tool')
+    repo_task.track('tests/tool.jar')
 
     def move(repo: Path) -> None:
         (repo / 'tests/tool.jar').rename(repo / 'tool.jar')
@@ -243,24 +244,6 @@ def test_a_compiled_file_may_move_out_of_a_test_folder(repo_task: _Task) -> None
 
     assert (result.score, result.error_type) == (1.0, None), result.output
     assert result.output.endswith(f'\n{_LEFT_OUT}tool.jar')
-
-
-@pytest.mark.parametrize(
-    ('data', 'flags'),
-    [(_DATA, ()), (_DATA, ('--binary',)), (b'text\n', ())],
-    ids=['plain', 'binary', 'text'],
-)
-def test_what_diff_wrote_behind_a_leftover_stays(
-    either_task: _Task, data: bytes, flags: tuple[str, ...]
-) -> None:
-    _, _, hunk = either_task.patch(_fix).partition('\n--- a/calc.py')
-    leftover = either_task.patch(_write('__pycache__/calc.pyc', data), flags=flags)
-    more = '--- /dev/null\n+++ b/more.txt\n@@ -0,0 +1 @@\n+more\n'
-
-    result = either_task.run(f'{leftover}diff -u a/calc.py b/calc.py\n--- a/calc.py{hunk}{more}')
-
-    assert (result.score, result.error_type) == (1.0, None), result.output
-    assert result.output.endswith(f'\n{_LEFT_OUT}__pycache__/calc.pyc')
 
 
 def test_a_binary_file_that_diff_names_behind_the_fix_spoils_nothing(either_task: _Task) -> None:

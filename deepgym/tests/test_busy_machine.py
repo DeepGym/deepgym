@@ -7,7 +7,6 @@ import functools
 import json
 import math
 import os
-import random
 import re
 import signal
 import subprocess
@@ -375,12 +374,14 @@ def test_a_run_waits_for_a_cpu_up_to_its_stretch(
 def test_what_nobody_tells_of_is_the_answers_unless_it_was_alone(
     alone: bool, beside: dict[int, float], ended: dict[int, float], used: float, others: float
 ) -> None:
-    ended = dict.fromkeys(beside, 0.0) | ended
-    was = _Usage(0.0, 10, 20, {}, True, {2: 1, 3: 0.5}, {7: 1, 8: 2}, {7: 0, 8: 0})
-    now = _Usage(0.4, 11.5, 22, {}, alone, {2: 1.01, 3: 0.59}, beside, ended)
+    own = {os.getpid(): None, 3: 3}
+    before = dict(zip(own, (1, 0.5), strict=True)) | {7: 1, 8: 2}
+    after = dict(zip(own, (1.01, 0.59), strict=True)) | beside
+    was = _Usage(0.0, 10, 20, {}, True, before, dict.fromkeys(before, 0.0), own)
+    now = _Usage(0.4, 11.5, 22, {}, alone, after, dict.fromkeys(after, 0.0) | ended, own)
     clock = solution_runtime._Clock()
-    clock._spend(was, now)
-    assert (clock.used, clock.others) == (pytest.approx(used), pytest.approx(others))
+    clock._settle(was, now, {})
+    assert (clock.wait.used, clock.wait.others) == (pytest.approx(used), pytest.approx(others))
 
 
 _Start = Callable[[str], 'subprocess.Popen[str]']
@@ -472,10 +473,10 @@ def test_a_child_that_left_its_parent_is_known_by_its_user(
     left = int(process.stdout.readline())
     try:
         told = solution_runtime._usage([process.pid], ())
-        assert told.alone and told.beside[left] >= 1
+        assert told.alone and told.ran[left] >= 1 and left not in told.cases
         monkeypatch.setenv('DEEPGYM_ISOLATION', json.dumps({'kind': 'user', 'uid': os.getuid()}))
         told = solution_runtime._usage([process.pid], ())
-        assert not told.alone and left not in told.beside
+        assert not told.alone and left not in told.ran
     finally:
         os.kill(left, signal.SIGKILL)
 
@@ -520,13 +521,13 @@ def test_a_look_that_meets_nobody_who_wants_a_cpu_looks_again(
     start: _Start, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pid = start('import time; time.sleep(60)').pid
-    looks = [({pid: _Solution({}, wants)}, {pid: pid}) for wants in (False, True)]
+    looks = [{pid: _Solution({}, wants)} for wants in (False, True)]
     monkeypatch.setattr(solution_runtime, '_linux_solutions', lambda roots: looks.pop(0))
     assert solution_runtime._usage([pid], ()).solutions[pid].wants
 
 
 @pytest.mark.skipif(sys.platform != 'linux', reason='macOS tells it at one go')
-@pytest.mark.parametrize('limit', ['_MOST_THREADS', '_MOST_BESIDE'])
+@pytest.mark.parametrize('limit', ['_MOST_THREADS', '_MOST_PROCESSES'])
 def test_what_is_too_much_for_a_look_tells_nothing(
     start: _Start, monkeypatch: pytest.MonkeyPatch, limit: str
 ) -> None:
@@ -555,15 +556,6 @@ def test_who_lowers_its_own_rank_waits_by_its_own_doing(start: _Start, how: str)
     process.stdout.readline()
     told = solution_runtime._usage([process.pid], ()).solutions[process.pid]
     assert bool(told.waited and told.share) == told.wants == (how == 'not at all')
-
-
-@pytest.fixture
-def one_cpu() -> Iterator[None]:
-    """All that this thread starts shares one CPU."""
-    cpus = os.sched_getaffinity(0)
-    os.sched_setaffinity(0, {random.choice([*cpus])})
-    yield
-    os.sched_setaffinity(0, cpus)
 
 
 @pytest.fixture

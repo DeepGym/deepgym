@@ -16,7 +16,7 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
-_PER_RUN = {'DEEPGYM_CONSULTED', 'DEEPGYM_BEGAN', 'DEEPGYM_DEADLINE'}
+_PER_RUN = {'DEEPGYM_CONSULTED', 'DEEPGYM_BEGAN', 'DEEPGYM_DEADLINE', 'DEEPGYM_FIRST'}
 _root = Path(__file__).parent.parent
 def relative(value):
     return value.replace(str(_root), '<run>')

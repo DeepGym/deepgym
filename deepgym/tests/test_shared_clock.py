@@ -103,10 +103,10 @@ def test_a_look_may_find_a_bit_less_than_the_one_before(process: Process, wait: 
     _begin(first := process(1))
     wait(first, 3)
     for step in (-1, 1) * 3:
-        first.others += step
+        first.wait.others += step
         first.look(at_once=True)
     assert first.put_off() == _about(3)
-    first.others -= 1
+    first.wait.others -= 1
     first.look(at_once=True)
     (second := process(2)).starts()
     assert second.put_off() == _about(3)

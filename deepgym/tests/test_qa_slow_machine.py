@@ -255,7 +255,7 @@ def test_qa_has_at_most_two_runs_for_each_cpu_going_at_once(
         return build_batch_result(grades, 0.0)
 
     monkeypatch.setattr('os.sched_getaffinity', lambda pid: {*range(cpus)}, raising=False)
-    monkeypatch.setattr('deepgym.judge._CPU_QUOTA', tmp_path / 'no container')
+    monkeypatch.setattr('deepgym.solution_runtime._CPU_QUOTA', tmp_path / 'no container')
     monkeypatch.setattr('deepgym.qa.mutants.mutation_runner', lambda dg, name: dg)
     monkeypatch.setattr(local_dg, 'run_batch', run_batch)
 
@@ -281,7 +281,7 @@ def test_a_container_has_as_many_cpus_as_its_limit_says(
 ) -> None:
     if said:
         (tmp_path / 'cpu.max').write_text(f'{said}\n')
-    monkeypatch.setattr('deepgym.judge._CPU_QUOTA', tmp_path / 'cpu.max')
+    monkeypatch.setattr('deepgym.solution_runtime._CPU_QUOTA', tmp_path / 'cpu.max')
     monkeypatch.setattr('os.sched_getaffinity', lambda pid: {*range(4)}, raising=False)
     assert judges_at_once(10) == most
 

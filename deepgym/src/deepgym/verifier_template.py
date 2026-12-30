@@ -206,6 +206,7 @@ if _dg_first:
     _dg_limit, _dg_began = float(_dg_os.environ.pop("DEEPGYM_LIMIT")), _dg_time.time()
     _dg_os.environ["DEEPGYM_BEGAN"] = str(_dg_began)
     _dg_os.environ["DEEPGYM_DEADLINE"] = str(_dg_began + _dg_limit)
+    _dg_os.environ["DEEPGYM_FIRST"] = str(_dg_os.getpid())
 
 # What this run is told, for deepgym_solution too: the verifier may clear its environment before it
 # loads that.

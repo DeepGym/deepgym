@@ -54,7 +54,7 @@ from deepgym.local_reads import (
 )
 from deepgym.models import Environment
 from deepgym.sandboxes.setpriv import READ_CAPS, drop_to
-from deepgym.solution_runtime import _NOT_ALONE, LOOPBACK_UP, lock_over_forks
+from deepgym.solution_runtime import _NOT_ALONE, LOOPBACK_UP, _cpus, lock_over_forks
 from deepgym.verifier_template import prepare_verifier, reports, run_first
 
 logger = logging.getLogger(__name__)
@@ -270,21 +270,6 @@ def local_isolation_kind() -> Literal['macos', 'bwrap', 'none']:
             if works or _has_none_for_now(done.stderr):
                 return kind  # type: ignore[return-value]
     return 'none'
-
-
-_CPU_QUOTA = Path('/sys/fs/cgroup/cpu.max')
-"""What Linux tells a container of its limit, as ``docker run --cpus`` sets one: the time that it
-may use in each period, or ``max``."""
-
-
-def _cpus() -> float:
-    """How many CPUs this process may use: how many it may run on, or its container's limit."""
-    usable = getattr(os, 'sched_getaffinity', None)  # not on macOS
-    cpus = len(usable(0)) if usable else os.cpu_count() or 1
-    with contextlib.suppress(OSError, ValueError):  # no container, or one without a limit
-        used, period = map(int, _CPU_QUOTA.read_text().split())
-        return min(cpus, used / period)
-    return cpus
 
 
 def judges_at_once(most: int) -> int:

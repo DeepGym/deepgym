@@ -133,6 +133,11 @@ on a free machine is right on a busy one. Nor does a run's limit count the time 
 of the answer can run: while its process starts, and what your verifier waited for a CPU before
 the first start.
 
+If your verifier asks about several cases at once, in threads or processes, each of them has its
+whole `case_timeout`: that stands still while the others have every CPU, too. The run's `timeout`
+counts the seconds that the CPUs of the run need for all of them. Eight cases of 5 seconds take
+20 of these on two CPUs, as many as a Docker sandbox has, and 5 on eight.
+
 **In some gyms a busy machine can still cost right answers their score.** Yours is one of them if
 one of these is true:
 
@@ -147,7 +152,7 @@ one of these is true:
   takes longer, and that counts. Give the gym a longer limit.
 - **Answers are graded in a [session](../environments/sessions.md), on Modal, or after an
   [export to Harbor](../environments/run-in-harbor.md).** What an answer waits for a CPU counts
-  there. Give the gym a longer limit.
+  there, also if other cases of the same run have it. Give the gym a longer limit.
 
 `RunResult.stderr` says which limit to raise:
 

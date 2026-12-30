@@ -4,6 +4,7 @@ bit in each of many scripts has. The crowd is made up: it has its own clock and 
 
 from __future__ import annotations
 
+import os
 from collections.abc import Collection, Iterable
 from types import SimpleNamespace
 
@@ -22,7 +23,7 @@ class _Crowd:
 
     def __init__(self, patch: pytest.MonkeyPatch, look_costs: float) -> None:
         self.now, self.spent, self.look_costs, self.glance_costs = 100.0, 0.0, look_costs, 0.001
-        self.glances = 0
+        self.glances, self.judge_waits = 0, 0.0
         self.programs: dict[int, tuple[float, list[tuple[str, float]]]] = {}
         clock = {'monotonic': lambda: self.now, 'thread_time': lambda: self.spent}
         patch.setattr(solution_runtime, 'time', SimpleNamespace(time=lambda: self.now, **clock))
@@ -66,8 +67,11 @@ class _Crowd:
     def usage(self, roots: Collection[int], beside: Iterable[int]) -> _Usage:
         solutions = self.solutions(roots)
         self.spent += self.look_costs
-        ours = sum(self.did(pid)[0]['works'] for pid in self.programs)
-        return _Usage(self.now, ours, ours + 8 * self.now, solutions)
+        # This judge does nothing but look.
+        ours, judge = sum(self.did(pid)[0]['works'] for pid in self.programs), os.getpid()
+        judges = {'ran': {judge: self.spent}, 'ended': {judge: 0.0}, 'cases': {judge: None}}
+        group = ours + self.spent
+        return _Usage(self.now, group, group + 8 * self.now, solutions, **judges)
 
     def run(self, pid: int, does: list[tuple[str, float]], limit: float) -> bool:
         """Start a program and give it *limit*, as the judge does. Return whether it came to its
@@ -78,6 +82,7 @@ class _Crowd:
 
         def step(wait: float) -> bool:
             left = self.programs[pid][0] + sum(seconds for _, seconds in does) - self.now
+            wait += self.judge_waits
             self.now += min(wait, left)
             return left <= wait
 
@@ -119,6 +124,22 @@ def test_what_an_answer_works_is_no_waiting(crowd: _Crowd, scripts: int) -> None
 def test_a_call_that_only_sleeps_ends_at_its_limit(crowd: _Crowd) -> None:
     assert crowd.run(1, [*_START, ('sleeps', 0.8)], 1)
     assert not crowd.run(2, [*_START, ('sleeps', 1.2)], 1)
+
+
+def test_an_answer_pays_for_its_work_and_not_for_the_looks(crowd: _Crowd) -> None:
+    """In a crowd it needs many of them, and a look at 96 runs costs 0.01 to 0.02 CPU seconds."""
+    assert crowd.run(1, [('waits', 0.4), ('works', 0.02)] * 48, 1)
+    assert crowd.spent > 0.2
+    solution_runtime._clock.look(at_once=True)
+    assert solution_runtime._clock.wait.used == pytest.approx(0.02 * 48)
+
+
+def test_an_answer_loses_nothing_if_the_judge_waits_for_a_cpu_itself(crowd: _Crowd) -> None:
+    """With 96 runs at once on 8 CPUs it did for up to 0.9 s, between its last look and the end of a
+    call. Most of the answers that worked for half their limit were cut off by that."""
+    crowd.judge_waits = 0.7
+    assert crowd.run(1, [('waits', 0.4), ('works', 0.02)] * 45, 1)
+    assert not crowd.run(2, [('waits', 0.4), ('works', 0.02)] * 60, 1)
 
 
 @pytest.mark.parametrize(('seconds', 'least', 'most'), [(1.5, 35, 55), (10, 72, 150)])

@@ -37,7 +37,7 @@ def test_it_sees_what_a_solver_has_and_the_fix_and_nothing_else(
     argv, env, files = claude.saw()
     old = (gym / 'repo/tool/core.py').read_text()
     assert files == {
-        'TASK.md': (gym / 'task.md').read_text(),
+        'task.md': (gym / 'task.md').read_text(),
         'fix.diff': patch('n // 2'),
         'before/tool/core.py': old,
         'after/tool/core.py': old.replace('n / 2', 'n // 2'),
@@ -62,10 +62,8 @@ def test_its_answers_are_graded_and_say_who_wrote_them(
     code, said = qa(gym, capsys, '--second-ai', 'claude')
 
     assert code == 2
-    assert (
-        'claude/wrong_1.diff is meant as wrong and scored 1 (looks like a hole in the verifier)'
-        in said
-    )
+    hole = 'looks like a hole in the verifier: on its input'
+    assert f'claude/wrong_1.diff is meant as wrong and scored 1 ({hole}' in said
     assert '1 meant as right, with full marks: claude/right_1.diff' in said
     assert said.count('Answers kept in ') == 1 and 'Graded too' not in said
     (path,) = (tmp_path / 'reports').glob('*.questions.txt')

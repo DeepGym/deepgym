@@ -12,7 +12,7 @@ import pytest
 from deepgym.core import DeepGym
 from deepgym.factory.scaffold import scaffold
 from deepgym.models import Environment
-from deepgym.qa.answers import answers_check
+from deepgym.qa.answers import _NO_MORE, answers_check
 from deepgym.registry import load_environment_dir
 from tests.test_factory import _cli
 
@@ -70,12 +70,15 @@ def test_where_the_author_and_the_verifier_disagree_a_person_has_to_settle_it(
 
     assert (check.status, check.details) == (
         'inconclusive',
-        '2 to settle, as the verifier does not see them as meant: mine/five.py is meant as wrong '
-        'and scored 1, mine/right_1.py is meant as right and scored 0; '
-        '1 meant as right, with full marks: hers/right.py; '
-        '1 meant as wrong, with less: mine/zero.py scored 0',
+        '2 to settle, as the verifier does not see them as meant:\n'
+        '    mine/five.py is meant as wrong and scored 1\n'
+        '    mine/right_1.py is meant as right and scored 0\n'
+        '  1 meant as right, with full marks: hers/right.py\n'
+        '  1 meant as wrong, with less: mine/zero.py scored 0',
     )
-    assert check.reason == check.details.partition(';')[0]
+    assert check.reason == (
+        '2 to settle, as the verifier does not see them as meant: mine/five.py, mine/right_1.py'
+    )
     assert list(check.graded) == [
         'mine/five.py',
         'mine/right_1.py',
@@ -93,7 +96,7 @@ def test_answers_that_score_as_their_author_says_pass(
 
     assert (check.status, check.details) == (
         'pass',
-        '1 meant as right, with full marks: mine/right.py',
+        f'1 meant as right, with full marks: mine/right.py\n  {_NO_MORE}',
     )
 
 
@@ -106,7 +109,8 @@ def test_the_name_of_an_answer_says_how_it_is_meant(
 
     assert check.details == (
         '3 meant as right, with full marks: mine/right-3-by-hand.py, mine/right.py, '
-        'mine/right_12.py; 1 meant as wrong, with less: mine/not_right.py scored 0'
+        'mine/right_12.py\n  1 meant as wrong, with less: mine/not_right.py scored 0\n'
+        f'  {_NO_MORE}'
     )
 
 
@@ -168,7 +172,7 @@ def test_the_zero_of_a_slow_machine_shows_nothing(
 
     check = answers_check(_env(gym), [mine], local_dg)
 
-    lost, idle = check.details.split('; ')
+    lost, idle = check.details.split('\n  ')
     assert lost.startswith('1 without a verdict: mine/right.py (')
     assert idle.startswith('1 that did not apply or run, which shows nothing: mine/zero.py (')
 
@@ -188,9 +192,9 @@ def test_a_typo_is_not_caught_by_the_verifier(tmp_path: Path, local_dg: DeepGym)
     details = answers_check(env, [mine], local_dg).details
 
     # Whether a right one that ends so is its author's slip or the verifier's, a person has to see.
-    settle, idle, caught = details.split('; ')
-    assert settle.endswith(
-        ': mine/right.py is meant as right and scored 0 (solution failed to load: '
+    _, settle, idle, caught = details.split('\n  ')
+    assert settle == (
+        '  mine/right.py is meant as right and scored 0 (solution failed to load: '
         "ModuleNotFoundError: No module named 'nowhere')"
     )
     # Both got a case right, so they ran.
@@ -213,7 +217,7 @@ def test_a_part_of_the_marks_shows_that_an_answer_ran(
 
     check = answers_check(_env(gym), [_answers(tmp_path / 'mine', zero=_ZERO)], local_dg)
 
-    assert check.details == '1 meant as wrong, with less: mine/zero.py scored 0.5'
+    assert check.details == f'1 meant as wrong, with less: mine/zero.py scored 0.5\n  {_NO_MORE}'
 
 
 def test_the_command_keeps_the_answers_until_the_verifier_agrees(

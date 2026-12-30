@@ -124,7 +124,7 @@ def test_what_a_script_leaves_that_failed_there_shows_nothing(task: Path, failin
 
     shown = _show(task, _THREE, failed if failing == 'the answer' else _FIRST_TWO, right_1=right)
 
-    why = f'after {failing}, its script ended with exit 6'
+    why = f'after {failing}, which itself ended with exit 6'
     assert shown.in_short == f'its .show.sh gave no result: {why}'
 
 
@@ -229,9 +229,9 @@ def test_a_machine_that_was_lost_shows_nothing(
     shown = _show(task, _THREE)
 
     assert shown.meaning == 'unclear'
-    assert shown.in_short == f'its .show.sh gave no result: on the untouched machine, {why}'
+    assert shown.in_short == f'its .show.sh gave no result: with the task untouched, {why}'
     text = questions('sums', [Question(title='', path=task / 'wrong.sh', shown=shown)])
-    assert f'\nIts .show.sh gave no result: on the untouched machine, {why}. So this' in text
+    assert f'\nIts .show.sh gave no result: with the task untouched, {why}. So this' in text
 
 
 @pytest.mark.skipif(not shutil.which('timeout'), reason='needs timeout(1), which a Mac lacks')
@@ -270,16 +270,17 @@ def test_a_person_reads_what_it_shows_and_settles_the_answer(
 
     out = capsys.readouterr().out
     assert (
-        'answers: 1 to settle, as the verifier does not see them as meant: mine/first_two.sh is '
-        'meant as wrong and scored 1 (a hole in the verifier, if the task asks for what its '
-        '.show.sh shows); 1 meant as right, with full marks: mine/right_1.sh\n'
+        'answers: 1 to settle, as the verifier does not see them as meant:\n'
+        '    mine/first_two.sh is meant as wrong and scored 1 (looks like a hole in the verifier, '
+        'if the task asks for what its .show.sh shows)\n'
+        '  1 meant as right, with full marks: mine/right_1.sh\n'
     ) in out
     (path,) = (tmp_path / 'reports').glob('*.questions.txt')
     kept = next((tmp_path / 'reports').glob('*.answers')) / 'mine'
     assert path.read_text().split('scored 1\n\n', 1)[1] == (
         "Its .show.sh prints this, with the task's solution (-) and with the answer (+):\n\n"
         '    - 6\n    + 3\n\n'
-        'Prints something else: the untouched machine.\n'
+        'Prints something else: the untouched task.\n'
         "Prints the same as the task's solution: mine/right_1.sh.\n"
         "The task's solution changed this, and only this answer does not do it. It is a hole in "
         'the verifier if the task asks for it.\n'

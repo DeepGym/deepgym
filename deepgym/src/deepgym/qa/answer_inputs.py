@@ -61,8 +61,8 @@ _IN_SHORT: dict[Meaning, str] = {
     'nothing': 'on its input it does what the fix does',
     'against': 'on its input another right answer differs from the fix: look at the fix',
     'alone': 'on its input it differs from the fix',
-    'hole': 'looks like a hole in the verifier',
-    'changed': 'a hole in the verifier, if the task asks for what its input shows',
+    'hole': 'looks like a hole in the verifier: on its input it breaks what worked before',
+    'changed': 'looks like a hole in the verifier, if the task asks for what its input shows',
     'fix': 'on its input the other right answers agree against the fix',
     'question': 'on its input another right answer differs from the fix too',
 }
@@ -72,7 +72,7 @@ _BY_A_SCRIPT = (
     ('its input', 'its .show.sh'),
     ('Its input', 'Its .show.sh'),
     ('this input', 'this script'),
-    ('the code before the fix', 'the untouched machine'),
+    ('the code before the fix', 'the untouched task'),
     ('the fix', "the task's solution"),
     ('The fix', "The task's solution"),
 )

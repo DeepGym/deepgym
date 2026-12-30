@@ -855,6 +855,7 @@ def _cmd_audit(args: argparse.Namespace) -> None:
 
 def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym import cli_answers, cli_marks, cli_sets
+    from deepgym.cli_next_steps import next_steps
     from deepgym.cli_running import Running
     from deepgym.core import DeepGym
     from deepgym.factory.approval import approve, content_hashes, missing_evidence, snapshot
@@ -863,7 +864,12 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym.qa import QAOptions, client_from_env, format_table, run_qa, write_report
     from deepgym.qa.answer_questions import QUESTIONS, questions_beside, write_questions
     from deepgym.qa.answers import open_questions
-    from deepgym.qa.failed_cases import FAILED_CASES, failed_cases, write_failed_cases
+    from deepgym.qa.failed_cases import (
+        FAILED_CASES,
+        failed_cases,
+        listed_as,
+        write_failed_cases,
+    )
     from deepgym.qa.outage import QAClient
     from deepgym.qa.report import overall
     from deepgym.registry import entry_label, list_environments
@@ -1016,10 +1022,12 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         print(format_table(reports))
         if whole_sets:
             print(f'Reports saved in {saved[0].parent}')
-            if lists := [*filter(None, cases)]:  # The folder holds those of others too.
-                broken = [p for r, p in zip(reports, cases) if p and r.status == 'fail']
-                name, have = (broken or lists)[0].name, f'{len(lists)} of {len(reports)}'
-                print(f'{FAILED_CASES}: beside the reports, such as {name} ({have} have one)')
+            # The folder holds those of others too.
+            if lists := [(r, path) for r, path in zip(reports, cases) if path]:
+                report, path = next((one for one in lists if one[0].status == 'fail'), lists[0])
+                have = f'{len(lists)} of {len(reports)}'
+                said = f'beside the reports, such as {path.name} ({have} have one)'
+                print(f'{listed_as(report)}: {said}')
             if waiting := [*filter(None, asked)]:
                 name, have = waiting[0].name, f'{len(waiting)} of {len(reports)}'
                 print(f'{QUESTIONS}: beside the reports, such as {name} ({have} have one)')
@@ -1029,16 +1037,19 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             for path in saved:
                 if path not in kept:
                     print(f'Report saved: {path}')
-            for path in filter(None, cases):
-                print(f'{FAILED_CASES}: {path}')
+            for report, path in zip(reports, cases):
+                if path:
+                    print(f'{listed_as(report)}: {path}')
             for line in after:  # Before what is left to settle, which it helps with.
                 print(line)
             for path in filter(None, asked):
                 print(f'{QUESTIONS}: {path}')
             for line in last:  # What to read before anything else is done.
                 print(line)
-            for step in filter(None, map(cli_answers.next_step, reports, named)):
-                print(step)
+            for report, target in zip(reports, named):
+                of = f'{report.environment}: ' if len(named) > 1 else ''
+                for step in next_steps(report, target, args):
+                    print(f'{of}{step}')
     for path, earlier in kept.items():
         what = f'{earlier.status} of {earlier.created_at:%Y-%m-%d %H:%M %Z}'
         why = 'since this run could not decide for want of a sandbox'

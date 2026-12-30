@@ -144,7 +144,7 @@ def _give(gym: Path, env: Environment, workspace: Path) -> list[str]:
             f'A second AI gets the files under repo/ and no other, and the fix of {env.name} needs '
             f'more than these: {exc}'
         ) from exc
-    files = {'TASK.md': env.task, 'fix.diff': fix}
+    files = {'task.md': env.task, 'fix.diff': fix}
     files |= {f'before/{name}': text for name, text in before.items()}
     files |= {f'after/{name}': text for name, text in after.items()}
     for name, text in files.items():

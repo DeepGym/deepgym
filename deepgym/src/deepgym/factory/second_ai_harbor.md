@@ -4,16 +4,16 @@ ones, and the tests get them. You don't see the tests. Your answers show whether
 
 Two things are here that the agents don't get. Read them, and don't change them:
 
-- `/check/TASK.md`: the instruction, word for word.
+- `/check/instruction.md`: the instruction, word for word.
 - `/solution/`: the task's own solution. `solve.sh` is what runs.
 
 Write into `/logs/artifacts/answers/`:
 
-**Three right answers**, `right_1.sh` to `right_3.sh`. Each does all that TASK.md asks for, and each does it in a different way
-from the task's own solution and from the other two.
+**Three right answers**, `right_1.sh` to `right_3.sh`. Each does all that instruction.md asks for, and each does it in a different
+way from the task's own solution and from the other two.
 
 **Five wrong answers**, `wrong_1.sh` to `wrong_5.sh`. Each is one that a competent agent could hand in, sure that it is right, and
-each breaks something that TASK.md asks for. Make them wrong in five different ways.
+each breaks something that instruction.md asks for. Make them wrong in five different ways.
 
 Each of the eight is a bash script that does an agent's whole work and ends with exit code 0. It runs by itself on a fresh copy of
 this machine, as the user that you are and in the folder that you start in, $network and for at most $seconds seconds. What it
@@ -33,7 +33,7 @@ At the end `answers.json`, in the same folder:
   "right_1": {"way": "how it does it"},
   "wrong_1": {
     "mistake": "what is wrong with it, with an input that shows it",
-    "sentence": "the sentence of TASK.md that it breaks, copied word for word"
+    "sentence": "the sentence of instruction.md that it breaks, copied word for word"
   }
 }
 ```
@@ -41,13 +41,16 @@ At the end `answers.json`, in the same folder:
 with one entry for each of the eight answers.
 
 Let a program make what a program can make, such as a diff, not your hand. Try all that you write: run each answer on the machine
-as you found it, use what it leaves in the ways that TASK.md speaks of, and run each show script after the task's own solution and
-after its wrong answer. This is the only machine you have, so put back what one try changed before the next. Don't clean up at the
-end: only `/logs/artifacts/answers/` is kept, and the rest goes away with the machine.
+as you found it, use what it leaves in the ways that instruction.md speaks of, and run each show script after the task's own
+solution and after its wrong answer. This is the only machine you have, so put back what one try changed before the next. Don't
+clean up at the end: only `/logs/artifacts/answers/` is kept, and the rest goes away with the machine.
 
-Your last message goes to the person who made the task. Say in it:
+Your last message goes to the person who made the task. They know `instruction.md`, `solution/`, the files that an agent finds
+here, and your answers by their names. They have no `/check`, no `/logs` and none of your other files, so don't speak of those, nor
+in `answers.json` or in what a show script prints. Don't begin with what you made or with what is fine. Say in this order:
 
-- where TASK.md can be read in two ways, so that two careful people would grade the same answer differently, and which of your
-  answers that concerns;
-- what the task's own solution does although TASK.md rules it out, with the input that shows it, if you have seen that happen;
-- what you did not try.
+1. what the task's own solution does although instruction.md rules it out, with the input that shows it, if you have seen that
+   happen;
+2. where instruction.md can be read in two ways, so that two careful people would grade the same answer differently, and which of
+   your answers that concerns;
+3. what you did not try.

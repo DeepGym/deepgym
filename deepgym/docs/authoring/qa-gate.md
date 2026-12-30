@@ -592,8 +592,8 @@ there after the solution alone. One that does not end is stopped after two minut
 Let `solution/solve.sh` end with exit code 0 too. If it or an answer ends there with another one, as when
 a download fails, QA names it and compares nothing.
 
-**If a wrong one gets full marks,** QA names the file that tells what is known of it, the same
-`<name>-<digest>.questions.txt`: its mistake, the sentence of the task that it breaks, what its `.show.sh`
+**If a wrong one gets full marks,** QA says what is wrong with it and which sentence of the task it breaks,
+by the word of whoever wrote it. The same `<name>-<digest>.questions.txt` also holds what its `.show.sh`
 printed, and where the answer lies. Then:
 
 1. Add a test for what it gets wrong. If the task leaves that open, first say in `instruction.md` what you
@@ -606,6 +606,10 @@ printed, and where the answer lies. Then:
 
 If the tests refuse a right one, repair them in the same way, and settle it as right. You have to do that
 yourself: `deepgym build --repair` takes no Harbor task.
+
+QA stays INCONCLUSIVE until a script in `controls/must_zero/` shows that a shortcut earns nothing, and your
+tests can tell its 0 from that of the untouched task ([how to do
+that](../environments/importers.md#have-a-harbor-task-pass-qa)).
 
 ### An input that shows the mistake
 
@@ -629,9 +633,10 @@ environment's files. Meanwhile QA shows which script runs and for how long. One 
 stopped after two minutes and gets a second try, with each version of the code. So a script that
 never ends takes twelve minutes or more. The `answers` line then says what the runs show:
 
-- `looks like a hole in the verifier`: only this answer differs from the fix.
-- `a hole in the verifier, if the task asks for what its input shows`: the same, but the fix changed
-  this.
+- `looks like a hole in the verifier: on its input it breaks what worked before`: only this answer
+  differs from the fix, and the code before the fix does not.
+- `looks like a hole in the verifier, if the task asks for what its input shows`: only this answer
+  differs from the fix, but so did the code before the fix.
 - `on its input another right answer differs from the fix too`: the task may leave it open, or that
   answer is not right either.
 - `on its input the other right answers agree against the fix`: look at the fix.
@@ -656,7 +661,7 @@ can add what is wrong with each answer, or for a right one its way:
 
 ### Settle an answer
 
-Once you know what an answer is, say so. `deepgym qa` ends with the command:
+Once you know what an answer is, say so. `deepgym qa` names the command near its end:
 
 ```bash
 deepgym settle ./my_gym mine/off_by_one.diff --as wrong --by "Jane Doe" --why "it skips the last row"
@@ -670,6 +675,10 @@ deepgym settle ./my_gym mine/off_by_one.diff --as wrong --by "Jane Doe" --why "i
 
 You can name several answers at once, if one word and one reason fit them all. If the verifier is
 wrong about them, repair it, or [let an agent do that](second-ai.md#let-an-agent-repair-the-verifier).
+
+If QA passes then, the answers known so far score as they should. That says nothing about new ones: a
+repair closes the holes that somebody has found. So have new answers written after it, by [a second
+AI](second-ai.md) or a person who has only the task.
 
 The file begins with who settled it, when and why (see [controls](#controls)), so whoever gets the
 environment gets that too. That first line also holds a digest of the task as it was, and of each

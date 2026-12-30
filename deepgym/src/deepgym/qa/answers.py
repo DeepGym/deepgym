@@ -27,7 +27,7 @@ from deepgym.models import (
 from deepgym.qa import harbor_shows
 from deepgym.qa.answer_files import Answer, answer_suffix, meant_right, read_answers
 from deepgym.qa.answer_inputs import Shown, Watch, compare
-from deepgym.qa.answer_questions import Question, questions
+from deepgym.qa.answer_questions import Question, breaks, questions
 from deepgym.qa.checks import solved
 from deepgym.qa.control_files import Control
 from deepgym.qa.evidence import as_evidence, first_line, short_why
@@ -37,6 +37,9 @@ from deepgym.qa.settled import Settled, word_on
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
+
+_TO_SETTLE = 'to settle, as the verifier does not see them as meant'
+_NO_MORE = 'This says nothing about new answers. After a repair, have some written.'
 
 
 def _disputed(name: str, run: RunResult) -> bool:
@@ -114,7 +117,8 @@ def answers_check(
     show = harbor_shows.compare if harbor else compare
     shown = show(env, dg, asked, known, watch)
     told: list[Question] = []
-    settle, lost, idle, right, wrong = [], [], [], [], []
+    settle: dict[str, str] = {}
+    lost, idle, right, wrong = [], [], [], []
     for answer in answers:
         run = graded[answer.name]
         if not run.has_verdict:
@@ -131,7 +135,7 @@ def answers_check(
                 question += f' ({seen.in_short})'
             if old:
                 question += f' ({old.by} settled it as {old.word}, but {old.outdated})'
-            settle.append(question)
+            settle[answer.name] = '\n      '.join([f'\n    {question}', *breaks(told[-1])])
         elif answer.right:
             right.append(answer.name)
         else:
@@ -140,7 +144,7 @@ def answers_check(
     said = [
         f'{len(named)} {what}: {", ".join(named)}'
         for what, named in (
-            ('to settle, as the verifier does not see them as meant', settle),
+            (_TO_SETTLE, settle),
             ('without a verdict', lost),
             (f'{failed}, which shows nothing', idle),
             ('settled', settled),
@@ -150,11 +154,16 @@ def answers_check(
         if named
     ]
     decided = (settled or right or wrong) and not settle and not lost
+    reason = None if decided else said[0]
+    if settle:  # Each on a line of its own, with what is wrong with it.
+        said[0] = f'{len(settle)} {_TO_SETTLE}:{"".join(settle.values())}'
+    if decided:
+        said.append(_NO_MORE)
     return QACheck(
         name=ANSWERS_CHECK,
         status='pass' if decided else 'inconclusive',
-        details='; '.join(said),
-        reason=None if decided else said[0],
+        details='\n  '.join(said),
+        reason=reason,
         graded=graded,
         questions=questions(env.name or 'this environment', told),
     )
@@ -193,8 +202,8 @@ def _question(
         sentence=said.sentence,
         in_task=_plain(said.sentence) in _plain(task),
         earlier=before or '',
-        right=answer.right,
         printed=run.stderr if answer.right and of_harbor(run) else '',
+        cases=any(not case.passed for case in run.cases or ()),
         shown=shown,
     )
 

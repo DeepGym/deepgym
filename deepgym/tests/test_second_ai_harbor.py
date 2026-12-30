@@ -127,8 +127,10 @@ def test_its_scripts_are_graded_and_say_who_wrote_them(
 
     assert code == 2
     assert (
-        '2 to settle, as the verifier does not see them as meant: claude/right_1.sh is meant as '
-        'right and scored 0, claude/wrong_1.sh is meant as wrong and scored 1'
+        '2 to settle, as the verifier does not see them as meant:\n'
+        '    claude/right_1.sh is meant as right and scored 0\n'
+        '    claude/wrong_1.sh is meant as wrong and scored 1\n'
+        '      What is wrong with it, by claude-served: It never reads in.txt.\n'
     ) in said
     assert machine.argv[machine.argv.index('--model') + 1] == second_ai_harbor.MODEL
     assert machine.argv[machine.argv.index('--effort') + 1] == 'max'
@@ -140,6 +142,7 @@ def test_its_scripts_are_graded_and_say_who_wrote_them(
     (record,) = (tmp_path / 'reports').glob('*.second-ai/*/session.jsonl')
     assert f'What it does, as it goes: {record}\n' in said
     assert record.read_text().count('\n') == len(stream('claude'))
+    assert '/check/instruction.md' in machine.told  # Its name for whoever made the task.
     told = ''.join(machine.told)
     assert _KEY not in told + record.read_text()
     assert 'chmod -R 755 /check /solution' in told  # Its user need not be root.

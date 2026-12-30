@@ -61,11 +61,11 @@ class Question(BaseModel):
     """Whether that sentence stands in the task."""
     earlier: str = ''
     """What a person said of it before, and why that does not hold any more."""
-    right: bool = False
-    """Whether it was meant as right, so that the cases it failed say more than anything here."""
     printed: str = ''
     """All that was printed when a Harbor task's tests graded one that was meant as right, as they
     may name no case. It can give the tests away, so it is for whoever owns the task alone."""
+    cases: bool = False
+    """Whether the verifier names a case that it failed."""
     shown: Shown | None = None
 
 
@@ -87,20 +87,25 @@ def _told(one: Question) -> Iterator[str]:
     by = f'by {_line(one.by) or "its author"}'
     if one.way:
         yield f'How it does it, {by}: {_line(one.way)}'
-    yield from mistake(one, '' if one.in_task else ', though it is not there word for word')
+    yield from breaks(one)
     if one.earlier:
         yield _line(one.earlier)
     if one.printed:
         yield 'What was printed when it was graded:\n'
         yield from (f'    {written_out(line)}' for line in one.printed.splitlines())
         yield ''
-    elif one.right:
+    if one.cases:
         yield 'The cases that it failed, each with the reason, are beside this file, in .cases.txt.'
     if one.shown:
         yield from _evidence(one.shown)
     yield f'The answer: {one.path}'
     if one.shown:
         yield f'{one.shown.told("Its input")}: {input_beside(one.path)}'
+
+
+def breaks(one: Question) -> Iterator[str]:
+    """What is wrong with the answer of *one*, by the word of whoever wrote it."""
+    return mistake(one, '' if one.in_task else ', though it is not there word for word')
 
 
 def mistake(said: Said | Question, but: str = '') -> Iterator[str]:

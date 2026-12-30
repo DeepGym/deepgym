@@ -23,7 +23,8 @@ or that the answer is not right after all.
 
 ## What you get
 
-For each of these, a few lines to decide by, in a file beside the report:
+The command names each of these, and what is wrong with it if its author said so. A file beside the
+report has more to decide by:
 
 ```text
 ## claude/wrong_2.diff is meant as wrong and scored 1
@@ -153,9 +154,10 @@ What it does is in the folder `*.second-ai/` beside the report as it goes, in on
 time, and the command names the file at the start. Ctrl-C stops it, and so does closing the terminal.
 Its answers are not kept then.
 
-The command ends with its last words, which are there too, in `said.txt`. Read them first, also if QA
-passes and no answer waits for you: they tell what it did not try, which cases it would add, and often
-where the fix does more or less than the task asks.
+Near its end the command shows the last words of Claude Code, which are there too, in `said.txt`. Read
+them first, also if QA passes and no answer waits for you. Claude Code is told to begin with what the fix
+does although the task rules it out, if it has seen that. Then it is to say what in the task can be read
+in two ways, and what it did not try.
 
 ## A Harbor task
 
@@ -192,8 +194,9 @@ only. With another `--mode` it grades none of them, says so and stays inconclusi
 settle becomes a control of your task, and that runs wherever QA runs. So read it before you settle it.
 
 **A wrong answer with full marks is no hole where your task is open.** Claude Code is told to name what
-can be read in two ways, and which of its answers that concerns. Its last words come at the end of the
-output: read them before you settle an answer.
+can be read in two ways, and which of its answers that concerns. Before that it is to say what the
+task's own solution does although the instruction rules it out, if it has seen that. Read its last words,
+near the end of the output, before you settle an answer.
 
 It uses the login or the key of the Claude Code on your machine. Both stay there, and DeepGym passes on
 each call. If your login cannot use Claude Opus 5.6, the command says so, and you can name another model.

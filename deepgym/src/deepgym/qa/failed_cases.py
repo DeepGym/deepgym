@@ -18,6 +18,14 @@ from deepgym.traces.redacted import redact_error
 FAILED_CASES = 'Cases that each answer failed, and why'
 """What ``deepgym qa`` prints before the path of the list. It fits a gym that passes too: its wrong
 answers have to fail."""
+_SAID = 'What the verifier said of each answer'
+"""The same if it reported no case at all, as the tests of many Harbor tasks do not."""
+
+
+def listed_as(report: QAReport) -> str:
+    """What ``deepgym qa`` prints before the path of the list for *report*."""
+    graded = (run for check in report.checks for run in check.graded.values())
+    return FAILED_CASES if any(run.cases for run in graded) else _SAID
 
 
 def failed_cases(report: QAReport) -> str:
@@ -31,7 +39,7 @@ def failed_cases(report: QAReport) -> str:
     for name, run in runs.items():
         answers.setdefault(told_run(run), []).append(written_out(name))
     gym = written_out(report.environment)
-    title = f'The cases that each answer of {gym} failed in QA, and why.\n'
+    title = f'{listed_as(report)}, in QA of {gym}.\n'
     listed = (f'{", ".join(names)}: {told}\n' for told, names in answers.items())
     return redact_error('\n'.join([title, *listed]))
 

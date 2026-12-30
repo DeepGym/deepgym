@@ -3,7 +3,6 @@ the environment grades them again: a question that nobody has settled does not g
 
 from __future__ import annotations
 
-import shlex
 import shutil
 import tempfile
 from collections.abc import Iterator, Sequence
@@ -13,22 +12,13 @@ from typing import NamedTuple
 
 import deepgym
 from deepgym.case_text import written_out
-from deepgym.factory.approval import folder_argument
 from deepgym.file_writing import write_atomically
 from deepgym.harbor.environment import HarborEnvironment
 from deepgym.models import Environment, MultiTurnEnvironment
-from deepgym.qa.answer_files import (
-    WORDS,
-    Answer,
-    answer_suffix,
-    meant_right,
-    read_answers,
-    words_for_none,
-)
-from deepgym.qa.answers import to_settle
+from deepgym.qa.answer_files import WORDS, Answer, answer_suffix, read_answers, words_for_none
 from deepgym.qa.control_files import SHOWS, input_beside
 from deepgym.qa.marks import Marks
-from deepgym.qa.report import ANSWERS_CHECK, QAReport, report_dir, report_path
+from deepgym.qa.report import report_dir, report_path
 from deepgym.registry import environment_dir, load_environment, load_environment_dir
 from deepgym.traces.schema import environment_sha256
 
@@ -140,21 +130,6 @@ def kept_answers(target: str | Path) -> tuple[Environment | MultiTurnEnvironment
     env = loaded(target)
     folders = kept(target).folders
     return env, [a for folder in folders for a in read_answers(folder, answer_suffix(env))]
-
-
-def next_step(report: QAReport, target: str | Path) -> str:
-    """What a person can do about the answers that *report*, of *target*, leaves to them, with the
-    command that settles the first one. Empty if there is none."""
-    asked = [n for c in report.checks if c.name == ANSWERS_CHECK for n in to_settle(c)]
-    if not asked:
-        return ''
-    env = folder_argument(target) if isinstance(target, Path) else target
-    meant = 'right' if meant_right(asked[0]) else 'wrong'
-    command = f'deepgym settle {env} {shlex.quote(asked[0])} --as {meant} --by NAME --why TEXT'
-    return (
-        'If the verifier is mistaken, repair it and run QA again.\n'
-        f'To settle one for good, as wrong, right or open: {command}'
-    )
 
 
 def _bring_along(

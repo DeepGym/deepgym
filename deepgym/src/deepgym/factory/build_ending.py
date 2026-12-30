@@ -26,7 +26,7 @@ _READ_FIRST = (
     'decide it.\n'
 )
 """What a repair leaves to its person before all else, since its agent names what it met."""
-_SECOND_AI = (
+SECOND_AI = (
     'in ten minutes to an hour. Its model provider gets the task, the files under repo/ and the fix'
 )
 """What it takes to let a second AI write answers, and what that sends."""
@@ -112,7 +112,7 @@ def _up_to_approval(gym: str, mode: str, command: str, excused: str) -> str:
         return f'Next: read {verifier}{excused}, and {approve}'
     own, score = 'answers of your own, right and wrong ones', f'{command} --answers FOLDER\n'
     if _second_ai_can_try(gym):
-        score += f'Or let Claude Code write them, {_SECOND_AI}: {command} --second-ai claude\n'
+        score += f'Or let Claude Code write them, {SECOND_AI}: {command} --second-ai claude\n'
     if mode == 'local':
         return (
             f'Next, before you open the grader: write {own}, into a folder.\n'
@@ -133,7 +133,7 @@ def _after_repair(own: str, gym: str, command: str, excused: str) -> str:
     more = ''
     if _second_ai_can_try(gym):
         look = 'Let Claude Code look for holes that nobody has found yet'
-        more = f'{look}, {_SECOND_AI}: {command} --second-ai claude\n'
+        more = f'{look}, {SECOND_AI}: {command} --second-ai claude\n'
     return (
         f'The repaired gym is {gym}, and your own is as it was: {own}\n{_READ_FIRST}'
         f'Then see what it changed: {_what_changed(own, gym)}\n{more}'

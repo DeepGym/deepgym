@@ -62,7 +62,9 @@ def test_a_settled_answer_is_a_control_and_no_question_any_more(
     checks = _checks(gym, capsys)
     assert checks['answers'] == (
         'pass',
-        f'1 settled: mine/five.py as {word}; 1 meant as wrong, with less: mine/zero.py scored 0',
+        f'1 settled: mine/five.py as {word}\n'
+        '  1 meant as wrong, with less: mine/zero.py scored 0\n'
+        '  This says nothing about new answers. After a repair, have some written.',
     )
     assert checks['controls'][0] == controls  # The verifier still pays it.
     if word == 'wrong':
@@ -77,7 +79,9 @@ def test_with_every_answer_settled_the_check_passes(
     _cli('qa', str(gym), '--reruns', '0', '--answers', str(tmp_path / 'mine'))
     _cli('settle', str(gym), 'five', '--as', 'open', *_WORD)
 
-    assert _checks(gym, capsys)['answers'] == ('pass', '1 settled: mine/five.py as open')
+    status, details = _checks(gym, capsys)['answers']
+
+    assert status == 'pass' and details.startswith('1 settled: mine/five.py as open\n')
 
 
 def test_a_name_that_looks_like_a_digest_stands_for_nothing(gym: Path) -> None:
@@ -117,8 +121,9 @@ def test_a_changed_task_asks_again_and_the_last_word_counts(
 
     assert status == 'inconclusive'
     assert details.startswith(
-        '1 to settle, as the verifier does not see them as meant: mine/five.py is meant as wrong '
-        'and scored 1 (Ada settled it as open, but the task has changed since)'
+        '1 to settle, as the verifier does not see them as meant:\n'
+        '    mine/five.py is meant as wrong and scored 1 (Ada settled it as open, but the task has '
+        'changed since)\n'
     )
 
     _cli('settle', str(gym), 'five', '--as', 'wrong', *_WORD)
@@ -186,8 +191,10 @@ def test_qa_ends_with_the_command_and_settling_says_what_follows(
 ) -> None:
     capsys.readouterr()
     _cli('qa', str(gym), '--reruns', '0')
-    said = f'deepgym settle {gym} mine/five.py --as wrong --by NAME --why TEXT'
-    assert capsys.readouterr().out.splitlines()[-1].endswith(said)  # Nothing to cut off a copy.
+    said = f': deepgym settle {gym} mine/five.py --as wrong --by NAME --why TEXT'
+    command, then = capsys.readouterr().out.splitlines()[-2:]
+    assert command.endswith(said)  # Nothing to cut off a copy.
+    assert then.startswith('As wrong it becomes a control in controls/must_fail/, and QA fails if ')
     (gym / APPROVAL_FILE).write_text('{}')
 
     _cli('settle', str(gym), 'mine/five.py', '--as', 'open', *_WORD)
@@ -211,7 +218,8 @@ def test_several_are_settled_at_once_and_the_last_line_names_the_repair(
     said = capsys.readouterr().out
     assert said.count(' is settled as wrong: ') == len([*(gym / 'controls/must_fail').iterdir()])
     # QA comes first: they may have repaired it before they settled the answer.
-    assert f'\nNext: deepgym qa {gym}\nIf that fails, repair the verifier.\nOr let Claude' in said
+    then = 'If that fails, add a test for the mistake that gets through, and run QA again.'
+    assert f'\nNext: deepgym qa {gym}\n{then}\nOr let Claude' in said
     assert 'Its model provider gets the gym for this, with its verifier: ' in said
     assert said.endswith(f': deepgym build --repair {gym} --agent claude --headless\n')
     _cli('settle', str(gym), 'five', '--as', 'open', *_WORD)
@@ -227,8 +235,8 @@ def test_the_command_for_an_answer_that_was_meant_as_right_says_so(
 
     _cli('qa', str(gym), '--reruns', '0', '--answers', str(_answers(tmp_path / 'a', right_1=_FIVE)))
 
-    said = f'deepgym settle {gym} a/right_1.py --as right --by NAME --why TEXT'
-    assert capsys.readouterr().out.splitlines()[-1].endswith(said)
+    said = f': deepgym settle {gym} a/right_1.py --as right --by NAME --why TEXT\n'
+    assert said in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

@@ -62,8 +62,9 @@ def test_the_line_says_what_each_input_shows(
     # The inputs are kept with their answers. A right answer has no mistake to show.
     assert 'Not taken from mine: right_1.py (an answer to halves is a .diff file)\n' in out
     assert '3 to settle' in out
-    assert 'mine/plain.diff is meant as wrong and scored 1, ' in out  # Its author's word alone.
-    assert 'mine/two.diff is meant as wrong and scored 1 (looks like a hole in the verifier)' in out
+    assert 'mine/plain.diff is meant as wrong and scored 1\n' in out  # Its author's word alone.
+    breaks = 'looks like a hole in the verifier: on its input it breaks what worked before'
+    assert f'mine/two.diff is meant as wrong and scored 1 ({breaks})\n' in out
     other = 'on its input another right answer differs from the fix too'
     again = _qa(gym, capsys)
     assert f'mine/up.diff is meant as wrong and scored 1 ({other})' in out and other in again
@@ -100,22 +101,22 @@ def test_a_settled_answer_is_asked_again_for_another_input(
     mine = _folder(tmp_path / 'mine', two=patch('2'), two_py=first, right=patch('int(n // 2)'))
     _qa(gym, capsys, '--answers', str(mine))
     _cli('settle', str(gym), 'two', '--as', 'open', *_WORD)
-    assert ' 1 settled: mine/two.diff as open' in _qa(gym, capsys)
+    assert '1 settled: mine/two.diff as open\n' in _qa(gym, capsys)
     (control,) = (gym / 'controls/open').glob('*.diff')
     _cli('settle', str(gym), f'open/{control.name}', '--as', 'open', *_WORD)  # By its other name.
-    assert ' 1 settled: mine/two.diff as open' in _qa(gym, capsys)
+    assert '1 settled: mine/two.diff as open\n' in _qa(gym, capsys)
 
     hers = _folder(tmp_path / 'hers', same=patch('2'), same_py=_HEAD + 'print(int(half(14)))\n')
 
     assert (
-        'hers/same.diff is meant as wrong and scored 1 (looks like a hole in the verifier) '
-        '(Ada settled it as open, but not with this input)'
+        'hers/same.diff is meant as wrong and scored 1 (looks like a hole in the verifier: on its '
+        'input it breaks what worked before) (Ada settled it as open, but not with this input)\n'
     ) in _qa(gym, capsys, '--answers', str(hers))
 
     # Each input has been seen once, so none of the two is asked again.
     _cli('settle', str(gym), 'hers/same.diff', '--as', 'open', *_WORD)
     assert 'hers/same.diff is settled as open: ' in capsys.readouterr().out
-    assert ' 2 settled: hers/same.diff as open, mine/two.diff as open' in _qa(gym, capsys)
+    assert '2 settled: hers/same.diff as open, mine/two.diff as open\n' in _qa(gym, capsys)
     (shown,) = (gym / 'controls/open').glob('*.py')
     assert shown.read_text() == (hers / 'same.py').read_text()  # The last one goes with the gym.
 
@@ -124,7 +125,7 @@ def test_a_settled_answer_is_asked_again_for_another_input(
         task.write('It takes whole numbers only.\n')
     _cli('settle', str(gym), 'mine/two.diff', '--as', 'open', *_WORD)
     out = _qa(gym, capsys)
-    assert ' 1 settled: mine/two.diff as open' in out and 'hers/same.diff is meant as wrong' in out
+    assert '1 settled: mine/two.diff as open\n' in out and 'hers/same.diff is meant as wrong' in out
 
     # A wrong answer stays wrong with any input. It is settled by the name that was given.
     _cli('settle', str(gym), 'mine/two.diff', '--as', 'wrong', *_WORD)
@@ -214,7 +215,7 @@ def test_an_answer_called_right_is_no_other_right_answer(
 
     out = _qa(gym, capsys, '--answers', str(mine))
 
-    assert '(looks like a hole in the verifier) (Ada settled it as right, but not with' in out
+    assert 'breaks what worked before) (Ada settled it as right, but not with this input)' in out
 
 
 def test_a_verifier_that_never_applies_the_patch_is_named(

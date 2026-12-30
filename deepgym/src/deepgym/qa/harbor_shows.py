@@ -32,7 +32,7 @@ _SECONDS = 120
 _STOPPED = 'stopped'
 """What stands for the exit code of a run that timeout(1) had to stop. It ends with 124 then, and so
 can a script by itself."""
-_WHERE = {OLD: 'on the untouched machine', FIX: "after the task's solution"}
+_WHERE = {OLD: 'with the task untouched', FIX: "after the task's solution"}
 """Where a script runs, for a reader. Else it is after the answer with the name that is known."""
 
 
@@ -108,7 +108,7 @@ def _script(state: str, text: str, show: str, mark: str) -> str:
     said = f'$(cat "$o" | {in_base64}) $(tail -n 1 "$e" | {in_base64})'
     return (
         f'{before}code=$?\n'
-        '[ $code = 0 ] || { echo "its script ended with exit $code"; exit 1; }\n'
+        '[ $code = 0 ] || { echo "which itself ended with exit $code"; exit 1; }\n'
         f'{_file("s", show)}o=$(mktemp) && e=$(mktemp) || exit 1\nlimit=\n'
         f'command -v timeout > /dev/null && limit="timeout {_SECONDS}"\n'
         f'for run in $(seq {_RUNS}); do\n'

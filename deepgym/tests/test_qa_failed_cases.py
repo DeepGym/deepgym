@@ -16,7 +16,7 @@ from deepgym.factory.builder_preview import preview_channel
 from deepgym.factory.scaffold import scaffold
 from deepgym.models import BatchResult, CaseResult, Environment, RunResult
 from deepgym.qa import QACheck, QAOptions, QAReport, run_qa
-from deepgym.qa.failed_cases import failed_cases
+from deepgym.qa.failed_cases import failed_cases, listed_as
 from deepgym.qa.report import Outage
 from deepgym.registry import load_environment_dir
 from tests.test_factory import _cli
@@ -245,6 +245,16 @@ def test_json_stays_json_and_the_list_of_an_earlier_run_goes(
     assert _cli('qa', str(gym)) == 1
     assert 'Cases that' not in capsys.readouterr().out
     assert not list((tmp_path / 'qa').glob('cents-*.cases.txt'))
+
+
+def test_a_list_without_a_case_is_not_called_one_of_cases() -> None:
+    """As of a Harbor task whose tests leave no report."""
+    scored = _run().model_copy(update={'cases': None, 'output': 'reward.txt: 0'})
+    alone, beside = _report(one=scored), _report(one=scored, two=_run())
+
+    assert failed_cases(alone).startswith('What the verifier said of each answer, in QA of gym.\n')
+    assert listed_as(alone) == 'What the verifier said of each answer'
+    assert listed_as(beside) == 'Cases that each answer failed, and why'
 
 
 def test_a_set_names_the_list_of_a_broken_gym_first(

@@ -68,8 +68,16 @@ def test_a_person_gets_what_the_input_prints_and_who_agrees(
     # The inputs and the words are kept too. A right answer has no mistake to show.
     assert 'Not taken from mine: right_1.py (an answer to halves is a .diff file)\n' in out
     assert 'Named in answers.json, but not here: gone\\x1b[2J\n' in out
-    assert 'mine/two.diff is meant as wrong and scored 1 (looks like a hole in the verifier)' in out
-    assert '(a hole in the verifier, if the task asks for what its input shows)' in out
+    # What is wrong with each is on the screen too, below its name.
+    assert (
+        '    mine/two.diff is meant as wrong and scored 1 (looks like a hole in the verifier: on '
+        'its input it breaks what worked before)\n'
+        '      What is wrong with it, by its author: It is always 2.\\x1b[2J\n'
+        '      The sentence of the task that it breaks, by its author: '
+        '"half(n) returns a whole number, rounded down"\n'
+        '    mine/up.diff is meant as wrong and scored 1 (looks like a hole in the verifier, if '
+        'the task asks for what its input shows)\n'
+    ) in out
     (path,) = (tmp_path / 'reports').glob('*.questions.txt')
     assert f'What to settle, with what is known of each answer: {path}\n' in out
     kept = next((tmp_path / 'reports').glob('*.answers')) / 'mine'
@@ -114,9 +122,8 @@ def test_a_settled_answer_that_does_the_same_is_named_beside_the_question(
     hers = _folder(tmp_path / 'hers', {}, also=patch('2 * 1'), also_py=script)
     out = _qa(gym, capsys, '--answers', str(hers))
 
-    assert (
-        'hers/also.diff is meant as wrong and scored 1 (looks like a hole in the verifier)' in out
-    )
+    hole = 'looks like a hole in the verifier: on its input'
+    assert f'hers/also.diff is meant as wrong and scored 1 ({hole}' in out
     (path,) = (tmp_path / 'reports').glob('*.questions.txt')
     who = f'controls/open/{control.name} (which Ada settled as open)'
     assert f'Prints the same as this answer: {who}.\n' in path.read_text()

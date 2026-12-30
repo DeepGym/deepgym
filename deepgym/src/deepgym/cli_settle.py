@@ -23,6 +23,10 @@ _FOLLOWS: dict[Word, str] = {
     'right': 'deepgym qa fails as long as the verifier gives such an answer less than full marks.',
     'open': 'deepgym qa names such an answer and does not grade it.',
 }
+_REPAIR = {
+    'wrong': 'add a test for the mistake that gets through',
+    'right': 'repair the test that refuses a right answer',
+}
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -102,7 +106,7 @@ def run(args: argparse.Namespace, target: str | Path) -> None:
     if args.word == 'open' or all(answer.right != (args.word == 'right') for answer in chosen):
         return
     # Its author was right about it, so the verifier is not, unless it has been repaired since.
-    print('If that fails, repair the verifier.')
+    print(f'If that fails, {_REPAIR[args.word]}, and run QA again.')
     if shutil.which('claude') and not isinstance(env, HarborEnvironment):
         repair = f'deepgym build --repair {folder_argument(folder)} --agent claude --headless'
         print(

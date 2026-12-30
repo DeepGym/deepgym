@@ -145,7 +145,7 @@ def write_answers(
     except ValueError as exc:
         raise NotReadyError(str(exc)) from exc
     task = env.harbor_task
-    given = {'/check/TASK.md': task.instruction.encode()}
+    given = {'/check/instruction.md': task.instruction.encode()}
     given |= {f'/solution/{name}': content for name, content in task.solution.items()}
     say('Its machine at E2B is being made. The first time, that can take ten minutes.')
     with _Session(dg, _without_tests(env, dg), place / RECORD) as session:

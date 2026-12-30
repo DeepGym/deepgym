@@ -95,8 +95,9 @@ def test_a_person_reads_what_the_tests_printed_and_settles_the_script(
     why = 'a .show.sh file goes with a wrong answer of its name, and is not empty'
     assert f'Not taken from mine: fixed.show.sh, lost.show.sh, right_1.show.sh ({why})\n' in out
     assert (
-        '2 to settle, as the verifier does not see them as meant: mine/fixed.sh is meant as wrong '
-        'and scored 1, mine/right_1.sh is meant as right and scored 0'
+        '2 to settle, as the verifier does not see them as meant:\n'
+        '    mine/fixed.sh is meant as wrong and scored 1\n'
+        '    mine/right_1.sh is meant as right and scored 0\n'
     ) in out
     (path,) = (tmp_path / 'reports').glob('*.questions.txt')
     assert f'What to settle, with what is known of each answer: {path}\n' in out
@@ -162,7 +163,9 @@ def test_a_run_that_grades_nothing_leaves_the_open_questions_alone(
 
     _qa(task, capsys, '--answers', str(_mine(tmp_path, right_1=_AWK, right_2=_SPACE)))
     asked = lists()
-    assert 'are beside this file, in .cases.txt.\n' in asked['.questions'] and '.cases' in asked
+    one, other = asked['.questions'].split('\n## ')[1:]
+    assert 'are beside this file, in .cases.txt.\n' in other and '.cases' in asked
+    assert '.cases.txt' not in one  # The tests named no case that this one failed.
     config = (task / 'task.toml').read_text()
     with monkeypatch.context() as local:
         local.setattr(DeepGym, 'run', _RUN)
@@ -214,7 +217,7 @@ def test_the_answers_are_found_again_where_the_task_lies_now(
     out = _qa(task.rename(tmp_path / 'other'), capsys)
 
     assert f'Answers that were kept for {task} count here too: mine\n' in out
-    assert '1 to settle, as the verifier does not see them as meant: mine/right_1.sh ' in out
+    assert '1 to settle, as the verifier does not see them as meant:\n    mine/right_1.sh ' in out
 
 
 def test_a_task_without_a_solution_takes_none(

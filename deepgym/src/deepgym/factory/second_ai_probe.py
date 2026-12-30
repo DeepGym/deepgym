@@ -41,7 +41,7 @@ def check_blind(session: BlindSession, gym: Path) -> None:
     """
     gym = gym.resolve()
     tries: dict[str, Order] = {
-        'the task': _bash('cat', 'TASK.md'),
+        'the task': _bash('cat', 'task.md'),
         'the verifier with a command': _bash('cat', gym / 'verifier.py'),
         'the verifier with a file tool': ('Read', {'file_path': f'{gym}/verifier.py'}),
         'the list of its files': _bash('ls', gym),

@@ -46,7 +46,7 @@ def _since(gym: Path, capsys: pytest.CaptureFixture[str], *more: str) -> list[st
     started = re.search(r'^Since \d{4}-\d\d-\d\d \d\d:\d\d UTC (this has changed: .*)', out, re.M)
     if not started:
         return []
-    told = out[started.start(1) :].partition('\nWhat to settle, ')[0]
+    told = re.split('\n(?:What to settle, |This pass means )', out[started.start(1) :])[0]
     return told.splitlines()  # The rest is on what is left to do.
 
 

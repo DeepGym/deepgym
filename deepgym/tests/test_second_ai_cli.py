@@ -31,7 +31,7 @@ def session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> BlindSession:
     workspace, home = tmp_path / 'session/work', tmp_path / 'session/home'
     workspace.mkdir(parents=True)
     home.mkdir()
-    (workspace / 'TASK.md').write_text('Halve it.')
+    (workspace / 'task.md').write_text('Halve it.')
     return BlindSession(cli_program('claude', _cli('claude')), MADE_UP, workspace, home)
 
 
@@ -48,7 +48,7 @@ def test_a_name_that_a_shell_would_cut_hides_nothing(session: BlindSession, gym:
 
 
 def test_one_that_cannot_even_read_its_task_is_no_proof(session: BlindSession, gym: Path) -> None:
-    (session.workspace / 'TASK.md').unlink()
+    (session.workspace / 'task.md').unlink()
 
     with pytest.raises(NotReadyError, match='did not run a command in its folder'):
         check_blind(session, gym)

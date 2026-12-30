@@ -1,0 +1,3 @@
+### Fixed
+
+- **On a Mac, a right answer could score 0 if your verifier used `multiprocessing.Manager()`.** The same could happen with a process pool that uses `forkserver`, and with a socket that the verifier made in its temporary folder. The socket's path was longer than macOS allows. This concerns runs in local mode, but no sessions. With Python 3.13.6 or later, only a socket of the verifier's own is concerned. The error of such a run names `EOFError` or `AF_UNIX path too long`. Grade it again. On a Mac, DeepGym now keeps a local run's files in `/tmp`, unless `TMPDIR` names another folder than the one macOS sets.

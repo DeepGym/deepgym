@@ -10,13 +10,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
+from deepgym.judge import SHORT_TEMP
+
 TMP_DIR = '.tmp'
 """The folder at the top of a build's workspace that holds its commands' temporary files."""
 _ENV_FILE = 'claude-env.sh'
 """The file in a build's folder that Claude Code runs before each command of the build."""
-_SHORT = os.path.realpath('/tmp')
-"""Where :func:`claude_temp` makes its folder. In the user's own TMPDIR on macOS its path would
-be too long already."""
 
 
 def temp_env(agent: Literal['claude', 'codex'], workspace: Path, home: Path) -> dict[str, str]:
@@ -51,7 +50,7 @@ def claude_temp() -> Iterator[Path]:
     get ``/tmp/claude-<uid>`` instead, which every session of the user shares. 30 characters
     were short and 34 long with Claude Code 2.1.358 on macOS.
     """
-    folder = tempfile.mkdtemp(prefix='dgb-', dir=_SHORT)
+    folder = tempfile.mkdtemp(prefix='dgb-', dir=SHORT_TEMP)
     try:
         yield Path(folder)
     finally:

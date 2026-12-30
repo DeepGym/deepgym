@@ -306,6 +306,12 @@ if hasattr(os, 'register_at_fork'):  # A child makes its own. Its parent's is no
     os.register_at_fork(after_in_child=_runs_root.clear)
 _RUNS_PREFIX = 'deepgym_runs_'
 _RUNS_LOCK = '.owner.lock'
+_MACOS_TEMP = re.compile(r'/private/var/folders/[^/]+/[^/]+/T')
+"""The folder for temporary files that macOS gives each user. In a run's folder there, the path of a
+socket would be too long. A verifier's ``multiprocessing`` makes one for a manager and for a pool
+with a fork server, and only from Python 3.13.6 on does it look for a shorter path itself."""
+SHORT_TEMP = os.path.realpath('/tmp')
+"""The folder for what needs a shorter path than :data:`_MACOS_TEMP` leaves it."""
 
 
 def refuse_on_windows() -> None:
@@ -332,7 +338,7 @@ def local_runs_root() -> str:
     with _runs_root_lock:
         if not _runs_root:
             _remove_stale_roots()
-            root = os.path.realpath(tempfile.mkdtemp(prefix=_RUNS_PREFIX))
+            root = _make_root()
             # Locked before it takes the name another process looks for, so it is never
             # seen unlocked while this process lives. The kernel drops the lock however
             # this process ends; the descriptor stays open until then.
@@ -342,6 +348,16 @@ def local_runs_root() -> str:
             atexit.register(_remove_runs_root)
             _runs_root.append(root)
         return _runs_root[0]
+
+
+def _make_root() -> str:
+    """Make the runs root in the folder for temporary files. If that is macOS's own, make it in
+    /tmp instead, where this process may."""
+    folder = os.path.realpath(tempfile.gettempdir())
+    if _MACOS_TEMP.fullmatch(folder):
+        with contextlib.suppress(OSError):
+            return tempfile.mkdtemp(prefix=_RUNS_PREFIX, dir=SHORT_TEMP)
+    return tempfile.mkdtemp(prefix=_RUNS_PREFIX, dir=folder)
 
 
 def _remove_runs_root() -> None:
@@ -354,7 +370,10 @@ def _remove_stale_roots() -> None:
     cleanup. A root whose lock another process holds, or that has none, is left alone."""
     import fcntl
 
-    for root in Path(tempfile.gettempdir()).glob(f'{_RUNS_PREFIX}*'):
+    for root in (
+        *Path(tempfile.gettempdir()).glob(f'{_RUNS_PREFIX}*'),
+        *Path(SHORT_TEMP).glob(f'{_RUNS_PREFIX}*'),
+    ):
         try:
             if root.is_symlink() or root.stat().st_uid != os.getuid():
                 continue

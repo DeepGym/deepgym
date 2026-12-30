@@ -245,6 +245,17 @@ def test_a_run_that_is_over_between_two_calls_says_what_it_had(
     assert re.match(had + left_out, said)
 
 
+def test_a_run_never_used_less_than_no_cpu_time(
+    capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = solution_runtime._Clock()
+    clock.told = solution_runtime._Usage(0.0, 0.0, 0.0, {})
+    monkeypatch.setattr(solution_runtime, '_clock', clock)
+    # Its looks took more by the clock of their thread than the system counted for its process.
+    solution_runtime._tell('run', 12.0, 5.0, -0.02, by_run=True)
+    assert ' and used 0.0s of CPU time; ' in capfd.readouterr().err
+
+
 def test_a_run_whose_beginning_nobody_noted_ends_without_a_word(
     tmp_path: Path, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

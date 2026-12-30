@@ -1884,7 +1884,7 @@ def _tell(who: str, had: float, waited: float, used: float, *, by_run: bool) -> 
         ended = f'the run reached its {"longest time by the clock" if longest else "limit"}'
     said = f'Time limit: {ended}. The {who} had {had:.1f}s'
     if _clock.told:
-        said += f' and used {min(had, used):.1f}s of CPU time'
+        said += f' and used {max(0.0, min(had, used)):.1f}s of CPU time'
     if waited >= _LOOK_S:
         first = '' if who == 'call' else 'for its start and '
         said += f'; it waited {waited:.1f}s more {first}for a CPU, which does not count'

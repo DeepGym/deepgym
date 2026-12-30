@@ -25,7 +25,7 @@ test('the headline names the check before the reason, where no width cuts it', a
   const { container } = await renderExplained(<Headline report={undecided('harbor')} />);
 
   expect(container.textContent).toBe(
-    'QA inconclusive, see reference_passes: A Harbor task needs --mode e2b: local mode has no sandbox (0 of 8 checks passed, 5 inconclusive, 3 skipped)',
+    'QA inconclusive, see reference_passes: A Harbor task needs --mode e2b: local mode has no sandbox (0 of 8 checks passed, 6 inconclusive, 2 skipped)',
   );
   cleanup();
 

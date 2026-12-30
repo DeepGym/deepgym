@@ -157,7 +157,7 @@ test('a gym that could not start gives that reason, not the shortcut checks skip
       'local/harbor',
       'inconclusive',
       'reference: inconclusiveempty: inconclusiveshortcut: inconclusiveother: inconclusive',
-      'A Harbor task needs --mode e2b: local mode has no sandbox (see reference_passes; 0 of 8 checks passed, 5 inconclusive, 3 skipped)',
+      'A Harbor task needs --mode e2b: local mode has no sandbox (see reference_passes; 0 of 8 checks passed, 6 inconclusive, 2 skipped)',
     ],
   ]);
 });

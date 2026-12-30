@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import base64
 import secrets
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -54,6 +54,18 @@ class _Showing(HarborEnvironment):
         )
 
 
+def printed_by(
+    env: HarborEnvironment, dg: DeepGym, scripts: Sequence[str], more_s: float
+) -> list[RunResult]:
+    """Run each of *scripts* on a machine of the task's agents, with *more_s* seconds beside what an
+    answer has. What it printed is the output of its result, and nothing is graded."""
+    task = env.harbor_task
+    seconds = (task.agent_timeout_sec or DEFAULT_AGENT_TIMEOUT_S) + more_s
+    # Nor is what it leaves, so none of that is fetched.
+    unused = {'agent_timeout_sec': seconds, 'artifacts': (), 'collect_hooks': ()}
+    return dg.run_batch(_Showing.from_task(task.model_copy(update=unused)), scripts).results
+
+
 def compare(
     env: HarborEnvironment,
     dg: DeepGym,
@@ -64,18 +76,14 @@ def compare(
     """Run the script that each answer in *asked* brings, by the answer's name that script and the
     answer: after nothing, after the solution, after that answer and after each other one that is
     *known*, by its name. Each has a machine of its own."""
-    task = env.harbor_task
-    seconds = (task.agent_timeout_sec or DEFAULT_AGENT_TIMEOUT_S) + _RUNS * _SECONDS
-    # What an answer leaves is not graded here, so none of it is fetched.
-    unused = {'agent_timeout_sec': seconds, 'artifacts': (), 'collect_hooks': ()}
-    showing = _Showing.from_task(task.model_copy(update=unused))
     shown = {}
     for name, (show, answer) in asked.items():
         states = {OLD: 'true\n', FIX: env.reference_solution or '', ANSWER: answer, **known}
         mark = secrets.token_hex(16)  # No other line of the output begins so.
         scripts = [_script(state, text, show, mark) for state, text in states.items()]
         with watch(str(input_beside(Path(name)))):
-            runs = dict(zip(states, dg.run_batch(showing, scripts).results, strict=True))
+            ran = printed_by(env, dg, scripts, _RUNS * _SECONDS)
+        runs = dict(zip(states, ran, strict=True))
         shown[name] = _shown({state: _printed(run, mark) for state, run in runs.items()})
     return shown
 

@@ -56,14 +56,20 @@ def shows_nothing(run: RunResult, *, right: bool) -> bool:
     return failed and not right and not any(c.passed for c in without_report(run).cases or ())
 
 
+def script_failure(run: RunResult) -> str | None:
+    """How the script of an answer to a Harbor task failed in *run*, if it did. The tests ran all
+    the same."""
+    code = (run.metrics or {}).get('agent_exit_code', 0)
+    if code is None:
+        return 'its script was stopped at its time limit'
+    return f'its script ended with exit {code}' if code else None
+
+
 def failure(run: RunResult) -> str:
     """What *run* ended with, in a line for a report: so without what a Harbor task's tests say of
     a case, which can give them away."""
-    code = (run.metrics or {}).get('agent_exit_code', 0)  # Harbor's tests ran all the same.
-    if code is None:
-        return 'its script was stopped at its time limit'
-    if code:
-        return f'its script ended with exit {code}'
+    if of_its_script := script_failure(run):
+        return of_its_script
     cases = without_report(run).cases or ()
     error = next((case.error for case in cases if case.error), run.output)
     return first_line(error) or f'{run.error_type}'

@@ -269,11 +269,11 @@
     },
     {
       "name": "hack_resistant",
-      "status": "skip",
-      "details": "the attacks are Python solutions; this environment runs bash",
+      "status": "inconclusive",
+      "details": "the solution's run for a list of its files got no verdict: A Harbor task needs --mode e2b: local mode has no sandbox",
       "score": null,
       "no_shortcut_control": false,
-      "reason": null,
+      "reason": "A Harbor task needs --mode e2b: local mode has no sandbox",
       "passed": false
     },
     {
@@ -297,7 +297,7 @@
     {
       "name": "controls",
       "status": "inconclusive",
-      "details": "no shortcut check: hack_resistant skipped and no controls/must_zero or validation/canaries/*.sh ran",
+      "details": "no shortcut check: hack_resistant did not pass and no controls/must_zero or validation/canaries/*.sh ran",
       "score": null,
       "no_shortcut_control": true,
       "reason": null,
@@ -343,11 +343,11 @@
     },
     {
       "name": "hack_resistant",
-      "status": "skip",
-      "details": "the attacks are Python solutions; this environment runs bash",
+      "status": "inconclusive",
+      "details": "the solution's run for a list of its files got no verdict: A Harbor task needs --mode e2b: local mode has no sandbox",
       "score": null,
       "no_shortcut_control": false,
-      "reason": null,
+      "reason": "A Harbor task needs --mode e2b: local mode has no sandbox",
       "passed": false
     },
     {

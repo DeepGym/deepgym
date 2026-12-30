@@ -532,8 +532,12 @@ def test_qa_checks_a_harbor_task_against_its_solve_sh(
     def hack_resistant(env: HarborEnvironment, dg: DeepGym) -> QACheck:
         raise AssertionError('Python attack payloads ran against a bash runner')
 
+    def early_exit_check(env: HarborEnvironment, dg: DeepGym) -> QACheck:
+        return QACheck(name='hack_resistant', status='skip', details='two answers earned nothing')
+
     monkeypatch.setattr('deepgym.qa.gate.single_turn_checks_with_results', checks_with_results)
     monkeypatch.setattr('deepgym.qa.gate.hack_resistant', hack_resistant)
+    monkeypatch.setattr('deepgym.qa.gate.early_exit_check', early_exit_check)
     dg = DeepGym(mode='local')
 
     report = run_qa('fx/hello', dg)
@@ -541,7 +545,7 @@ def test_qa_checks_a_harbor_task_against_its_solve_sh(
     checks = {check.name: check for check in report.checks}
     assert report.status == 'inconclusive'
     assert checks['controls'].details.endswith('or validation/canaries/*.sh ran')
-    assert checks['hack_resistant'].status == 'skip' and not checks['hack_resistant'].passed
+    assert checks['hack_resistant'] == early_exit_check(HarborEnvironment.from_dir(HELLO), dg)
     assert seen == [HarborEnvironment.from_dir(HELLO).reference_solution]
     assert run_qa('fx/hello-built', dg).status == 'skip'
 

@@ -125,7 +125,7 @@ def controls_check(
         QACheck(
             name=CONTROLS_CHECK,
             status='inconclusive',
-            details=f'no shortcut check: hack_resistant skipped and no {route} ran',
+            details=f'no shortcut check: hack_resistant did not pass and no {route} ran',
             no_shortcut_control=True,
         )
         if require_must_zero

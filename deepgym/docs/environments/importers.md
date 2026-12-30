@@ -983,11 +983,17 @@ you can write a number for each test into `reward.json` instead, 1 if it passed.
 out a test that does not end the same way each time for the untouched task:
 
 ```text
-adds_up=0; pytest -q /tests/test_outputs.py::test_adds_up && adds_up=1
-one_price=0; pytest -q /tests/test_outputs.py::test_one_price && one_price=1
+report=$(mktemp)
+pytest --junitxml="$report" /tests/test_outputs.py
+passed() { grep -qE "<testcase[^>]* name=\"$1\"[^>]*/>" "$report" && echo 1 || echo 0; }
+adds_up=$(passed test_adds_up)
+one_price=$(passed test_one_price)
 reward=$((adds_up * one_price))
 echo "{\"reward\": $reward, \"adds_up\": $adds_up, \"one_price\": $one_price}" > /logs/verifier/reward.json
 ```
+
+The script asks the report which tests passed, since [an answer can make the exit code
+0](../authoring/qa-gate.md#an-answer-that-ends-the-test-run).
 
 `reward` is the score, and the other numbers don't change it. How many tests passed is
 not enough: a shortcut can pass as many as the untouched task, but others. Without a

@@ -7,7 +7,7 @@ import { gateReason, headlineParts, outageNote, reasonParts, shortcutGapReason }
 
 const RAISED = "The verifier's own code raised an error, so it judged nothing";
 const NEEDS_E2B =
-  'A Harbor task needs --mode e2b: local mode has no sandbox (see reference_passes; 0 of 8 checks passed, 5 inconclusive, 3 skipped)';
+  'A Harbor task needs --mode e2b: local mode has no sandbox (see reference_passes; 0 of 8 checks passed, 6 inconclusive, 2 skipped)';
 
 test.each([
   [

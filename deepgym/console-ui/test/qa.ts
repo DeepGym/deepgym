@@ -115,7 +115,8 @@ export const UNPROBED = report('patch_demo', [
 ]);
 
 /** What `deepgym qa` says when the attacks cannot run and no control that must earn nothing stood in. */
-export const NO_SHORTCUT_CHECK = 'no shortcut check: hack_resistant skipped and no controls/must_zero ran';
+export const NO_SHORTCUT_CHECK =
+  'no shortcut check: hack_resistant did not pass and no controls/must_zero ran';
 
 /** The report of such an environment: the controls answer for the shortcut row, and none of them covers it. */
 export const UNCOVERED = report('desktop/notes', [

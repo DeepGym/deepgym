@@ -187,6 +187,9 @@ class QACheck(BaseModel):
     graded: dict[str, RunResult] = Field(default_factory=dict, exclude=True, repr=False)
     """The first run of each answer that the check graded, by the answer's name, for
     :func:`~deepgym.qa.failed_cases.failed_cases`. No saved or served report holds it."""
+    tried: bool = Field(default=False, exclude=True, repr=False)
+    """True on a skipped check that graded answers all the same, which showed nothing either way:
+    the table does not say 'not run' of it. No saved or served report holds this either."""
     questions: str = Field(default='', exclude=True, repr=False)
     """What a person reads to settle what the check leaves open (see
     :mod:`deepgym.qa.answer_questions`). No saved or served report holds it either."""
@@ -364,7 +367,7 @@ def format_table(reports: Sequence[QAReport]) -> str:
         )
         notes.extend(
             f'{report.environment}: {check.name}: '
-            + ('not run: ' if check.status == 'skip' else '')
+            + ('not run: ' if check.status == 'skip' and not check.tried else '')
             + check.details
             for check in report.checks
             if check.status in noted or check.name in _ALWAYS_NOTED

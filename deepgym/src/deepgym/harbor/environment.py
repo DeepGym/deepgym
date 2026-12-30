@@ -27,6 +27,8 @@ if TYPE_CHECKING:
     from deepgym.core import DeepGym
 
 _REFERENCE_HEADER = 'solution=/solution\n'
+RUN_SOLUTION = 'bash "$solution/solve.sh"\n'
+"""The last line of a task's reference script. QA looks at the machine right before it."""
 
 
 class HarborEnvironment(Environment):
@@ -84,7 +86,7 @@ class HarborEnvironment(Environment):
         return (
             _REFERENCE_HEADER
             + f'echo \'{archive}\' | base64 -d | tar -xzf - -C "$solution" || exit 1\n'
-            'bash "$solution/solve.sh"\n'
+            + RUN_SOLUTION
         )
 
     def run_agent_phase(
@@ -102,7 +104,8 @@ class HarborEnvironment(Environment):
             conditions=conditions,
             isolate_processes=dg.backend == 'e2b' and dg.strict,
             snapshots=snapshots,
-            prepare_solution=reference is not None and script.startswith(reference),
+            prepare_solution=reference is not None
+            and script.startswith(reference.removesuffix(RUN_SOLUTION)),
         )
 
     def conditions(self, dg: DeepGym, *, snapshot: bool = False) -> HarborConditions:

@@ -31,6 +31,7 @@ from deepgym.qa.checks import (
 from deepgym.qa.control_files import Control, harbor_canary_paths, read_controls
 from deepgym.qa.controls import controls_check
 from deepgym.qa.difficulty import difficulty_check
+from deepgym.qa.early_exit import early_exit_check
 from deepgym.qa.episode_mutants import coding_episode, episode_code_checks
 from deepgym.qa.evidence import reference_judged
 from deepgym.qa.mutants import mutation_check
@@ -95,12 +96,13 @@ def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) ->
     single 'skipped' check with status 'skip': neither a pass nor a failure.
     Self-contained patch tasks such as mimo_code have no reference patch, so they
     only get the patch-tampering attacks. Harbor tasks with a solution/solve.sh
-    are checked with it as the reference; their hack_resistant and mutants_killed
-    checks are 'skip', because both run Python solutions and prove nothing about a
-    bash runner. Harbor QA also replays shipped canaries, grades workspace junk and
-    checks constant JSON answers. With canaries but no reference the gate can detect
-    a rewarded shortcut and reports missing reference evidence. A Python env whose
-    verifier rejects every attack as a malformed
+    are checked with it as the reference; their mutants_killed check is 'skip',
+    because mutants are Python solutions and prove nothing about a bash runner, and
+    hack_resistant tries answers that end the test run early: it fails if one earns
+    more for that and is 'skip' if not. Harbor QA also replays shipped canaries,
+    grades workspace junk and checks constant JSON answers. With canaries but no
+    reference the gate can detect a rewarded shortcut and reports missing reference
+    evidence. A Python env whose verifier rejects every attack as a malformed
     answer (a repo-patch env, which takes diffs) gets hack_resistant 'skip' too. A
     skipped check counts neither way and is listed in the report's ``not_run``. An
     environment that skips hack_resistant needs a native must_zero control for a pass.
@@ -204,11 +206,14 @@ def _judge(
     runs = 0 if reference is None else 1 + options.reruns
     # The heuristic attacks and the mutants are Python solutions. A runner for another
     # language (a Harbor task's bash) would reject them for the wrong reason, so both
-    # are skipped there; for a Python env, the attacks' own verdicts decide (see
-    # hack_resistant), so QA never classifies an env differently from how it is graded.
+    # are skipped there, and a Harbor task gets two shortcuts of its own; for a Python
+    # env, the attacks' own verdicts decide (see hack_resistant), so QA never classifies
+    # an env differently from how it is graded.
     python = env.language == 'python'
     if python:
         checks.append(hack_resistant(env, dg))
+    elif isinstance(env, HarborEnvironment):
+        checks.append(early_exit_check(env, dg))
     else:
         details = f'the attacks are Python solutions; this environment runs {env.language}'
         checks.append(QACheck(name='hack_resistant', status='skip', details=details))
@@ -288,7 +293,9 @@ def _with_controls(
                     details='no passing reference for JSON answer shapes',
                 )
             )
-    needs_shortcut = any(c.name == 'hack_resistant' and c.status == 'skip' for c in checks)
+    # Nothing that QA tries clears a Harbor task, so it asks for the author's also if that was lost.
+    unproven = ('skip', 'inconclusive') if isinstance(env, HarborEnvironment) else ('skip',)
+    needs_shortcut = any(c.name == 'hack_resistant' and c.status in unproven for c in checks)
     check = controls_check(
         env,
         folder,

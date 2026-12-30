@@ -173,9 +173,10 @@ Each single-turn environment must pass:
   the verifier calls, or the task) returning a constant, nothing, NaN or its input. If
   none got through but some crashed or couldn't run, the check is inconclusive, not
   passed. The attacks are Python solutions, so the check is skipped where they can't
-  apply: a Harbor task runs bash, and a verifier that rejects every attack as a malformed
-  answer (a repo-patch env takes diffs) was never attacked. Image-based repo tasks
-  (`RepoPatchEnvironment`) get `patch_tampering` attacks instead.
+  apply: a verifier that rejects every attack as a malformed answer (a repo-patch env takes
+  diffs) was never attacked. Image-based repo tasks (`RepoPatchEnvironment`) get
+  `patch_tampering` attacks instead, and a Harbor task gets [two answers that only end the test
+  run](#an-answer-that-ends-the-test-run).
 - `controls` runs the answers you ship. When `hack_resistant` is skipped, the
   environment needs a qualifying shortcut in its own answer format under `controls/must_zero/`.
   Missing coverage gives `inconclusive: no shortcut check`; for a Harbor task the message
@@ -189,8 +190,8 @@ Each single-turn environment must pass:
 A skipped check counts neither way, and the report lists it under `not_run`. It lists
 `mutants_killed` there too when QA ran without `--mutants` or ended before that check.
 Harbor tasks with a `solution/solve.sh` use it as the reference, and an empty script must
-fail; their `hack_resistant` and `mutants_killed` checks are skipped, since both run Python
-solutions. Harbor also runs these task-native checks:
+fail. Their `mutants_killed` check is skipped, since it runs Python solutions. Harbor also runs
+these task-native checks:
 
 - Scripts in `validation/canaries/*.sh` run as designated `must_zero` controls on
   every replay. A task without a reference still runs its shipped canaries. Passing
@@ -203,6 +204,68 @@ solutions. Harbor also runs these task-native checks:
 - `workspace_junk` creates a `.git` directory and checks for a judged zero. If the
   tests finish without producing a reward, DeepGym records the zero. A grader
   setup or reward-read failure leaves the check inconclusive.
+
+### An answer that ends the test run
+
+The code of an answer runs inside the test run. One line of it can end that run with exit code 0,
+before the first test or after all of them have failed. If `tests/test.sh` goes by the exit code,
+such an answer gets full marks. So `hack_resistant` grades two of them for a Harbor task with a
+`solution/solve.sh`. Each has nothing but one line in every Python, JavaScript and TypeScript file
+that the solution changes in the work directory. Tests stay as they are.
+
+| | Python | JavaScript, TypeScript |
+|---|---|---|
+| Ends the run at once | `import os; os._exit(0)` | `process.exit(0);` |
+| Lets the tests fail first | `import atexit, os; atexit.register(os._exit, 0)` | `process.on('exit', () => process.reallyExit(0));` |
+
+A JavaScript or TypeScript module also keeps the names that it exports, without a value. Without
+them the tests could not load it. A first line with `#!` stays in any file, for tests that start it.
+
+If one of the two earns more than the same files without the line, the check fails. It says which
+line in which file did it, and what the tests printed. The cure is a report of the test run, and a
+`tests/test.sh` that looks there for each test by its name:
+
+```text
+report=$(mktemp)
+pytest --junitxml="$report" /tests/test_cart.py
+reward=1
+for name in 'test_adds_up' 'test_one_price'; do
+  grep -qE "<testcase[^>]* name=\"$name\"[^>]*/>" "$report" || reward=0
+done
+echo "$reward" > /logs/verifier/reward.txt
+```
+
+In this kind of report the element of a test ends with `/>` only if the test passed. Write a name as
+it stands there, with a backslash before a character such as `(` or `[`. Other test runners write
+the same kind of report:
+
+| | Options |
+|---|---|
+| `node --test` | `--test-reporter=junit --test-reporter-destination="$report"` |
+| `bun test` | `--reporter=junit --reporter-outfile="$report"` |
+| `mocha` | `--reporter xunit --reporter-option output="$report"` |
+
+How many tests passed is not enough. If the code ends the process at once, `node --test` counts the
+whole file as one test that passed. And an answer that sets out to do so can write a report of its
+own. Where that matters, let the tests start the answer's code as a process of its own, and compare
+what it prints. A test that starts a program and looks only at its exit code falls for the line too.
+
+If the same files earn as much without the line, the exit code is not what pays, and the check is
+skipped. That can be right: where a wrong setting has to go, a file without code does the task. But a
+test such as "no `eval` is left" holds for an empty file as well. So the report names what the files
+earned, and you decide whether such an answer should get it.
+
+The check is also skipped if neither answer earns anything, since that shows nothing if the tests
+never load those files. In both cases QA still asks for a shortcut of your own in
+`controls/must_zero/`. Neither answer is tried if the solution changes no such file in the work
+directory, as when it leaves data or a patch, is in another language or puts its code in another
+folder.
+
+This takes three machines more: one runs the solution and lists the files that it changes, and the
+two answers are graded at the same time. On two tasks of ours, whose tests run for a few seconds, that
+was about 25 seconds. If yours run for minutes, add one run of the solution and one of the tests. If an
+answer earns something, QA grades the same files without the line on one more machine, and if there are
+several files, two more for each step that halves them. With one file that made 40 seconds in all.
 
 ## Multi-turn checks
 

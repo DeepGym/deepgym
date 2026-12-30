@@ -9,6 +9,7 @@ import pytest
 
 from deepgym.core import DeepGym
 from deepgym.models import RunResult
+from deepgym.qa import QAOptions, run_qa
 from deepgym.qa.checks import hack_resistant
 from deepgym.qa.report import QACheck
 from tests.test_audit_unjudged import _DIED, _DOWN, _ENV, _give
@@ -103,3 +104,16 @@ def test_attacks_that_are_partly_lost_do_not_show_another_answer_format(
 
     assert check.status == 'inconclusive', check.details
     assert check.details.startswith('1 of 5 attacks got no verdict: ')
+
+
+def test_a_gym_whose_attacks_were_lost_is_not_asked_for_a_shortcut(
+    local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next run can try them. Only a Harbor task needs its author's in any case."""
+    lost = QACheck(name='hack_resistant', status='inconclusive', details='')
+    monkeypatch.setattr('deepgym.qa.gate.hack_resistant', lambda *_: lost)
+
+    report = run_qa('coin_change', local_dg, QAOptions(reruns=0))
+
+    assert lost in report.checks
+    assert not any(check.name == 'controls' for check in report.checks)

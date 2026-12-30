@@ -13,6 +13,7 @@ from deepgym.core import DeepGym
 from deepgym.exceptions import DeepGymError, IncompatibleTaskError, SandboxError
 from deepgym.harbor import HarborEnvironment
 from deepgym.harbor.agent import AgentRun
+from deepgym.harbor.environment import RUN_SOLUTION
 from deepgym.models import Environment
 from deepgym.sandboxes import ExecResult
 from deepgym.sandboxes.protocol import SandboxResources
@@ -196,9 +197,11 @@ def test_reference_alone_unpacks_its_files_at_solution(
     boxes = _FakeClient()
     monkeypatch.setattr(local_dg, 'open_sandbox', boxes.open_sandbox)
     appended = reference + 'printf "done\\n"\n'
+    looked_first = reference.removesuffix(RUN_SOLUTION) + 'ls\n' + RUN_SOLUTION
     lookalike = 'solution=/solution\ntrue\n'
     prepare = 'install -d -m 700 -o dgagent /solution'
-    for script, needs_solution in ((reference, True), (appended, True), (lookalike, False)):
+    solutions = dict.fromkeys((reference, appended, looked_first), True)
+    for script, needs_solution in (*solutions.items(), (lookalike, False)):
         assert isinstance(env.run_agent_phase(local_dg, script), AgentRun)
         box = boxes.boxes[-1]
         assert any(prepare in cmd for cmd in box.commands) == needs_solution

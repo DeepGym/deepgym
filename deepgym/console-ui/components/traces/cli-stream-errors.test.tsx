@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { JsonValue } from '@/lib/types';
-import { alerts, cleanup, pageText } from '@/test/dom';
+import { alerts, cleanup, click, pageText } from '@/test/dom';
 import { open, panel, text } from '@/test/trace-inspector';
 import { action, detail, step } from '@/test/traces';
 
@@ -52,6 +52,7 @@ test('a CLI step whose raw JSON says server_error is no failed step: no red mark
   // The events stay in the step's raw JSON, folded until opened.
   const raw = document.querySelector('[role="tabpanel"] details');
   expect(raw?.hasAttribute('open')).toBe(false);
+  await click(raw?.querySelector('summary'));
   expect(raw?.textContent).toContain('server_error');
 });
 

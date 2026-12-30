@@ -283,6 +283,9 @@ used in the app. Hierarchy comes from weight and color before size.
   page. One too long for the page opens in the same pages.
 - **No idle controls.** A control that can change nothing on the screen is left out, not shown
   disabled: the step timeline offers its zoom only once the steps outgrow a track.
+- **Folded code blocks.** A code block measures itself, so the browser lays out even one inside a
+  closed fold. It is drawn only while the fold is open, as a step's raw JSON and the calls of a
+  build's session are.
 - **Columns as tall as their content.** Two columns side by side start level and end where their
   content ends (`items-start`): a short block is never stretched to match a tall neighbour.
 - **Check.** At 1440x900 the first screen shows useful data in at least 80% of the panel.

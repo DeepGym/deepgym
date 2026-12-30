@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Badge } from '@/components/affect/badge-clean';
 import { CodeBlock } from '@/components/affect/code-block-clean';
 import { ACTION_KINDS, actionArgs, actionKind, actionName } from '@/components/replay/describe-action';
@@ -8,11 +8,13 @@ import { CopyButton } from '@/components/ui/copy-button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Notice } from '@/components/ui/notice';
 import { plural } from '@/lib/format';
+import { isLongLog } from '@/lib/log-pages';
 import { readReply, shownJson } from '@/lib/reply';
 import { stepExit, stepFailure } from '@/lib/trace';
 import type { Observation, Trace, TraceDetail, TraceMessage, TraceStep } from '@/lib/types';
 import { cx } from '@/utils/cx';
 import { ExpandableText } from './expandable-text';
+import { LongLog } from './long-log';
 import { MoreLines } from './more-lines';
 import { StepFacts } from './step-facts';
 import { StepSpan } from './step-span';
@@ -191,12 +193,16 @@ function StepObservation({ observation }: { observation: Observation | null }) {
 
 /**
  * The step as the trace holds it, with what only the provider can read left out (`shownJson`).
- * Folded: the sections above it already show every field.
+ * Folded: the sections above it already show every field. It is drawn only while it is open: a code
+ * block measures itself, so the browser lays out even a closed one. A long one opens in pages.
  */
 function StepRawJson({ step }: { step: TraceStep }) {
+  const [open, setOpen] = useState(false);
   const raw = shownJson(step, 2);
+  const title = `step ${step.index}`;
+  const block = { key: title, title, text: raw };
   return (
-    <details>
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary
         className={cx(
           'w-fit cursor-pointer rounded-md',
@@ -206,10 +212,16 @@ function StepRawJson({ step }: { step: TraceStep }) {
       >
         Raw JSON, {plural(raw.split('\n').length, 'line')}
       </summary>
-      {/* The gap is on a wrapper: the block resets its own margin. */}
-      <div className="mt-2">
-        <CodeBlock code={raw} language="json" filename={`step ${step.index}`} wrap />
-      </div>
+      {open && (
+        // The gap is on a wrapper: the block resets its own margin.
+        <div className="mt-2">
+          {isLongLog([block]) ? (
+            <LongLog sections={[block]} name="raw-json" />
+          ) : (
+            <CodeBlock code={raw} language="json" filename={title} wrap />
+          )}
+        </div>
+      )}
     </details>
   );
 }

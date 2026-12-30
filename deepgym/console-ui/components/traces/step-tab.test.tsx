@@ -10,6 +10,9 @@ afterEach(cleanup);
 const fact = (label: string) =>
   [...document.querySelectorAll('dt')].find((item) => item.textContent === label)?.nextElementSibling ?? null;
 const section = (title: string) => document.querySelector(`section[aria-label="${title}"]`);
+/** The line that opens and closes the step's raw JSON. */
+const rawJson = () =>
+  [...document.querySelectorAll('summary')].find((item) => item.textContent?.startsWith('Raw JSON'));
 
 test('shows what the step recorded: its kind, where its time sits in the episode, the model, its tokens and its cost', async () => {
   const recorded = step(1, {
@@ -185,10 +188,13 @@ test('each section copies its whole field, however long, and the raw JSON is the
   expect(section('Observation')?.textContent).toContain('Show all 40 lines');
   expect(await copy('Copy observation')).toBe(output);
   expect(await copy('Copy error')).toBe('Timed out after 30s');
-  // Folded behind its summary until asked for.
-  expect(document.querySelector('details')?.hasAttribute('open')).toBe(false);
-  expect(document.querySelector('summary')?.textContent).toMatch(/^Raw JSON, \d+ lines$/);
+  // Folded behind its summary, and not on the page, until asked for.
+  expect(rawJson()?.textContent).toMatch(/^Raw JSON, \d+ lines$/);
+  expect(document.querySelector('figure')).toBeNull();
+  await click(rawJson());
   expect(await copy('Copy code')).toBe(JSON.stringify(failed, null, 2));
+  await click(rawJson());
+  expect(document.querySelector('figure')).toBeNull();
 });
 
 test("a model's reply shows its text, its thinking folded above it, and no signature anywhere", async () => {
@@ -209,6 +215,7 @@ test("a model's reply shows its text, its thinking folded above it, and no signa
   expect(thinking?.querySelector('summary')?.textContent).toBe('Thinking, 2 lines');
   expect(thinking?.textContent).toContain('Sort first.\nThen merge.');
   expect(message?.lastElementChild?.textContent).toBe('Here is the patch.');
+  await click(rawJson());
   expect(container.innerHTML).not.toContain('EqQBsignature');
   await click(document.querySelector('button[aria-label="Copy messages"]'));
   expect(copied.mock.calls.at(-1)?.[0]).toBe('assistant: Here is the patch.');

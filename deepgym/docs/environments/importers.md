@@ -629,7 +629,11 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
   read variables in `ENV`, `ARG`, `WORKDIR`, `USER` and `COPY` lines as Docker does, so DeepGym
   puts in their values first. A warning names each line where that isn't possible: one with a
   `$` that Docker takes as it stands, or with a variable that only the base image can set, if
-  DeepGym can't read that image's registry.
+  DeepGym can't read that image's registry. E2B's builder doesn't keep the base image's folder
+  (its `WORKDIR`) either, so the lines of a Dockerfile start in `/`. If it has no `WORKDIR` line
+  of its own, the agent and the tests start in `/home/user`, unless `[environment].workdir` is
+  set. A warning then names the line to add to start where Docker does, such as `WORKDIR /go`
+  below `FROM golang:1.23`.
 - E2B builds use the phase's `cpus` and `memory_mb` from `task.toml` when declared.
   E2B rounds CPU requests up to one vCPU or the next even count. For example,
   2.5 and 3 both get 4 vCPUs. Memory rounds up to an even number of MiB.
@@ -677,7 +681,8 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
   `amazonlinux:2023`, `rockylinux:9-minimal` and `opensuse/leap:15.6`. On Amazon Linux,
   `RUN dnf install -y tar gzip util-linux shadow-utils` installs all that is missing. Without
   them a run ends without a score and says so.
-- The agent owns its work directory (`[environment].workdir`, else the image's WORKDIR).
+- The agent owns its work directory (`[environment].workdir`, else the image's WORKDIR, which on
+  E2B a Dockerfile has to name itself, as above).
   With an explicit artifact list it can work in the shared `/tmp` and submit individual
   paths there, such as `/tmp/answer.json`. Shared `/tmp` keeps its original ownership.
   The root directory, root's home and system directories are reserved. If files are handed over

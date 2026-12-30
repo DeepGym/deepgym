@@ -82,6 +82,7 @@ def e2b(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, registr
         pytest.param(['other error, other building ready'], 0, 1, id='under way, not the newest'),
         pytest.param(['other building, old ready'], 0, 0, id='ready, and built again'),
         pytest.param(['other building error', 'ours ready'], 1, 1, id='under way, fails'),
+        pytest.param(['other building gone', 'ours ready'], 1, 1, id='under way, deleted'),
         pytest.param(['old waiting', 'ours ready'], 1, 0, id='left before its start'),
         pytest.param(['', 'other waiting building ready, ours error'], 1, 2, id='newer'),
         pytest.param(['', 'other ready, ours error'], 1, 0, id='newer, ready already'),
@@ -119,6 +120,12 @@ def test_a_template_that_another_process_builds_is_used(
     [
         pytest.param(['', 'ours error'], 1, 'what E2B says', id='it failed'),
         pytest.param(['', 'ours waiting'], 1, 'what E2B says', id='its files never arrived'),
+        pytest.param(
+            ['old waiting', 'ours error, old error'],
+            1,
+            'what E2B says',
+            id='it failed, one left before',
+        ),
         pytest.param(['', ''], 1, 'what E2B says', id='refused'),
         pytest.param(['old error', 'old error'], 1, 'what E2B says', id='refused, one before'),
         pytest.param(['old error', 'ours gone'], 1, 'what E2B says', id='its template was deleted'),

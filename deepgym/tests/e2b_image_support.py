@@ -170,7 +170,7 @@ class Template:
     @classmethod
     def get_build_status(cls, build: SimpleNamespace) -> SimpleNamespace:
         """Of one that failed. E2B wants the template's id here, not its name."""
-        assert build.template_id.startswith('id of ')
+        assert build.template_id.startswith('id of ') and cls.exists(build.name), 'the SDK raises'
         reason = SimpleNamespace(message='\n'.join(cls.log)) if cls.log else None
         return SimpleNamespace(reason=reason)
 

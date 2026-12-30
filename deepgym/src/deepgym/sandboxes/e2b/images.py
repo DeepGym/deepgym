@@ -52,6 +52,16 @@ _RESOURCE_LIMIT = re.compile(
     re.I,
 )
 _FROM = re.compile(r'^[ \t]*FROM[ \t]+(?:--platform=linux/amd64[ \t]+)?(\S+)', re.I | re.M)
+_WORKDIR = re.compile(r'^[ \t]*WORKDIR[ \t]', re.I | re.M)
+_MISREAD = (
+    'While E2B builds this Dockerfile, a variable in this line can have another value than with '
+    'Docker, mostly an empty one. Where you can, write the value itself: %s'
+)
+_LOST_FOLDER = (
+    'E2B does not keep the folder of the FROM image %s. This Dockerfile has no WORKDIR line, so '
+    'its RUN and COPY lines start in /, and agent and tests in /home/user unless task.toml sets a '
+    'workdir. To start in %s, as with Docker, add this line below FROM: WORKDIR %s'
+)
 
 
 class _Recording(NamedTuple):
@@ -63,6 +73,8 @@ class _Recording(NamedTuple):
     logs: list[str]
 
 
+_said: dict[tuple[str, ...], object] = {}
+"""What :func:`_warn_once` has said."""
 # What record_builds fills in this context, if anything.
 _recording: ContextVar[_Recording | None] = ContextVar('_recording', default=None)
 
@@ -206,14 +218,11 @@ def _ready_build(
     return _build(template, '\0'.join((digest, *steps)), resources)
 
 
-@cache
-def _warn_misread(instruction: str) -> None:
-    """Say it once in this process, however many runs build the file."""
-    logger.warning(
-        'While E2B builds this Dockerfile, a variable in this line can have another value than '
-        'with Docker, mostly an empty one. Where you can, write the value itself: %s',
-        instruction,
-    )
+def _warn_once(message: str, *values: str) -> None:
+    """Say it once in this process, however many runs build the same file at once."""
+    mine = object()
+    if _said.setdefault((message, *values), mine) is mine:  # atomic
+        logger.warning(message, *values)
 
 
 def image_template(
@@ -244,12 +253,14 @@ def build_context(
     if len(stages) != 1 or stages[0][1].startswith('--'):
         raise IncompatibleTaskError('E2B needs one Dockerfile FROM with a linux/amd64 image')
     stage = stages[0]
-    pinned, _, user = resolve_image(stage[1])
+    pinned, folder, user = resolve_image(stage[1])
     user = dockerfile_user(headers, user)
+    if folder not in (None, '/') and not _WORKDIR.search(headers):
+        _warn_once(_LOST_FOLDER, stage[1], folder, folder)
     definition = source[: stage.start(1)] + pinned + source[stage.end(1) :]
     definition, env, build_args, misread = written_out(definition, image_env(stage[1]))
     for instruction in misread:
-        _warn_misread(instruction)
+        _warn_once(_MISREAD, instruction)
     template = Template(file_context_path=context).from_dockerfile(definition)
     digest = f'{definition}\0{context_digest(context)}'
     keep_env = record(env, build_args, no_greeting=NO_GREETING in definition)

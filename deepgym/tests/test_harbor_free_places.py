@@ -100,7 +100,9 @@ class Machine:
 
     def exec(self, command: str, **options: object) -> ExecResult:
         self.commands.append(command)
-        done = subprocess.run(['/bin/sh', '-c', command], capture_output=True, text=True)
+        done = subprocess.run(
+            ['/bin/sh', '-c', command], cwd=options['cwd'], capture_output=True, text=True
+        )
         return ExecResult(done.returncode, self.front + done.stdout + done.stderr + self.behind)
 
     def upload(self, content: bytes, path: str) -> None:
@@ -110,11 +112,16 @@ class Machine:
 @pytest.fixture
 def restored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., tuple[Path, str]]:
     """Restore *outputs* on a machine with the files of :func:`_image` and an empty work
-    directory, ``work``. The agent left the files *left*, each with its own name in it.
-    Returns the root folder of that machine and its last command."""
+    directory, ``work``. The agent left the files *left*, each with its own name in it, and
+    its commands start with *as_agent*. Returns the root folder of that machine and its last
+    command."""
 
     def restore(
-        outputs: Sequence[str], left: Sequence[str], front: str = '', behind: str = ''
+        outputs: Sequence[str],
+        left: Sequence[str],
+        front: str = '',
+        behind: str = '',
+        as_agent: str = '',
     ) -> tuple[Path, str]:
         root, staging = tmp_path.resolve() / 'machine', tmp_path / 'staging'
         staging.mkdir()
@@ -130,7 +137,8 @@ def restored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., t
         backend = SandboxBackend(_box(), '/app', own_workdir=False, reserved=HARNESS_PATHS)
         monkeypatch.setattr('deepgym.session._STAGING_DIR', str(staging))
         monkeypatch.setattr('deepgym.session._AGENT_USER', pwd.getpwuid(os.getuid()).pw_name)
-        monkeypatch.setattr(backend, '_as_agent', '')
+        monkeypatch.setattr(backend, '_as_agent', as_agent)
+        monkeypatch.setattr(backend, '_agent_drop', '')
         monkeypatch.setattr(backend, '_sandbox', machine := Machine(front, behind))
         backend.restore_workdir(
             blob.getvalue(), artifacts=artifacts, artifact_workdir=str(root / 'work')
@@ -152,6 +160,15 @@ def test_the_outputs_arrive_with_the_folders_on_the_way_and_no_others(
     solvers, roots = [places for _, places in _installs(_inner(last))]
     assert solvers == [str(root / 'full/kept')]
     assert roots == [str(root / name) for name in (outputs[4], *outputs[:2], outputs[3])]
+
+
+@pytest.mark.parametrize('output', ['work/result', 'new/answer.txt', 'full/kept'])
+def test_they_arrive_where_deepgym_cuts_the_network_off(
+    restored: Callable[..., tuple[Path, str]], output: str
+) -> None:
+    """The agent has a mount namespace of its own there, and joining it moves a command to /."""
+    root, _ = restored([output], [output], as_agent='sh -c \'cd / && exec "$@"\' sh')
+    assert (root / output).read_text() == output
 
 
 @pytest.mark.parametrize('output', ['work/result', 'new/answer.txt'])

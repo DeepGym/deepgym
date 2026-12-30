@@ -18,6 +18,7 @@ from deepgym.harbor import HarborEnvironment, export_environment, export_parts
 from deepgym.models import MultiTurnEnvironment
 from deepgym.qa import QAOptions, run_qa
 from deepgym.registry import load_environment, load_environment_dir, register_benchmark
+from deepgym.sandboxes.docker import DockerContainer
 from tests.live_providers import needs_live
 from tests.test_harbor import HELLO, TASKS
 from tests.test_harbor_export_takeover import MAKE_DEEP_TREE
@@ -74,6 +75,26 @@ def hello() -> HarborEnvironment:
 def test_reference_passes_and_noop_fails(dg: DeepGym, hello: HarborEnvironment) -> None:
     assert dg.run(hello, hello.reference_solution).score == 1.0
     assert dg.run(hello, '').score == 0.0
+
+
+@pytest.mark.parametrize('like_daytona', [False, True])
+def test_the_tests_get_the_outputs_that_a_task_declares(
+    dg: DeepGym, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, like_daytona: bool
+) -> None:
+    """Also where DeepGym cuts the network off itself, as with Daytona and Apple container."""
+    if like_daytona:
+        if dg.backend != 'docker':
+            pytest.skip('only Docker is made to work like it')
+        monkeypatch.setattr(DockerContainer, 'network_blocked', False)
+        monkeypatch.setattr(DockerContainer, 'run_flags', ('--network', 'none', '--privileged'))
+    task = tmp_path / 'outputs'
+    shutil.copytree(HELLO, task)
+    config = (HELLO / 'task.toml').read_text(encoding='utf-8')
+    (task / 'task.toml').write_text(f'artifacts = ["hello.txt"]\n{config}', encoding='utf-8')
+    env = HarborEnvironment.from_dir(task)
+
+    assert dg.run(env, env.reference_solution).score == 1.0
+    assert dg.run(env, 'echo wrong > hello.txt').score == 0.0
 
 
 def test_agent_runs_unprivileged_and_offline(dg: DeepGym, tmp_path: Path) -> None:

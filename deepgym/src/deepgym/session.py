@@ -1462,15 +1462,17 @@ class SandboxBackend:
         free = self._prepare_outputs(make_stage, external, target)
         owned += [output for output in external if output[0] in free]
         external = [output for output in external if output[0] not in free]
+        # As the agent's user, but not in its namespaces: joining those leaves the stage for /
+        # (see _make_agent_namespace).
         commands = [
             'set -eu',
             f"trap 'rm -rf {stage} {payload}' EXIT",
             f'cd {stage}',
-            f'{self._as_agent} {_artifact_command("unpack", artifacts)} < {payload}',
+            f'{self._agent_drop} {_artifact_command("unpack", artifacts)} < {payload}',
         ]
         if external:
             installer = _artifact_command('install', external)
-            commands.append(f'{self._as_agent} {installer}')
+            commands.append(f'{self._agent_drop} {installer}')
         if owned:
             commands.append(_artifact_command('install', owned))
         self._sandbox.upload(archive, payload)

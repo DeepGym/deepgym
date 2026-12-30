@@ -40,7 +40,7 @@ from deepgym.judge import (
     sandbox_uploads,
 )
 from deepgym.models import RunResult, VerifierResult, checked_score
-from deepgym.process_groups import Held, kill_group
+from deepgym.process_groups import Held, kill_group_of
 from deepgym.process_output import Printed, as_text, async_output_of, output_of
 from deepgym.sandboxes import TRUSTED_PATH, Sandbox, SandboxDiedError, SandboxTimeoutError
 from deepgym.sandboxes.image_steps import setup_failure
@@ -531,7 +531,7 @@ class LocalExecutor:
                 held.release(proc.pid)
                 stdout, stderr = output_of(proc, job.host_timeout, _extract_json_line)
             except BaseException as exc:
-                kill_group(proc.pid)
+                kill_group_of(proc)
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     proc.wait(timeout=DEADLINE_GRACE_S)
                 if not isinstance(exc, subprocess.TimeoutExpired):
@@ -539,7 +539,7 @@ class LocalExecutor:
                 if job.consulted_mark in as_text(exc.stdout):
                     return answer_graded(solution_timeout(job.timeout))
                 raise TimeoutError(f'Local verifier exceeded {job.timeout}s') from exc
-            kill_group(proc.pid)
+            kill_group_of(proc)
             return answer_graded(
                 judge_verdict(
                     stdout,
@@ -591,7 +591,7 @@ class AsyncLocalExecutor:
                     proc, out, err, job.host_timeout, _extract_json_line
                 )
             except BaseException as exc:
-                kill_group(proc.pid)
+                kill_group_of(proc)
                 with contextlib.suppress(asyncio.TimeoutError):
                     await asyncio.wait_for(proc.wait(), DEADLINE_GRACE_S)
                 if not isinstance(exc, asyncio.TimeoutError):
@@ -599,7 +599,7 @@ class AsyncLocalExecutor:
                 if job.consulted_mark in out.text():
                     return solution_timeout(job.timeout)
                 raise TimeoutError(f'Async local verifier exceeded {job.timeout}s') from exc
-            kill_group(proc.pid)
+            kill_group_of(proc)
         return judge_verdict(
             stdout,
             stderr.strip(),

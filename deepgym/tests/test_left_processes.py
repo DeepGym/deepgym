@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from deepgym import process_output
+from deepgym import process_output, sandbox, session
 from deepgym.exceptions import TimeoutError, VerifierError
 from deepgym.judge import JudgeJob
 from deepgym.models import VerifierResult
@@ -134,6 +134,41 @@ async def test_a_process_that_nobody_collected_is_not_waited_for(
     monkeypatch.setattr(process_output, 'still_ours', lambda leader: True)
     with pytest.raises(VerifierError):
         await _run(kind, 'pass', tmp_path / 'pid', limit=1)
+
+
+@pytest.mark.parametrize('kind', ['sync', 'async', 'session'])
+@pytest.mark.parametrize('in_time', [True, False], ids=['in-time', 'at-its-limit'])
+async def test_a_program_that_was_given_the_number_of_a_verifier_is_spared(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str, in_time: bool
+) -> None:
+    """The system may do that once the verifier and all in its group have ended."""
+    another = subprocess.Popen(['sleep', '600'], start_new_session=True)
+    waits, waits_async = process_output.output_of, process_output.async_output_of
+
+    def ended(leader: subprocess.Popen | asyncio.subprocess.Process) -> None:
+        first, leader.pid = leader.pid != another.pid, another.pid
+        if first and not in_time:
+            raise asyncio.TimeoutError if kind == 'async' else subprocess.TimeoutExpired('it', 60)
+
+    def output_of(leader: subprocess.Popen, *args: object, **options: object) -> object:
+        printed = waits(leader, *args, **options)
+        ended(leader)
+        return printed
+
+    async def async_output_of(leader: asyncio.subprocess.Process, *args: object) -> object:
+        printed = await waits_async(leader, *args)
+        ended(leader)
+        return printed
+
+    monkeypatch.setattr(sandbox, 'async_output_of', async_output_of)
+    monkeypatch.setattr(session if kind == 'session' else sandbox, 'output_of', output_of)
+    try:
+        with contextlib.nullcontext() if in_time else pytest.raises(TimeoutError):
+            await _run(kind, f'import json; {_verdict(1)}', tmp_path / 'pid')
+        assert another.poll() is None
+    finally:
+        another.kill()
+        another.wait()
 
 
 @pytest.mark.parametrize('kind', ['sync', 'async'])

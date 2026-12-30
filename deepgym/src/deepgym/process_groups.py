@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 from collections.abc import Sequence
+from contextvars import ContextVar
 from pathlib import Path
 
 from deepgym.solution_runtime import _group_exists, lock_over_forks
@@ -26,8 +27,8 @@ INTERRUPTED_EXITS = (-signal.SIGINT, EXIT_INTERRUPTED)
 _RUNTIME = Path(__file__).with_name('solution_runtime.py')
 _lock = lock_over_forks()
 _watcher: subprocess.Popen | None = None
-_running: set[int] = set()
-"""The groups whose ``with Held`` block goes on."""
+_running: dict[int, Runs | None] = {}
+"""The groups whose ``with Held`` block goes on, and of which pool's :class:`Runs` each is one."""
 # Run as a prefix: wait for a byte on fd argv[1], then exec the rest. End of file instead,
 # when the process that started it died or gave up first, runs nothing.
 _HOLD = (
@@ -46,6 +47,12 @@ def kill_group(group: int) -> None:
         os.killpg(group, signal.SIGKILL)
 
 
+def kill_group_of(leader: subprocess.Popen | asyncio.subprocess.Process) -> None:
+    """:func:`kill_group` for the one that *leader* began, if that still has a process."""
+    if still_ours(leader):
+        kill_group(leader.pid)
+
+
 def ask_to_end(group: int) -> None:
     """SIGTERM process group *group*, which :func:`kill_group` would give no time to clean up.
 
@@ -60,6 +67,24 @@ def kill_running() -> None:
     """Kill each group that :class:`Held` released and whose block goes on, as Ctrl-C asks for."""
     for group in tuple(_running):
         kill_group(group)
+
+
+class Runs:
+    """What the threads of one pool run. Ctrl-C can end that, and nothing else of this process."""
+
+    def __init__(self) -> None:
+        self.cut_off = False
+
+    def end(self) -> None:
+        """Kill the groups that these threads run. They start none any more."""
+        self.cut_off = True
+        for group, runs in tuple(_running.items()):
+            if runs is self:
+                kill_group(group)
+
+
+runs_here: ContextVar[Runs | None] = ContextVar('runs_here', default=None)
+"""The :class:`Runs` of the pool whose thread this is."""
 
 
 def still_ours(leader: subprocess.Popen | asyncio.subprocess.Process) -> bool:
@@ -133,19 +158,21 @@ class Held:
         return self
 
     def __exit__(self, *_: object) -> None:
-        _running.discard(self._group)
+        _running.pop(self._group, None)
         self._close()
 
     def release(self, group: int) -> None:
-        """Watch *group*, the held process's own (see :func:`watch_group`), then let it run.
+        """Watch *group*, the held process's own (see :func:`watch_group`), then let it run, unless
+        Ctrl-C has cut off what this thread runs.
 
         Raises:
             OSError: If the watcher can't be started or told. The command stays held.
         """
         watch_group(group)
         self._group = group
-        _running.add(group)
-        os.write(self._release, b'1')
+        _running[group] = runs = runs_here.get()
+        if runs is None or not runs.cut_off:
+            os.write(self._release, b'1')
         self._close()
 
     def _close(self) -> None:

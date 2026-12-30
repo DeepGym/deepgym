@@ -85,7 +85,7 @@ from deepgym.models import (
     checked_score,
     is_verdict,
 )
-from deepgym.process_groups import Held, kill_group, still_ours
+from deepgym.process_groups import Held, kill_group, kill_group_of, still_ours
 from deepgym.process_output import output_of
 from deepgym.sandbox import (
     FAILED_AFTER_READING,
@@ -451,7 +451,7 @@ class LocalBackend:
                 else:
                     stdout, stderr = proc.communicate(data, timeout=timeout)
             except subprocess.TimeoutExpired as exc:
-                kill_group(proc.pid)
+                kill_group_of(proc)
                 stdout, _ = output_of(proc, math.inf)
                 raise SandboxTimeoutError(f'Command exceeded {timeout}s timeout', stdout) from exc
             finally:

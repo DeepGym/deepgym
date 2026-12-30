@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from deepgym.exceptions import SandboxError
+from deepgym.process_groups import runs_here
 from deepgym.sandboxes.protocol import Sandbox
 from deepgym.solution_runtime import lock_over_forks
 from deepgym.worker_pool import LOOKS_UP_S, WorkerPool
@@ -95,9 +96,10 @@ def check_not_interrupted() -> None:
     answer had done it.
 
     Raises:
-        SandboxError: While :func:`none_starts`.
+        SandboxError: While :func:`none_starts`, and in the threads of a pool that Ctrl-C ended.
     """
-    if _refused:
+    runs = runs_here.get()
+    if _refused or (runs is not None and runs.cut_off):
         raise SandboxError('The command was interrupted')
 
 

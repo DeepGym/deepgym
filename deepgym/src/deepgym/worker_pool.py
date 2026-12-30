@@ -10,6 +10,8 @@ from queue import Empty, SimpleQueue
 from types import TracebackType
 from typing import TypeVar
 
+from deepgym.process_groups import Runs, runs_here
+
 T = TypeVar('T')
 
 LOOKS_UP_S = 0.5
@@ -47,10 +49,12 @@ def in_thread(fn: Callable[..., T], /, *args: object) -> T:
 
 class WorkerPool(ThreadPoolExecutor):
     """A :class:`ThreadPoolExecutor` whose ``with`` block ends at once on Ctrl-C. Nothing that is
-    queued starts any more, and nobody waits for what runs. A plain one first runs all of it."""
+    queued starts any more, and nobody waits for what runs. A local verifier or command is killed. A
+    plain one first runs all of it."""
 
     def __init__(self, max_workers: int) -> None:
-        super().__init__(max_workers=max_workers)
+        self._runs = Runs()
+        super().__init__(max_workers, initializer=runs_here.set, initargs=(self._runs,))
         self._unfinished: set[Future] = set()
 
     def submit(self, fn: Callable, /, *args: object, **kwargs: object) -> Future:
@@ -87,3 +91,4 @@ class WorkerPool(ThreadPoolExecutor):
 
     def _leave(self) -> None:
         self.shutdown(wait=False, cancel_futures=True)
+        self._runs.end()

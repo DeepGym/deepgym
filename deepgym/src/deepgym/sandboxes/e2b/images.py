@@ -29,7 +29,7 @@ from deepgym.sandboxes.e2b.builds import (
     state_after,
 )
 from deepgym.sandboxes.e2b.image_env import NO_GREETING, record
-from deepgym.sandboxes.image_steps import NODE, SEAL, SESSION_TOOLS, refusal
+from deepgym.sandboxes.image_steps import SEAL, SESSION_TOOLS, install_clis, refusal
 from deepgym.sandboxes.protocol import Sandbox, SandboxResources
 from deepgym.sandboxes.registry import (
     dockerfile_instructions,
@@ -298,9 +298,7 @@ def cli_template(base: str, resources: SandboxResources = SandboxResources()) ->
     """Install the tested CLIs on a separate build of the task template."""
     from e2b import Template
 
-    from deepgym.agents.versions import cli_install_command
-
-    setup = f'{NODE}\n{cli_install_command()}\nclaude --version && codex --version'
+    setup = install_clis()
     build = base  # Older SDKs always rebuild in _build.
     if hasattr(Template, 'get_info'):
         ready = Template.get_info(base).default_build

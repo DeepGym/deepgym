@@ -1027,7 +1027,8 @@ then rebuild sandbox images using `cli_install_command()`. The compatibility tes
 checks the installed CLI's version and every flag supplied by the adapter against
 its help. `test_cli_codex_request.py` starts the installed Codex as a sandbox does, with a
 stand-in for its model, and reads what it asks for. Both skip a CLI absent locally and never
-invoke a model. The stream
+invoke a model. `DEEPGYM_LIVE_PROVIDERS=docker python -m pytest tests/test_old_systems_live.py`
+also installs the new release on Ubuntu 22.04, whose Node is too old for npm to do it. The stream
 fixtures of the two pinned releases are sanitized recordings of one completed run
 each, made with a stand-in for the provider and no model, with a provenance note beside
 them; the other samples are schema-derived, as

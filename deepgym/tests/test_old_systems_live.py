@@ -1,5 +1,6 @@
 """An image of an older system in Docker: Debian 10, whose ``setpriv`` can't take away all the
-capabilities of a newer kernel by one word, each time with the oldest Python that a run takes.
+capabilities of a newer kernel by one word, each time with the oldest Python that a run takes, and
+Ubuntu 22.04, whose Node is too old for npm to install the CLIs.
 
 Opt in with DEEPGYM_LIVE_PROVIDERS=docker.
 """
@@ -11,9 +12,11 @@ from pathlib import Path
 import pytest
 
 from deepgym import DeepGym
+from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.harbor import HarborEnvironment
 from deepgym.image_python import ImagePython, source_of
 from deepgym.models import Action, Environment, MultiTurnEnvironment
+from deepgym.sandboxes.image_steps import SESSION_TOOLS, install_clis
 from tests.live_providers import needs_live
 from tests.test_harbor import HELLO
 from tests.test_image_python import GYM, HARBOR
@@ -93,3 +96,16 @@ def test_nobody_in_a_session_has_a_privilege_left(dg: DeepGym, stops: bool) -> N
     actions = iter([look, Action(action_type='done')])
     _, result = dg.run_episode(env, lambda seen: next(actions))
     assert result.passed, result.output
+
+
+def test_both_clis_are_installed_where_node_is_too_old() -> None:
+    """From npm's own registry: a new release can lie there in another form."""
+    step = f'{SESSION_TOOLS}\n{install_clis()}'
+    done = subprocess.run(
+        ['docker', 'run', '--rm', 'ubuntu:22.04', 'sh', '-c', step], capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    claude, codex = done.stdout.splitlines()[-2:]
+    assert (
+        SUPPORTED_CLIS['anthropic'].version in claude and SUPPORTED_CLIS['openai'].version in codex
+    )

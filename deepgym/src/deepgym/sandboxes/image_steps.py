@@ -8,11 +8,13 @@ why from the build's log. Only text is made here, so importing it needs no E2B S
 
 from __future__ import annotations
 
+import itertools
 import re
 import shlex
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
+from deepgym.image_python import source_of
 from deepgym.sandboxes import sealed_path
 from deepgym.sandboxes.protocol import TRUSTED_PATH
 
@@ -131,6 +133,36 @@ NODE = '\n'.join(
     )
 )
 """Adds Node, npm and git for the CLIs when the image has no npm."""
+
+
+def install_clis() -> str:
+    """Installs the tested CLIs with npm, or without it where the image's Node is too old for that
+    (see :mod:`deepgym.sandboxes.cli_unpack`): older than 16, on glibc. Of these only Node 14 can
+    do it, with an npm 6 that runs install scripts as root."""
+    # Imported here: the agents load the sandboxes.
+    from deepgym.agents.versions import SUPPORTED_CLIS, cli_install_command
+
+    clis = [(cli.command, cli.package, cli.version) for cli in SUPPORTED_CLIS.values()]
+    unpack = shlex.join(['python3', '-I', '-c', source_of('sandboxes/cli_unpack.py')])
+    return '\n'.join(
+        (
+            NODE,
+            'case "$(getconf GNU_LIBC_VERSION 2>/dev/null) $(node --version) $(npm --version) '
+            '$(npm config get unsafe-perm -g)" in',
+            "*' v14.'*' 6.'*' true') too_old= ;;",
+            "glibc*' v'[0-9].*|glibc*' v1'[0-5].*) too_old=yes ;;",
+            '*) too_old= ;;',
+            'esac',
+            'if [ -n "$too_old" ]; then',
+            'registry=$(npm config get registry -g)',
+            f'export PATH={TRUSTED_PATH}',
+            f'{unpack} "$registry" {shlex.join(itertools.chain(*clis))}',
+            'else',
+            cli_install_command(),
+            'claude --version && codex --version',
+            'fi',
+        )
+    )
 
 
 _NO_TIMEOUT = re.compile(r'/usr/bin/timeout\b.*(unrecognized option|no such file)', re.DOTALL)

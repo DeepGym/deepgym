@@ -577,6 +577,11 @@ print(result.termination_reason, grade.has_verdict, grade.score)
 
 E2B builds a separate template from the task image with the supported CLIs. It
 uses npm and, when the image has none, installs Node with apt-get, apk, dnf or yum.
+On Ubuntu 20.04, Ubuntu 22.04 and Debian 11 that Node is older than 16, and npm can't install
+the CLIs with it. There, and on an image that brings such a Node, DeepGym takes the CLIs from
+npm's registry itself. It asks the registry that npm is set to, but without npm's login. If yours
+needs one, put Node 16 or newer in the image: then npm installs them. An Alpine image with an
+older Node needs that too.
 The template cache includes the base build and the installation command. Harbor CLI
 sessions require E2B, Python 3.7 or newer in the image and the process isolation described in
 [agent harnesses](../agent-harnesses.md#cli-isolation-and-its-exposure).

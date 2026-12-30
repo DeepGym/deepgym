@@ -8,8 +8,17 @@ from pathlib import Path
 
 import pytest
 
+from deepgym.agents.versions import SUPPORTED_CLIS, cli_install_command
+from deepgym.image_python import source_of
 from deepgym.sandboxes import sealed_path
-from deepgym.sandboxes.image_steps import NODE, REFUSAL, SEAL, SESSION_TOOLS, refusal
+from deepgym.sandboxes.image_steps import (
+    NODE,
+    REFUSAL,
+    SEAL,
+    SESSION_TOOLS,
+    install_clis,
+    refusal,
+)
 from deepgym.sandboxes.protocol import TRUSTED_PATH
 from tests.build_step_support import package_manager, program, run_step
 
@@ -35,6 +44,7 @@ def test_steps_look_where_a_session_looks() -> None:
     moves exactly these into its stand-in folder)."""
     assert f'export PATH={TRUSTED_PATH}\n' in SESSION_TOOLS
     assert f'export PATH={TRUSTED_PATH}\n' in SEAL
+    assert f'export PATH={TRUSTED_PATH}\npython3 -I -c ' in install_clis()
     assert '/usr/bin/env --chdir=/ true' in SESSION_TOOLS
     assert '/usr/bin/timeout --kill-after=1 60 true' in SESSION_TOOLS
 
@@ -121,6 +131,57 @@ def test_an_image_with_no_npm_and_no_package_manager_is_refused(tmp_path: Path) 
         1,
         f'{REFUSAL}it lacks npm, with no apt-get, apk, dnf or yum to install it',
     )
+
+
+@pytest.mark.parametrize(
+    ('libc', 'node', 'npm', 'as_root', 'by_npm'),
+    [
+        pytest.param('glibc 2.31', 'v10.19.0', '6.14.4', 'false', False, id='Ubuntu 20.04'),
+        pytest.param('glibc 2.35', 'v12.22.9', '8.5.1', 'undefined', False, id='Ubuntu 22.04'),
+        pytest.param('glibc 2.31', 'v12.22.12', '7.5.2', 'undefined', False, id='Debian 11'),
+        pytest.param('glibc 2.31', 'v8.17.0', '6.13.4', 'false', False, id='Node 8'),
+        pytest.param('glibc 2.31', 'v14.21.3', '6.14.18', 'false', False, id='Node 14'),
+        pytest.param('glibc 2.31', 'v14.21.3', '6.14.18', 'true', True, id='14, scripts as root'),
+        pytest.param('glibc 2.31', 'v14.21.3', '8.19.4', 'true', False, id='14 with npm 8'),
+        pytest.param('glibc 2.31', 'v12.22.12', '6.14.16', 'true', False, id='12, same npm'),
+        pytest.param('glibc 2.31', 'v15.14.0', '7.7.6', 'undefined', False, id='Node 15'),
+        pytest.param('', 'v14.21.3', '6.14.18', 'false', True, id='Node 14 on Alpine'),
+        pytest.param('glibc 2.36', 'v16.20.2', '8.19.4', 'undefined', True, id='Node 16'),
+        pytest.param('glibc 2.36', 'v18.20.4', '9.2.0', 'undefined', True, id='Debian 12'),
+        pytest.param('glibc 2.39', 'v18.19.1', '9.2.0', 'undefined', True, id='Ubuntu 24.04'),
+        pytest.param('glibc 2.35', 'v20.19.5', '10.8.2', 'undefined', True, id='Node 20'),
+    ],
+)
+def test_the_clis_come_without_npm_only_where_it_fails(
+    tmp_path: Path, libc: str, node: str, npm: str, as_root: str, by_npm: bool
+) -> None:
+    calls = tmp_path / 'calls'
+    program(tmp_path, 'getconf', f'echo {libc}' if libc else 'exit 1')
+    program(tmp_path, 'node', f'echo {node}')
+    program(
+        tmp_path,
+        'npm',
+        f'case "$*" in\n--version) echo {npm};;\n"config get unsafe-perm -g") echo {as_root};;\n'
+        '"config get registry -g") echo https://npm.example/;;\n'
+        f'*) echo "npm $*" >> {calls};;\nesac',
+    )
+    program(
+        tmp_path,
+        'python3',
+        f'printf %s "$3" > {tmp_path / "source"}\nshift 3\necho "$*" >> {calls}',
+    )
+    for cli in ('claude', 'codex'):
+        program(tmp_path, cli, f'echo {cli} $* >> {calls}')
+
+    code, output, called = run_step(install_clis(), tmp_path)
+
+    assert code == 0, output
+    if by_npm:
+        assert called == [cli_install_command(), 'claude --version', 'codex --version']
+    else:
+        clis = [f'{cli.command} {cli.package} {cli.version}' for cli in SUPPORTED_CLIS.values()]
+        assert called == [' '.join(['https://npm.example/', *clis])]
+        assert (tmp_path / 'source').read_text() == source_of('sandboxes/cli_unpack.py')
 
 
 @pytest.mark.parametrize('sealed', [True, False])

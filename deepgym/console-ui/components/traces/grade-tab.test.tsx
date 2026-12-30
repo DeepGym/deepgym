@@ -1,6 +1,7 @@
 import { afterEach, expect, mock, test } from 'bun:test';
 import type { TraceQA } from '@/lib/types';
 import { button, checkCells, cleanup, click, fakeFetch, pageText, render } from '@/test/dom';
+import { LONG_RUN } from '@/test/long-text';
 import { finding } from '@/test/trace-audit';
 import { check, detail, result, UNJUDGED } from '@/test/traces';
 import { GradeTab } from './grade-tab';
@@ -283,4 +284,17 @@ test('a trace audit finding selects its step by position, and one for a step not
   // The trace on this page has four steps.
   await click(button('Step 9'));
   expect(onSelect.mock.calls).toEqual([[2]]);
+});
+
+test("a verifier's long output and long log each open in pages of their own", async () => {
+  const trace = detail('long', {});
+  trace.trace.result = result({ output: LONG_RUN, stderr: LONG_RUN });
+  await render(<GradeTab detail={trace} onSelect={() => {}} />);
+  expect(document.querySelector('nav')).toBeNull();
+
+  for (let nth = 0; nth < 2; nth += 1) await click(button('Show all 1,201 lines'));
+  expect([...document.querySelectorAll('nav')].map((pager) => pager.getAttribute('aria-label'))).toEqual([
+    'verifier output pages',
+    'verifier log pages',
+  ]);
 });

@@ -30,7 +30,14 @@ function PriorGrades({ detail }: { detail: TraceDetail }) {
                 <VerdictBadge verdict={grade} />
                 <JudgedScore run={grade} className="text-body-2-medium" />
               </div>
-              {earlier.output && <ExpandableText text={earlier.output} mono className={INSET} />}
+              {earlier.output && (
+                <ExpandableText
+                  text={earlier.output}
+                  mono
+                  name={`grade ${nth + 1} output`}
+                  className={INSET}
+                />
+              )}
             </li>
           );
         })}
@@ -121,7 +128,7 @@ export function GradeTab({ detail, onSelect }: GradeTabProps) {
       {result?.output && (
         <section className={SECTION}>
           <h2 className={SECTION_TITLE}>Verifier output</h2>
-          <ExpandableText text={result.output} mono className={INSET} />
+          <ExpandableText text={result.output} mono name="verifier output" className={INSET} />
         </section>
       )}
       {result?.stderr && (
@@ -131,7 +138,7 @@ export function GradeTab({ detail, onSelect }: GradeTabProps) {
           <p className={NOTE}>
             What the verifier printed as it ran. The verdict and score come from its result.
           </p>
-          <ExpandableText text={result.stderr} mono className={INSET} />
+          <ExpandableText text={result.stderr} mono name="verifier log" className={INSET} />
         </section>
       )}
       <PriorGrades detail={detail} />

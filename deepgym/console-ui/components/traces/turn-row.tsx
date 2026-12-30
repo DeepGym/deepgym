@@ -87,7 +87,7 @@ export function TurnRow({ turn, title, number, selected, dimmed, withOutput, onS
           {output &&
             (turn.returned ? (
               <div className={INSET}>
-                <ExpandableText text={turn.output ?? ''} mono />
+                <ExpandableText text={turn.output ?? ''} mono name="output" />
               </div>
             ) : (
               <p className={NOTE}>{NO_RESULT}</p>

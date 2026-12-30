@@ -40,10 +40,10 @@ function callInput(turn: CliTurn): CallInput {
 }
 
 /** A text in the quiet box, whole, folded when long. */
-function Inset({ text, mono }: { text: string; mono?: boolean }) {
+function Inset({ text, name, mono }: { text: string; name: string; mono?: boolean }) {
   return (
     <div className={INSET}>
-      <ExpandableText text={text} mono={mono} />
+      <ExpandableText text={text} mono={mono} name={name} />
     </div>
   );
 }
@@ -80,7 +80,7 @@ export function TurnTab({ turns, selected }: { turns: CliTurn[]; selected: numbe
         <Section title={WORDS[turn.kind]} copy={turn.text}>
           {/* What the model wrote to be read is Markdown; its thinking is a note to itself. */}
           {turn.kind === 'thought' ? (
-            <Inset text={turn.text} />
+            <Inset text={turn.text} name="thinking" />
           ) : (
             <Markdown source={turn.text} className="text-body-2-regular text-text-primary" />
           )}
@@ -90,17 +90,21 @@ export function TurnTab({ turns, selected }: { turns: CliTurn[]; selected: numbe
       {input && (
         <Section title="Input" copy={input.given}>
           {input.purpose && <p className={cx(NOTE, 'break-words whitespace-pre-wrap')}>{input.purpose}</p>}
-          <Inset text={input.given} mono />
+          <Inset text={input.given} name="input" mono />
         </Section>
       )}
       {input?.others && (
         <Section title="Other fields" copy={input.others}>
-          <Inset text={input.others} mono />
+          <Inset text={input.others} name="other fields" mono />
         </Section>
       )}
       {turn.kind === 'call' && (
         <Section title="Output" copy={turn.output || undefined}>
-          {turn.returned ? <Inset text={turn.output ?? ''} mono /> : <p className={NOTE}>{NO_RESULT}</p>}
+          {turn.returned ? (
+            <Inset text={turn.output ?? ''} name="output" mono />
+          ) : (
+            <p className={NOTE}>{NO_RESULT}</p>
+          )}
         </Section>
       )}
     </div>

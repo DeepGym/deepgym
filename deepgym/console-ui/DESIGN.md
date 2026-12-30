@@ -278,7 +278,9 @@ used in the app. Hierarchy comes from weight and color before size.
   whole. A longer one (`LongLog`) gives no text more than most of the window, so the next one is in
   reach, and opens each at its end, where a test run says what failed. A text too long to lay out at
   once is in pages. The page says which lines of how many it shows, and all of them can be copied or
-  downloaded in one press. Below a page of sections it says when the log goes on.
+  downloaded in one press. Below a page of sections it says when the log goes on. A folded text
+  (`ExpandableText`), such as the verifier's output in the Grade tab, has only its beginning on the
+  page. One too long for the page opens in the same pages.
 - **No idle controls.** A control that can change nothing on the screen is left out, not shown
   disabled: the step timeline offers its zoom only once the steps outgrow a track.
 - **Columns as tall as their content.** Two columns side by side start level and end where their

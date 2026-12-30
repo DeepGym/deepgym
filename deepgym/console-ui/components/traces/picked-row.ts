@@ -4,7 +4,8 @@ import type { KeyboardEvent } from 'react';
 
 /**
  * Key handler of such a list: the up and down arrows, Home and End pick a row. `picked` is the
- * picked row and `pick` gets the next one, both counted from 0.
+ * picked row and `pick` gets the next one, both counted from 0. In a long text that is open in a
+ * row, the same keys scroll it.
  */
 export const rowKeys =
   (count: number, picked: number, pick: (row: number) => void) => (event: KeyboardEvent) => {
@@ -14,7 +15,7 @@ export const rowKeys =
       Home: 0,
       End: count - 1,
     };
-    if (!(event.key in rows)) return;
+    if (!(event.key in rows) || (event.target as Element).matches('[role="region"]')) return;
     event.preventDefault();
     pick(Math.max(0, Math.min(count - 1, rows[event.key])));
   };

@@ -142,7 +142,7 @@ function StepMessages({ step, replyStep }: { step: TraceStep; replyStep: TraceSt
             {note ? (
               <p className={NOTE}>{note}</p>
             ) : (
-              <ExpandableText text={text} mono={message.role === 'tool'} />
+              <ExpandableText text={text} mono={message.role === 'tool'} name="message" />
             )}
           </article>
         );
@@ -166,7 +166,7 @@ function StepAction({ action }: { action: TraceStep['action'] }) {
             <span className="text-body-2-regular text-text-secondary"> {action.path}</span>
           )}
         </p>
-        {argsText !== undefined && <ExpandableText text={argsText} mono className="mt-1" />}
+        {argsText !== undefined && <ExpandableText text={argsText} mono name="arguments" className="mt-1" />}
       </div>
     </Section>
   );
@@ -178,7 +178,7 @@ function StepObservation({ observation }: { observation: Observation | null }) {
     <Section title="Observation" copy={observation?.content || undefined}>
       {observation ? (
         <div className={INSET}>
-          <ExpandableText text={observation.content} mono />
+          <ExpandableText text={observation.content} mono name="observation" />
         </div>
       ) : (
         <p className={NOTE}>No observation: the step failed before producing one</p>

@@ -101,7 +101,7 @@ function lineNames(pages: TextPage[], page: number): { first: string; last: stri
  * what failed, and a CLI why it stopped. A text too long for one page shows a page at a time. Every
  * page fills the block, so nothing around it moves when a page is turned.
  */
-function LogText({ section: { title, text }, file }: { section: LogSection; file: string }) {
+export function LogText({ section: { title, text }, file }: { section: LogSection; file: string }) {
   // The account is hidden before the cuts: half of a home folder on a page of its own would show.
   const pages = useMemo(() => textPages(hiddenOnPage(text)), [text]);
   const [view, setView] = useState({ page: pages.length, atEnd: true });

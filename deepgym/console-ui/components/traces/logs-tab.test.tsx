@@ -1,27 +1,12 @@
-import { afterAll, afterEach, beforeAll, expect, spyOn, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { accountHider, keepAccountOffPage, pageAccount } from '@/lib/account';
 import { cleanup, click, fakeClipboard, nameAccount, pageText, render } from '@/test/dom';
+import { LONG_RUN, tallTexts, testRun } from '@/test/long-text';
 import { detail, result, step } from '@/test/traces';
 import { LogsTab } from './logs-tab';
 
 afterEach(cleanup);
-// The test DOM has no layout: every text is 9,000 pixels tall.
-beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { value: 9_000, configurable: true });
-});
-afterAll(() => {
-  Reflect.deleteProperty(HTMLElement.prototype, 'scrollHeight');
-});
-
-/** A verifier's test run: a line of `width` characters for each of `count` tests, the summary last. */
-const testRun = (count: number, width = 80) =>
-  [
-    ...Array.from({ length: count }, (_, nth) => `test_row_${nth + 1} PASSED `.padEnd(width, '.')),
-    '1 failed',
-  ].join('\n');
-
-/** Five pages of long lines, 1,201 rows in all: the rows it draws are what takes a test its time. */
-const LONG = testRun(1_200, 1_000);
+tallTexts();
 
 /** A run whose verifier printed `output`. */
 const graded = (output: string, stderr = '') => ({
@@ -83,7 +68,7 @@ test('a long text opens at its last page and says which of its lines that is, be
 });
 
 test('every line of a long text can be reached, page by page, under its own number', async () => {
-  await render(<LogsTab trace={graded(LONG)} />);
+  await render(<LogsTab trace={graded(LONG_RUN)} />);
   await click(labelled('Page 1'));
 
   const seen = rows();
@@ -91,7 +76,7 @@ test('every line of a long text can be reached, page by page, under its own numb
     await click(labelled('Next page'));
     seen.push(...rows());
   }
-  expect(seen.map((row) => row.text).join('\n') === LONG).toBe(true);
+  expect(seen.map((row) => row.text).join('\n') === LONG_RUN).toBe(true);
   expect(seen.every((row, nth) => row.number === nth + 1)).toBe(true);
 });
 
@@ -120,20 +105,20 @@ test('a page read on to opens at its top, one turned back to or the last one jum
 });
 
 test('a text that grows while it is read stays where the reader is', async () => {
-  const { rerender } = await render(<LogsTab trace={graded(LONG)} />);
+  const { rerender } = await render(<LogsTab trace={graded(LONG_RUN)} />);
   const box = scroller();
   if (!box) throw new Error('no block to scroll');
   box.scrollTop = 1_200;
-  await rerender(<LogsTab trace={graded(`${LONG}\nrun again`)} />);
+  await rerender(<LogsTab trace={graded(`${LONG_RUN}\nrun again`)} />);
 
   expect(scroller()?.scrollTop).toBe(1_200);
   expect(rows().at(-1)).toEqual({ number: 1_202, text: 'run again' });
 });
 
 test('another run opens at its own end, not at the page the one before was left on', async () => {
-  const { rerender } = await render(<LogsTab trace={graded(LONG)} />);
+  const { rerender } = await render(<LogsTab trace={graded(LONG_RUN)} />);
   await click(labelled('Page 1'));
-  await rerender(<LogsTab trace={{ ...graded(LONG), trace_id: 'run-2' }} />);
+  await rerender(<LogsTab trace={{ ...graded(LONG_RUN), trace_id: 'run-2' }} />);
 
   expect(rows().at(-1)?.text).toBe('1 failed');
 });
@@ -149,14 +134,14 @@ test('one press copies a long text whole, another downloads it, both as recorded
   spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
     saved[0].name = this.download;
   });
-  await render(<LogsTab trace={graded(LONG)} />);
+  await render(<LogsTab trace={graded(LONG_RUN)} />);
 
   await click(labelled('Copy all lines'));
   await click(labelled('Download all lines'));
 
-  expect(copied.mock.calls[0][0] === LONG).toBe(true);
+  expect(copied.mock.calls[0][0] === LONG_RUN).toBe(true);
   expect(saved[0].name).toBe('run-1-final-verifier-output.log');
-  expect((await saved[0].blob.text()) === LONG).toBe(true);
+  expect((await saved[0].blob.text()) === LONG_RUN).toBe(true);
 });
 
 test('no page shows a piece of a home folder that a cut went through, and the copy has it', async () => {

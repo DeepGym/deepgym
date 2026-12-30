@@ -26,7 +26,7 @@ function sizeOf(recorded: string): number {
 }
 
 /** Whether a log is too long to be on the page whole. */
-export const isLongLog = (sections: LogSection[]): boolean =>
+export const isLongLog = (sections: Pick<LogSection, 'text'>[]): boolean =>
   sections.reduce((size, { text }) => size + sizeOf(text), 0) > WHOLE_LOG;
 
 /** `at`, or one place before it, where a cut at `at` would halve a character of two places, as an emoji is. */

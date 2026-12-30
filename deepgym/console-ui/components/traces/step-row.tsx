@@ -221,7 +221,7 @@ export function StepRow({
           <EndingNote failure={failure} exit={exit} />
           {output && (
             <div className={INSET}>
-              <ExpandableText text={output} mono />
+              <ExpandableText text={output} mono name="output" />
             </div>
           )}
         </div>

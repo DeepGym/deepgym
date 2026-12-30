@@ -1,10 +1,12 @@
 import { afterEach, expect, jest, test } from 'bun:test';
 import { act } from 'react';
-import { cleanup, click, press, render } from '@/test/dom';
+import { button, cleanup, click, press, render } from '@/test/dom';
+import { LONG_RUN, tallTexts } from '@/test/long-text';
 import { Harness, item, row, rows, selectedStep, text } from '@/test/step-list';
 import { detail, reply, step } from '@/test/traces';
 
 afterEach(cleanup);
+tallTexts();
 
 test('a replay opens each step in turn for one interval, then play starts over from the first', async () => {
   jest.useFakeTimers();
@@ -103,4 +105,17 @@ test('with the focus on a row, the up and down arrows, Home and End move along t
   await press('Home', document.activeElement);
   expect(selectedStep()).toBe('1');
   expect(document.activeElement).toBe(row(1));
+});
+
+test('in a long output that is open in a row, the same keys scroll it and leave the step', async () => {
+  const seen = { content: LONG_RUN, step: 2, done: false, screenshot: null, metadata: null };
+  await render(<Harness trace={detail('t', {}, [step(1), step(2, { observation: seen }), step(3)])} />);
+  await click(row(2));
+  await click(button('Show all 1,201 lines'));
+
+  for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End']) {
+    const pressed = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    await act(async () => document.querySelector('li [role="region"]')?.dispatchEvent(pressed));
+    expect([selectedStep(), pressed.defaultPrevented]).toEqual(['2', false]);
+  }
 });

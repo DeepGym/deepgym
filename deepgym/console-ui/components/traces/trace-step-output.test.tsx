@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { TraceDetail } from '@/lib/types';
 import { call, cliDetail, NO_NETWORK, TURNS } from '@/test/cli-turns';
-import { cleanup, click, pageText, phone, wideWindow } from '@/test/dom';
+import { button, cleanup, click, pageText, phone, wideWindow } from '@/test/dom';
+import { LONG_RUN } from '@/test/long-text';
 import { item, row } from '@/test/step-list';
 import { open, openTab, panel } from '@/test/trace-inspector';
 import { action, cua, detail, screenSteps, shot, step } from '@/test/traces';
@@ -101,4 +102,13 @@ test('stacked, the open row shows what came back right under it, and the inspect
     expect(item(3)).toBe(`3Ran: shopctl tables${PRINTED}`);
     expect(panel()).toContain(`Output${PRINTED}`);
   }
+});
+
+test('what came back from a call opens in pages when it is too long for one', async () => {
+  wideWindow();
+  await open(cliDetail([call('Bash', { command: 'shopctl test' }, { output: LONG_RUN })]));
+  await click(button('Show all 1,201 lines'));
+
+  expect(document.querySelector('nav[aria-label="output pages"]')).toBeTruthy();
+  expect(panel()).toContain('to 1,201 of 1,201');
 });

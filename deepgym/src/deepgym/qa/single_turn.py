@@ -99,7 +99,7 @@ def _answer_checks(
     """A plain answer: when it is code, the verifier must run it on each reference run."""
     # The check reads the standard judge's receipts, which an env with its own runner lacks.
     python = env.language == 'python'
-    witnessed = python and _is_code(reference) and not hasattr(env, 'run_with_deepgym')
+    witnessed = python and is_code(reference) and not hasattr(env, 'run_with_deepgym')
     results = single_turn_results(witnessing(env) if witnessed else env, reference, dg, reruns)
     checks = single_turn_verdicts(results, reruns)
     if witnessed:
@@ -112,7 +112,7 @@ def _answer_checks(
     return checks, results
 
 
-def _is_code(reference: str) -> bool:
+def is_code(reference: str) -> bool:
     """Whether *reference* is Python with a top-level function or class.
 
     A verifier has to run such an answer to grade it. Anything else may be data, or a

@@ -1109,6 +1109,7 @@ def _cmd_check(args: argparse.Namespace) -> None:
     from deepgym import cli_sets
     from deepgym.core import DeepGym
     from deepgym.factory.check import check_env, lint_env
+    from deepgym.factory.slips import slips
     from deepgym.qa.report import format_checks, overall
     from deepgym.registry import load_environment_dir, refuse_no_gym, set_entries
     from deepgym.verifier_lint import ADVISORY_NOTE
@@ -1138,6 +1139,9 @@ def _cmd_check(args: argparse.Namespace) -> None:
     cli_mode.warn_of_agents_graders(dg, [path])
     checks = check_env(path, dg)
     print(format_checks(checks))
+    if found := slips(path, checks, dg):
+        print('\nwarnings (none changes the result)')
+        print('\n'.join(f'  warning: {slip}' for slip in found))
     if warnings := lint_env(path):
         print(f'\nwarnings ({ADVISORY_NOTE})')
         print('\n'.join(f'  warning: {warning}' for warning in warnings))

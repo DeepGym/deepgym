@@ -8,6 +8,7 @@ from pathlib import Path
 from deepgym.cli_mode import warn_of_agents_graders
 from deepgym.core import DeepGym
 from deepgym.factory.check import check_env, lint_env
+from deepgym.factory.slips import slips
 from deepgym.harbor import check_cli
 from deepgym.qa.evidence import first_line
 from deepgym.qa.outage import QAClient
@@ -73,7 +74,8 @@ def _row(name: str, dg: QAClient, logs: Path | None) -> QACheck:
                 dg.is_down(load_environment_dir(folder))
             return QACheck(name=name, status=status, details='in full above')
         refuse_no_gym(folder)
-        checks, warnings = check_env(folder, dg), lint_env(folder)
+        checks = check_env(folder, dg)
+        warnings = [*slips(folder, checks, dg), *lint_env(folder)]
     except (ValueError, OSError) as exc:  # its folder is gone or empty, or its task does not load
         status = 'inconclusive' if isinstance(exc, UnknownEnvironmentError) else 'fail'
         return QACheck(name=name, status=status, details=first_line(str(exc)))

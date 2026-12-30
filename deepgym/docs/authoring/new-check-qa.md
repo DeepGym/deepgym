@@ -168,6 +168,20 @@ docstrings and comment lines.
 A task that shows only part of the answer gets no warning, and neither does one that
 gives the answer in other words.
 
+Three more name slips that every check above passes, though a right answer can lose its score by
+them or a wrong one can get full marks:
+
+- **`task.md` never names what the verifier calls.** A right answer can call its function
+  anything then. Name it in the task.
+- **A line end more or less at the end of the reference changes its score.** An answer can end
+  either way, so compare after `strip()`, unless the task says how the answer ends. To find this,
+  a reference without a function or class is graded once more.
+- **A loop over the cases returns in its first round.** Only the first case counts. Put the
+  `return` behind the loop.
+
+These three look for the common forms only, so a verifier without such a warning can still have the
+slip. They are not kept in an approval.
+
 The name of a set, such as `oss_python_fixes` or one you gave `deepgym register --as NAME`,
 checks every environment in it. Each gets one line, with the first check that did not pass, or
 how many checks passed and how many cases a run has, and the number of its warnings. The worst

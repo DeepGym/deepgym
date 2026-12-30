@@ -247,5 +247,5 @@ def test_the_installed_e2b_sdk_tells_our_build_from_anothers(
         template, size = Template().from_image('debian'), SandboxResources()
         ours = len(builds) == 1
         with pytest.raises(SandboxError, match='the build is over') if ours else nullcontext():
-            assert 'the build is over' in str(_build_now(template, 'one', size, size))
+            assert 'the build is over' in str(_build_now(template, 'one', size, size, ''))
         server.shutdown()

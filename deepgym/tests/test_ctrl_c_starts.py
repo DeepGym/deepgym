@@ -24,7 +24,7 @@ from deepgym.sandboxes.docker import DockerContainer
 from tests.test_sandboxes import FakeDaytona
 
 _SINGLE = Environment(task='t', verifier_code='return 1.0')
-_EPISODE = MultiTurnEnvironment(task='t', verifier_code='return 1.0')
+_EPISODE = MultiTurnEnvironment(task='t')
 
 
 def _qa() -> QAClient:

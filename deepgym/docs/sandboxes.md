@@ -299,6 +299,10 @@ env = Environment(task=..., verifier_code=..., image='python:3.11-slim')
 
 - Docker, Apple container, Modal and Daytona pull it from a registry; E2B treats it as a
   template id. On Daytona a `snapshot` wins.
+- If you have a Dockerfile, build it first: `build_image('docker', Path('my-image'))` from
+  `deepgym.sandboxes` builds the one in the folder `my-image`, and returns what `image` takes. Put
+  `'apple'` or `'e2b'` in place of `'docker'` for Apple container or E2B. Modal and Daytona need the
+  image in a registry.
 - E2B itself gives a sandbox nothing of what its image sets with `ENV`, such as a `PATH` of its
   own. DeepGym takes it from a file in the template, which its own builds write. In a template
   that you build yourself, write it with a last step as root:

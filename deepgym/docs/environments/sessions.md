@@ -168,6 +168,10 @@ for agents you trust.
 | `allowed_actions` | The action types the agent may use; anything else raises `ActionError`. |
 | `image` | The image the sandbox boots from. |
 
+A name that the class has no field for, such as `timeout`, is ignored. Python warns once, at the
+line that makes the environment, and for usual names it says what to use instead.
+`Environment(...)` warns too.
+
 Verifiers print protocol JSON, as single-turn ones do (see
 [verifiers](../authoring/verifiers.md)). A score only counts if the verifier exits
 cleanly (0, or 1 for a failed run), and a score printed before a crash is never kept. A

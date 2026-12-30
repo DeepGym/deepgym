@@ -36,6 +36,7 @@ from deepgym.json_reading import whole_json, whole_text
 from deepgym.local_reads import kept_by_repositories
 from deepgym.text_reading import read_text
 from deepgym.tools import HttpTool
+from deepgym.unknown_fields import WarnsOfUnknownFields
 
 logger = logging.getLogger(__name__)
 
@@ -172,7 +173,7 @@ def stays_inside(path: str, kind: type[PurePath] = PurePosixPath) -> bool:
     return bool(rel.parts) and not rel.anchor and '..' not in rel.parts
 
 
-class Environment(BaseModel):
+class Environment(WarnsOfUnknownFields):
     """Define a task environment for RL evaluation.
 
     The environment specifies the task prompt, verifier logic, execution
@@ -733,7 +734,7 @@ class VolumeMount(BaseModel):
     subpath: str | None = None
 
 
-class MultiTurnEnvironment(BaseModel):
+class MultiTurnEnvironment(WarnsOfUnknownFields):
     """Define a multi-turn environment where agents take multiple steps.
 
     One episode runs in one live sandbox: files are written, setup runs,

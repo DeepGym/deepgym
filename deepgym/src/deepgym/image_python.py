@@ -88,7 +88,8 @@ class ImagePython:
     ) -> ImagePython:
         """What *task* with the agent's *workdir* needs in its grader's sandbox, or in the agent's
         under the conditions *agents*."""
-        outputs = task.sends_outputs(workdir)
+        # A machine that itself goes on into grading hands nothing over.
+        outputs = task.sends_outputs(workdir) and not (agents and agents.snapshot_mode)
         # The grader alone starts the first, but mostly has the agent's image. So try it here too.
         scripts = [
             'harbor/handed_in.py',

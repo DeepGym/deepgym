@@ -22,7 +22,7 @@ from deepgym.harbor.collect_runner import KEPT_BYTES, MARK
 from deepgym.models import HarborConditions
 from deepgym.sandboxes import ExecResult
 from deepgym.sandboxes.image_variables import for_others
-from deepgym.session import SandboxBackend, _standalone, _vm_account
+from deepgym.session import NoSuchUserError, SandboxBackend, _standalone, _vm_account
 
 if TYPE_CHECKING:
     from deepgym.harbor.task import HarborTask
@@ -82,8 +82,8 @@ def run_hooks(
         diagnostics: Receives a text on each hook that failed or did not run.
 
     Raises:
-        SandboxError: If the machine itself goes on into grading, and what the hooks started may
-            still run there.
+        SandboxError: If the sandbox fails, or if the machine itself goes on into grading, and what
+            the hooks started may still run there.
     """
     plan = [(hook, _account(backend, task, hook, conditions)) for hook in task.collect_hooks]
     ready = [(hook, account) for hook, account in plan if isinstance(account, _Account)]
@@ -119,7 +119,7 @@ def _account(
         return _Account(backend._agent_drop, agent, backend.command_env)
     try:
         uid, gid, home = _vm_account(backend._sandbox, hook.user or 'root')
-    except SandboxError as exc:
+    except NoSuchUserError as exc:
         return f'did not run: {exc}'
     env = for_others(backend.image_env) | backend._agent_env | ({} if agents else {'HOME': home})
     if uid == '0' and agent:

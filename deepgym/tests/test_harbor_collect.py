@@ -13,11 +13,15 @@ from pathlib import Path
 import pytest
 
 from deepgym import DeepGym
-from deepgym.exceptions import SandboxDiedError
+from deepgym.exceptions import (
+    SandboxDiedError,
+    SandboxError,
+    SandboxExpiredError,
+    SandboxUnreachableError,
+)
 from deepgym.harbor import HarborEnvironment, HarborTask
 from deepgym.harbor.collect import CollectHook
 from deepgym.harbor.collect_runner import KEPT_BYTES, MARK
-from deepgym.models import RunResult
 from deepgym.sandboxes import ExecResult
 from deepgym.traces.schema import environment_sha256
 from tests.harbor_folder_support import FOLDER, RUNS, failing, graded
@@ -295,11 +299,29 @@ def test_a_failed_hook_is_named_also_where_the_outputs_cannot_be_taken(
     assert '`dump` ended with exit code 3' in result.stderr
 
 
-def test_a_sandbox_that_dies_under_a_hook_says_so(
-    local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+LOST = SandboxError('Lost a command')
+LOST.__cause__ = ConnectionError('no route to the provider')
+
+
+@pytest.mark.parametrize('place', ['user=builder', RUNS], ids=['its account', 'the hook itself'])
+@pytest.mark.parametrize(
+    ('failure', 'judged'),
+    [
+        (SandboxDiedError('out of memory'), True),
+        (SandboxUnreachableError('no answer'), False),
+        (SandboxExpiredError('its lifetime was up'), False),
+        (LOST, False),
+    ],
+    ids=['died', 'unreachable', 'expired', 'lost'],
+)
+def test_a_sandbox_that_fails_under_a_hook_ends_the_run(
+    local_dg: DeepGym,
+    monkeypatch: pytest.MonkeyPatch,
+    place: str,
+    failure: Exception,
+    judged: bool,
 ) -> None:
-    box = failing(left(), RUNS, SandboxDiedError('out of memory'))
-    result: RunResult
-    result, _ = graded(local_dg, monkeypatch, box, hooks({'command': 'dump'}))
-    assert result.score == 0 and result.has_verdict
+    box = failing(left(), place, failure)
+    result, _ = graded(local_dg, monkeypatch, box, hooks({'command': 'dump', 'user': 'builder'}))
+    assert result.score == 0 and result.has_verdict is judged
     assert result.metrics is not None and result.metrics['failure_phase'] == 'collect'

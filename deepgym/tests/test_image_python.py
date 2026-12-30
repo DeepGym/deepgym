@@ -225,6 +225,12 @@ def conditions(user: str = 'dgagent', **more: object) -> HarborConditions:
         ({}, None, ('harbor/workdir_links.py',)),
         ({}, conditions(), ('harbor/workdir_links.py',)),
         (OUTPUT, None, ('harbor/artifacts.py',)),
+        ({'artifacts': []}, conditions('dev'), ('harbor/artifacts.py',)),
+        # The machine itself goes on into grading, so nothing is handed over.
+        ({'artifacts': []}, conditions('dev', snapshot_mode='full'),
+         ('harbor/workdir_links.py', *STOP)),
+        ({'verifier_workdir': '/elsewhere'}, conditions('root', snapshot_mode='full'),
+         ('harbor/workdir_links.py',)),
         ({'verifier_workdir': '/elsewhere'}, None, ('harbor/artifacts.py',)),
         ({'verifier_workdir': '/app'}, None, ('harbor/workdir_links.py',)),
         (hooks({'command': 'x'}, **OUTPUT), None, ('harbor/artifacts.py',)),

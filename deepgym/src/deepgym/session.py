@@ -960,16 +960,19 @@ class SandboxBackend:
         The user for code that a verifier loads is not tried here. Few verifiers need it, Docker
         blocks the sudo that starts it, and the runtime tries it before it runs any such code.
         """
-        agent = self._as_agent
         # As root first, whose python3 may keep what it loads compiled: that makes the others fast.
         load = needs.load(self._runtime_env.get('DEEPGYM_RUNTIME'))
         starts = [must_start("image's python3", load)]
+        tried = [('agent', self._as_agent), ('verifier', self._as_verifier)]
         if by_path:
             above = map(str, reversed(PurePosixPath(self._workdir).parents))
             enters = shlex.join(['bash', '-c', _ENTERS, 'bash', self._workdir, *above])
-            starts.append(must_start('agent', f'{self._offline}{agent} {enters}'))
-            agent = self._as_agent_in_workdir
-        for user, prefix in (('agent', agent), ('verifier', self._as_verifier)):
+            starts.append(must_start('agent', f'{self._offline}{self._as_agent} {enters}'))
+            # A run starts the agent's python3 both ways, and they can find two. setpriv looks for
+            # it with root's rights, so also in a closed folder on PATH. The env that enters the
+            # work directory looks without them, and past such a folder tries the next.
+            tried.append(('agent', self._as_agent_in_workdir))
+        for user, prefix in dict.fromkeys(tried):  # In Docker both ways are the same.
             starts.append(must_start(user, f'{self._offline}{prefix} {needs.start(user)}'))
         return starts
 
@@ -1664,8 +1667,17 @@ class SandboxBackend:
         return self._desktop
 
 
+class NoSuchUserError(SandboxError):
+    """Raise when the image has no account for a user that a Harbor task names."""
+
+
 def _vm_account(sandbox: Sandbox, user: str) -> tuple[str, str, str]:
-    """Resolve an image USER inside that VM, including a numeric UID or a group."""
+    """Resolve an image USER inside that VM, including a numeric UID or a group.
+
+    Raises:
+        NoSuchUserError: If the image has no such account.
+        SandboxError: If the sandbox fails.
+    """
     if user in ('0', 'root'):
         return '0', '0', '/root'
     account, _, group = user.partition(':')
@@ -1684,7 +1696,7 @@ def _vm_account(sandbox: Sandbox, user: str) -> tuple[str, str, str]:
     uid, _, rest = found.output.partition(':')
     gid, _, home = rest.partition(':')
     if found.exit_code or not uid.isdecimal() or not gid.isdecimal() or not home.startswith('/'):
-        raise SandboxError(f'Cannot resolve Harbor user {user!r} in the task image')
+        raise NoSuchUserError(f'Cannot resolve Harbor user {user!r} in the task image')
     return uid, gid, home
 
 

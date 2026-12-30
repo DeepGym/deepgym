@@ -142,20 +142,38 @@ def test_the_setup_starts_a_program_as_agent_and_verifier_before_the_agent_does(
     box = FakeSandbox(network_blocked=blocked, answers=[users])
     backend = SandboxBackend(box)
     # Nothing as the user for code that a verifier loads: with sudo in the image, Docker blocks it.
-    *enters, (first, agent), (second, verifier) = proofs(box)
+    found = proofs(box)
+    *enters, (first, agent), (second, verifier) = found if blocked else found[:-1]
     assert (first, second) == ('agent', 'verifier')
     agent, verifier = agent.removesuffix(STARTS), verifier.removesuffix(STARTS)
+    commands = agent
     if blocked:  # The provider starts the agent in its folder.
         assert enters == []
-    else:  # Each of its commands enters the folder by the path.
-        [(user, command)] = enters
-        assert user == 'agent' and command.startswith(agent.partition('/usr/bin/env')[0])
+    else:  # Each of its commands enters the folder by the path, and can find another python3.
+        [(user, command)], (last, inside) = enters, found[-1]
+        assert user == last == 'agent' and command.startswith(agent)
         assert shlex.split(command)[-5:] == [_ENTERS, 'bash', '/tmp/deepgym', '/', '/tmp']
+        commands = inside.removesuffix(STARTS)
+        assert commands == f'{agent}/usr/bin/env --chdir=/tmp/deepgym '
+    # All that a run starts is started in a way that was tried.
     backend.exec('true', 5)
-    assert box.commands[-1].startswith(f'{agent}/usr/bin/env -- ')
+    assert box.commands[-1].startswith(f'{commands}/usr/bin/env -- ')
+    backend.exec_input('python3 -I runner.py', '{}', 5)
+    assert shlex.split(box.commands[-1])[-1].startswith(f'{commands}python3 -I runner.py ')
+    backend.write_file('answer.txt', b'yes')
+    direct = agent.removeprefix(backend._offline)
+    assert shlex.split(box.commands[-1])[-1].startswith(f'{direct}python3 -I ')
     backend.verify('print(1)', timeout=5)
     assert f'{{ {verifier}python3 -I ' in shlex.split(_verifier_run(box))[-1]
     assert ('--no-new-privs' in verifier) is (users is _USERS)  # else it needs sudo itself
+
+
+def test_an_agent_without_a_namespace_starts_python3_in_one_way_only() -> None:
+    box = FakeSandbox(network_blocked=True, answers=[_USERS])
+    SandboxBackend(box, by_path=True)
+    (_, enters), *starts = proofs(box)
+    assert _ENTERS in shlex.split(enters)
+    assert [user for user, _ in starts] == ['agent', 'verifier']
 
 
 @pytest.mark.parametrize(

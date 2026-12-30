@@ -122,6 +122,7 @@ class FakeSession:
         self.abandoned: list[tuple[str, str]] = []
         self.timeouts: list[float | None] = []
         self.truncated = False
+        self.looked_s = 0.0
 
     def abandon(self, error_type: str, detail: str) -> None:
         self.abandoned.append((error_type, detail))

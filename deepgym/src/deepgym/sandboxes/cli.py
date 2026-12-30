@@ -277,14 +277,22 @@ class CliContainer:
 
     def check_runs(self) -> None:
         """For right before the agent's first action: until then, the container's end is no doing
-        of the agent's.
+        of the agent's. A look that fails or can't be read proves nothing, and the action goes on.
 
         Raises:
-            SandboxUnreachableError: If the container has stopped, or the CLI can't list containers.
+            SandboxUnreachableError: If the container has stopped.
         """
-        if self._gone():
-            said = f'Container {self.id} stopped before the agent did anything.'
-            raise SandboxUnreachableError(f'{said} {self._main_program()}'.rstrip())
+        try:
+            if not self._stopped():
+                return
+        except Exception:
+            return
+        said = f'Container {self.id} stopped before the agent did anything.'
+        raise SandboxUnreachableError(f'{said} {self._main_program()}'.rstrip())
+
+    def _stopped(self) -> bool:
+        """Whether the container has stopped, asked between two commands."""
+        return self._gone()
 
     def _died(self, printed: str) -> SandboxDiedError:
         """The error of a command whose container stopped, after it had *printed* so much. What

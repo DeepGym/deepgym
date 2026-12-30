@@ -174,6 +174,11 @@ class TracedSession:
         return self._session.done
 
     @property
+    def looked_s(self) -> float:
+        """Seconds of the episode that are not the agent's (see :attr:`Session.looked_s`)."""
+        return self._session.looked_s
+
+    @property
     def tools(self) -> tuple[HttpTool, ...]:
         """The API tools the environment declares, for tool-calling agents."""
         return self._session.tools

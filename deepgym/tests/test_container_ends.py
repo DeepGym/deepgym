@@ -12,10 +12,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from deepgym.exceptions import SandboxDiedError, SandboxUnreachableError
+from deepgym.exceptions import SandboxDiedError, SandboxError, SandboxUnreachableError
 from deepgym.sandboxes import ExecResult
 from deepgym.sandboxes.docker import DockerContainer, sandbox
+from deepgym.session import SandboxBackend
 from tests.live_providers import needs_live
+from tests.test_sandboxes import _SEALED_NEEDLE, _USERS, FakeSandbox
 
 _LIVE = needs_live('docker')
 
@@ -127,8 +129,9 @@ def test_a_command_keeps_its_result_unless_its_container_cut_it_off(
         ((1, 'said', 0, 0, 'null'), ''),
         ((1, 'said', 0, 0, ''), ''),
         ((1, 'said', 0, 0, None), ''),
+        ((1, 'said', 0, 0, '5'), ''),
     ],
-    ids=['one', 'none', 'not known', 'no answer'],
+    ids=['one', 'none', 'not known', 'no answer', 'an odd answer'],
     indirect=['docker'],
 )
 def test_the_images_own_main_program_is_named(docker: _Docker, named: str) -> None:
@@ -170,6 +173,62 @@ def test_a_look_before_the_agents_first_action(docker: _Docker, ended: str) -> N
 
     with pytest.raises(SandboxUnreachableError, match=ended) if ended else nullcontext():
         box.check_runs()
+
+
+@pytest.mark.parametrize(
+    'answer',
+    [
+        'WARNING: no JSON\n',
+        '{"Names": "x"}\n',
+        subprocess.TimeoutExpired('docker', 30),
+        OSError(24, 'Too many open files'),
+    ],
+    ids=['no JSON', 'other JSON', 'none', 'no start'],
+)
+@pytest.mark.parametrize('docker', [(0, '', 0)], indirect=True)
+def test_a_look_that_shows_nothing_lets_the_action_go_on(
+    docker: _Docker, answer: str | Exception, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def run(argv: list[str], **options: object) -> subprocess.CompletedProcess:
+        if isinstance(answer, Exception):
+            raise answer
+        return subprocess.CompletedProcess(argv, 0, answer.encode(), b'')
+
+    box = DockerContainer(image='img')
+    monkeypatch.setattr(subprocess, 'run', run)
+
+    box.check_runs()
+
+
+class _Kills(FakeSandbox):
+    """A container that kills the setup's *step* once that has said something, and *ends* with
+    it or not."""
+
+    def __init__(self, step: str, ends: bool) -> None:
+        super().__init__(True, [_USERS])
+        self._step, self._ends, self._ended = step, ends, False
+
+    def exec(self, command: str, **kwargs: object) -> ExecResult:
+        if self._ended:
+            raise SandboxDiedError('Container X stopped.')
+        if self._step not in command:
+            return super().exec(command, **kwargs)
+        self._ended = self._ends
+        return ExecResult(137, 'said')
+
+
+@pytest.mark.parametrize(
+    ('ends', 'error'), [(True, SandboxDiedError), (False, SandboxError)], ids=['ends', 'runs on']
+)
+@pytest.mark.parametrize('step', [_USERS[0], _SEALED_NEEDLE], ids=['first', 'last'])
+def test_a_step_of_the_setup_that_its_container_cut_off(
+    step: str, ends: bool, error: type[SandboxError]
+) -> None:
+    """What the step had said does not hide it, as no step of the setup is killed otherwise."""
+    with pytest.raises(SandboxError) as failed:
+        SandboxBackend(_Kills(step, ends))
+
+    assert type(failed.value) is error
 
 
 @pytest.mark.xdist_group('live-containers')

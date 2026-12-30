@@ -772,6 +772,7 @@ class SandboxBackend:
         self.sandbox_id = sandbox.id
         # A sandbox class of the caller's own may be older than the protocol's `lifetime_s`.
         self.sandbox_lifetime_s: int | None = getattr(sandbox, 'lifetime_s', None)
+        self._clear: dict[str, str] = {}
         try:
             try:
                 self._workdir = check_workdir(workdir, reserved, allow_tmp=allow_tmp)
@@ -829,6 +830,7 @@ class SandboxBackend:
                 ),
                 timeout=_TRANSFER_TIMEOUT_S,
             )
+            _check_alive(users.exit_code, self.exec_trusted)
             if users.exit_code != 0:
                 raise SandboxError(f'Could not prepare the sandbox: {setup_failure(users.output)}')
             if not (found := [*_SETUP_SAID.finditer(users.output)]):
@@ -1000,6 +1002,7 @@ class SandboxBackend:
         checked = self.exec_trusted(
             f'{"".join(first)}{self.python} -I -c {shlex.join(seal)}{look}', 60
         )
+        _check_alive(checked.exit_code, self.exec_trusted)
         said = _CHECKED_PATH.fullmatch(checked.output.strip())
         if checked.exit_code != 0 or said is None:
             raise SandboxError(f'Refusing the sandbox: {checked.output}')
@@ -1215,8 +1218,7 @@ class SandboxBackend:
 
     def check_runs(self) -> None:
         """Ask a container whether it still runs (see
-        :meth:`~deepgym.sandboxes.cli.CliContainer.check_runs`). No other sandbox ends with a
-        program of its image's."""
+        :meth:`~deepgym.sandboxes.cli.CliContainer.check_runs`). No other sandbox is asked."""
         if check := getattr(getattr(self, '_sandbox', None), 'check_runs', None):
             check()
 
@@ -1808,6 +1810,9 @@ class Session:
         # The session's start, and the seconds spent applying the agent's actions since.
         self._opened = time.monotonic()
         self._acting_s = 0.0
+        self.looked_s = 0.0
+        """Seconds that the looks before the agent's first action took (see :meth:`_look`). No
+        limit on the agent's time counts them."""
         # Request records of the tool writes sent, until settled (see score()).
         self._unsettled: list[JsonValue] = []
         # One sandbox, one actor at a time: concurrent step/score/close calls queue up.
@@ -1964,8 +1969,9 @@ class Session:
 
         ``timeout`` bounds agent execution and the following screenshot by one remaining
         wall-time deadline. Desktop overrides need a backend that takes them
-        (``desktop_deadlines``). Verifier time is separate; provider transport can take its
-        own cleanup grace after a deadline.
+        (``desktop_deadlines``). Verifier time is separate, and so is the look before the
+        first action (:attr:`looked_s`); provider transport can take its own cleanup grace
+        after a deadline.
 
         Raises:
             DeepGymError: If the session is not running or is closed.
@@ -1999,6 +2005,7 @@ class Session:
             self._step += 1
             self._step_verdict = None
             try:
+                deadline = self._look(deadline)
                 output, exit_code = self._apply(action, timeout=_remaining(deadline), call=call)
             except ActionError:
                 raise
@@ -2411,6 +2418,22 @@ class Session:
         leave the attribute out."""
         return getattr(self._backend, 'desktop_deadlines', False)
 
+    def _look(self, deadline: float | None) -> float | None:
+        """Look whether the sandbox still runs, as long as the agent has sent nothing there. Return
+        *deadline*, later by the time that this took.
+
+        Raises:
+            SandboxUnreachableError: If it has stopped, which is no doing of the agent's then.
+        """
+        if self._reached:
+            return deadline
+        started = time.monotonic()
+        if isinstance(self._backend, SandboxBackend):
+            self._backend.check_runs()
+        took = time.monotonic() - started
+        self.looked_s += took
+        return None if deadline is None else deadline + took
+
     def _apply(
         self,
         action: Action,
@@ -2429,9 +2452,7 @@ class Session:
             if timeout is not None
             else self._env.timeout_per_step
         )
-        if not self._reached and action.action_type not in NON_ACTING:
-            if isinstance(self._backend, SandboxBackend):
-                self._backend.check_runs()
+        if action.action_type not in NON_ACTING:
             self._reached = True
         started = time.monotonic()
         try:
@@ -2732,26 +2753,12 @@ class Session:
             details = f"The verifier was killed (exit {exit_code}) handling the agent's output"
             killed = _judged_zero(details, 'solution_error', {'verifier_exit_code': exit_code})
             return _reported(killed), True
-        if sent and exit_code == _KILLED:
-            self._check_alive()
+        if sent:
+            _check_alive(exit_code, self._backend.exec)
         if reports(code):
             stdout = own_verdict(stdout, mark).replace(f'\n{mark[::-1]}\n', '')
         stdout = stdout.replace(consulted, '').replace(started, '')
         return VerifierOutput(exit_code, stdout, stderr), read
-
-    def _check_alive(self) -> None:
-        """Run a command that does nothing, which a sandbox that is gone refuses. One that gives
-        no answer proves nothing: the provider may be why.
-
-        Raises:
-            SandboxDiedError: If the sandbox is gone.
-        """
-        try:
-            self._backend.exec('true', 30)
-        except SandboxDiedError:
-            raise
-        except Exception:
-            return
 
     def _failure(self, exc: BaseException) -> RunResult:
         """The result of an episode that *exc* ended once the agent had acted (see
@@ -2907,6 +2914,23 @@ def _joined(output: VerifierOutput) -> ExecResult:
     """Return a command's *output* as one text: stdout, then stderr."""
     exit_code, stdout, stderr = output
     return ExecResult(exit_code, stdout + ('\n' + stderr if stderr else ''))
+
+
+def _check_alive(exit_code: int, run: Callable[[str, int], object]) -> None:
+    """If a command's *exit_code* says that it was killed, *run* one that does nothing, which a
+    sandbox that is gone refuses. One that gives no answer proves nothing: the provider may be why.
+
+    Raises:
+        SandboxDiedError: If the sandbox is gone.
+    """
+    if exit_code != _KILLED:
+        return
+    try:
+        run('true', 30)
+    except SandboxDiedError:
+        raise
+    except Exception:
+        return
 
 
 def _checked(what: str, result: ExecResult) -> str:

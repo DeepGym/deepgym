@@ -74,10 +74,9 @@ class DockerContainer(CliContainer):
             time.sleep(0.05)
         return super()._gone(failed)
 
-    def check_runs(self) -> None:
+    def _stopped(self) -> bool:
         """Not by the listing alone, which has a container until it is cleared up."""
-        if not self._runs():
-            super().check_runs()
+        return not self._runs() and super()._stopped()
 
     def _runs(self) -> bool:
         """Whether the container runs. While Docker clears it up, the answer waits for that."""
@@ -93,9 +92,9 @@ class DockerContainer(CliContainer):
         look = ('image', 'inspect', '--format', '{{json .Config.Entrypoint}}', self.image)
         try:
             program = json.loads(self._answer(*look))
-        except (SandboxError, subprocess.TimeoutExpired, ValueError):
+            return _ENTRYPOINT % shlex.join(program) if program else ''
+        except Exception:  # only words are lost
             return ''
-        return _ENTRYPOINT % shlex.join(program) if program else ''
 
     @staticmethod
     def _parse_listing(output: str) -> list[RunningSandbox]:

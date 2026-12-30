@@ -73,9 +73,11 @@ class Episode:
             raise BudgetExceeded('time_budget')
         session, sent = self.session, len(self.messages)
         steps = session.step_count if isinstance(session, TracedSession) else None
+        looked = session.looked_s
         try:
             result = apply_action(session, action, self.tracker, self.messages[self._sent : sent])
         finally:
+            self.tracker.started += session.looked_s - looked
             if steps is None or session.step_count > steps:
                 self._sent = sent
         self.tracker.check()

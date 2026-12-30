@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 from collections.abc import Mapping
@@ -63,6 +64,8 @@ _NO_REGISTRY = re.compile(
 """How the CLIs say that an image's registry does not answer, or not as one."""
 _NOT_ALLOWED = b'permission denied while trying to connect'
 """How Docker's CLI says that this user may not open its daemon's socket."""
+_BEING_REMOVED = 'is already in progress'
+"""How Docker refuses to remove a container while an earlier request for that is at work."""
 _ERROR = re.compile(r'^(?:docker|Error): .*', re.MULTILINE | re.DOTALL)
 """A CLI's error, after what it prints while it pulls an image."""
 _NAME_PREFIX = 'deepgym-'
@@ -374,6 +377,8 @@ class CliContainer:
         try:
             self.remove(self.id)
         except SandboxError as exc:
+            if _BEING_REMOVED in str(exc):  # After Ctrl-C its run and the pool both ask for it.
+                return True
             with contextlib.suppress(SandboxError):
                 if all(box.id != self.id for box in self.running()):
                     open_now.discard(self)
@@ -430,14 +435,18 @@ class CliContainer:
         """Run the CLI. A terminal's Ctrl-C goes to every program of a command, but to this one only
         if it is *interruptible*: one that may pull an image for minutes is. What grades an answer
         is not, or its end would count as the answer's doing."""
-        try:
-            return subprocess.run(
-                [cls.cli, *args],
-                input=input,
-                capture_output=True,
-                timeout=timeout,
-                check=False,
-                start_new_session=not interruptible,
-            )
-        except FileNotFoundError as exc:
-            raise SandboxError(f'{cls.cli} CLI not found') from exc
+        while True:
+            try:
+                done = subprocess.run(
+                    [cls.cli, *args],
+                    input=input,
+                    capture_output=True,
+                    timeout=timeout,
+                    check=False,
+                    start_new_session=not interruptible,
+                )
+            except FileNotFoundError as exc:
+                raise SandboxError(f'{cls.cli} CLI not found') from exc
+            if interruptible or done.returncode != -signal.SIGINT:
+                return done
+            # The Ctrl-C came before it had a session of its own, so it has not done anything yet.

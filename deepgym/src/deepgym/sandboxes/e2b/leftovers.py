@@ -4,18 +4,17 @@ no answer, one that E2B's client asked for twice, and a snapshot that could not 
 from __future__ import annotations
 
 import atexit
-import contextlib
 import logging
 import os
 import signal
 import time
-from collections.abc import Iterator
 from uuid import uuid4
 
 from e2b import Sandbox as E2BClient
 from e2b import SandboxQuery
 
 from deepgym.error_text import error_text
+from deepgym.worker_pool import ctrl_c_does
 
 logger = logging.getLogger(__name__)
 
@@ -62,27 +61,12 @@ def delete_snapshot(name: str) -> None:
             logger.warning('Failed to delete E2B snapshot %s, attempt %d', name, attempt)
 
 
-@contextlib.contextmanager
-def _ctrl_c_ends_it() -> Iterator[None]:
-    """In the block, a Ctrl-C ends Python at once: E2B's client would hold it back until its request
-    ends. A program that ignores a Ctrl-C goes on doing so."""
-    before, changed = signal.getsignal(signal.SIGINT), False
-    if before not in (None, signal.SIG_IGN):
-        with contextlib.suppress(ValueError):  # only Python's main thread may
-            signal.signal(signal.SIGINT, signal.SIG_DFL)
-            changed = True
-    try:
-        yield
-    finally:
-        if changed:
-            signal.signal(signal.SIGINT, before)
-
-
 @atexit.register
 def _delete_the_rest() -> None:
     """Delete what E2B still has of this process's, if it asked for something."""
     if (process := _process()) in _asked:
-        with _ctrl_c_ends_it():
+        # A Ctrl-C ends Python at once: E2B's client would hold it back until its request ends.
+        with ctrl_c_does(signal.SIG_DFL):
             _delete_what_is_left(process)
 
 

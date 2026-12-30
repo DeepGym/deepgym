@@ -14,11 +14,15 @@ from typing import NoReturn
 
 from deepgym.process_groups import EXIT_INTERRUPTED, kill_running
 from deepgym.sandboxes import open_now
-from deepgym.worker_pool import WorkerPool, result_of
+from deepgym.worker_pool import WorkerPool, ctrl_c_does, nothing, result_of
 
 _OWN_S = 1
 """How long the threads that ran something may take to clean up after themselves, and the last words
 of a command that ends at once."""
+
+_ONE_PRESS_S = 0.05
+"""A program that started this one may pass on a Ctrl-C that the terminal has sent to both. What
+comes this soon is the same one."""
 
 
 def caused(error: BaseException) -> bool:
@@ -34,10 +38,12 @@ def end() -> NoReturn:
     else is waited for, such as a model's answer. Another Ctrl-C ends it at once."""
     with open_now.none_starts():
         try:
-            boxes = len(open_now.names())
+            with ctrl_c_does(nothing), _no_log():
+                boxes = len(open_now.names())
+                kill_running()
+                time.sleep(_ONE_PRESS_S)
             deletes = f' Deleting {boxes} sandbox{"es" if boxes > 1 else ""}.' if boxes else ''
             with _no_log():
-                kill_running()
                 say_while(f'\nInterrupted.{deletes}', open_now.delete_all)
                 alone = _threads_end()
             _name_the_rest()

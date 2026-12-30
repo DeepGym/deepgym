@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import contextvars
+import signal
+import weakref
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from queue import Empty, SimpleQueue
@@ -18,14 +21,24 @@ LOOKS_UP_S = 0.5
 """How long a wait goes on without a look at whether Ctrl-C was pressed. The system may tell any
 thread of it, often one that starts a program, and that does not end a wait of the main thread."""
 
+_runs_of: weakref.WeakKeyDictionary[Future, Runs] = weakref.WeakKeyDictionary()
+"""Of which pool's :class:`Runs` each future is."""
+
 
 def as_done(futures: Iterable[Future[T]]) -> Iterator[Future[T]]:
-    """Yield each of *futures* once it is done, as ``as_completed`` does."""
+    """Yield each of *futures* once it is done, as ``as_completed`` does. Ctrl-C ends the wait and
+    what their pools have at work."""
     waiting, done = list(futures), SimpleQueue()
     for future in waiting:
         future.add_done_callback(done.put)
     for _ in waiting:
-        yield _next(done)
+        try:
+            yield _next(done)
+        except KeyboardInterrupt:
+            # At once: another one can come on the way out of the pool's block.
+            for runs in {_runs_of[future] for future in waiting if future in _runs_of}:
+                _end(runs)
+            raise
 
 
 def _next(done: SimpleQueue[T]) -> T:
@@ -47,10 +60,55 @@ def in_thread(fn: Callable[..., T], /, *args: object) -> T:
         return result_of(pool.submit(contextvars.copy_context().run, fn, *args))
 
 
+async def awaited(fn: Callable[..., T], /, *args: object, **kwargs: object) -> T:
+    """Return what *fn* gives, as :func:`asyncio.to_thread` does. If the task that awaits it is
+    cancelled, as Ctrl-C does, what the thread has at work ends."""
+    runs = Runs()
+
+    def call() -> T:
+        runs_here.set(runs)
+        return fn(*args, **kwargs)
+
+    try:
+        return await asyncio.to_thread(call)
+    except asyncio.CancelledError:
+        _end(runs)
+        raise
+
+
+def _end(runs: Runs) -> None:
+    """End what the threads of *runs* have at work."""
+    from deepgym.sandboxes import open_now  # It needs this module.
+
+    # Another one in its midst could leave a lock taken, and others would wait for that for ever.
+    with ctrl_c_does(nothing):
+        open_now.end(runs)
+
+
+@contextlib.contextmanager
+def ctrl_c_does(handler: Callable[..., object] | signal.Handlers) -> Iterator[None]:
+    """In the block, a Ctrl-C does *handler*. A program that ignores a Ctrl-C goes on doing so."""
+    before, changed = signal.getsignal(signal.SIGINT), False
+    if before not in (None, signal.SIG_IGN):
+        with contextlib.suppress(ValueError):  # only Python's main thread may
+            signal.signal(signal.SIGINT, handler)
+            changed = True
+    try:
+        yield
+    finally:
+        if changed:
+            signal.signal(signal.SIGINT, before)
+
+
+def nothing(*_: object) -> None:
+    """For :func:`ctrl_c_does`. With ``SIG_IGN``, a program that starts meanwhile would ignore every
+    Ctrl-C too."""
+
+
 class WorkerPool(ThreadPoolExecutor):
     """A :class:`ThreadPoolExecutor` whose ``with`` block ends at once on Ctrl-C. Nothing that is
-    queued starts any more, and nobody waits for what runs. A local verifier or command is killed. A
-    plain one first runs all of it."""
+    queued starts any more, and nobody waits for what runs: a local verifier or command is killed,
+    a sandbox deleted. A plain one first runs all of it."""
 
     def __init__(self, max_workers: int) -> None:
         self._runs = Runs()
@@ -59,6 +117,7 @@ class WorkerPool(ThreadPoolExecutor):
 
     def submit(self, fn: Callable, /, *args: object, **kwargs: object) -> Future:
         future = super().submit(fn, *args, **kwargs)
+        _runs_of[future] = self._runs
         self._unfinished.add(future)
         future.add_done_callback(self._unfinished.discard)
         return future
@@ -90,5 +149,7 @@ class WorkerPool(ThreadPoolExecutor):
         return None
 
     def _leave(self) -> None:
-        self.shutdown(wait=False, cancel_futures=True)
-        self._runs.end()
+        try:
+            self.shutdown(wait=False, cancel_futures=True)
+        finally:
+            _end(self._runs)

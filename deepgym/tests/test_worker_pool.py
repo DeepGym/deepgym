@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import signal
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -12,6 +14,7 @@ from pathlib import Path
 import pytest
 
 import deepgym
+from deepgym.process_groups import Runs
 from deepgym.sandboxes import open_now
 from deepgym.worker_pool import WorkerPool, as_done, in_thread, result_of
 from tests.test_screen_batch import screen
@@ -88,6 +91,35 @@ def test_a_ctrl_c_that_another_thread_is_told_of_ends_each_wait(
             result_of(future)
 
     assert all(each.cancelled() for each in queued)
+
+
+def test_the_wait_itself_ends_the_runs(
+    job: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another Ctrl-C can come just as the block is left, which then ends nothing."""
+    ended = []
+    monkeypatch.setattr(open_now, 'end', ended.append)
+    monkeypatch.setattr(WorkerPool, '__exit__', lambda *_: None)
+    with pytest.raises(KeyboardInterrupt), WorkerPool(1) as pool:
+        result_of(pool.submit(job))
+
+    assert ended == [pool._runs]
+
+
+def test_a_program_that_starts_while_a_pool_ends_hears_the_next_ctrl_c(
+    monkeypatch: pytest.MonkeyPatch, heeds_ctrl_c: None
+) -> None:
+    """The verifier of a run in another thread can be one."""
+    hears, said = 'print(signal.getsignal(signal.SIGINT) is signal.default_int_handler)', []
+
+    def end(_: Runs) -> None:
+        said.append(subprocess.check_output([sys.executable, '-c', f'import signal; {hears}']))
+
+    monkeypatch.setattr(open_now, 'end', end)
+    with pytest.raises(KeyboardInterrupt), WorkerPool(1):
+        raise KeyboardInterrupt
+
+    assert said == [b'True\n']
 
 
 def test_it_ends_a_screen_that_grades_a_start_state(job: Callable[..., None]) -> None:

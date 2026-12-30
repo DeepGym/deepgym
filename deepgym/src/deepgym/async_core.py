@@ -60,6 +60,7 @@ from deepgym.sandboxes.daytona.sandbox import (
     AsyncDaytonaSandbox,
 )
 from deepgym.sandboxes.image_steps import setup_failure
+from deepgym.worker_pool import awaited
 
 if TYPE_CHECKING:
     from daytona import AsyncDaytona, Sandbox
@@ -204,14 +205,12 @@ class AsyncDeepGym:
                     'through the HTTP API; use a local or Daytona client.'
                 )
             # Their runners are sync-only, so run them on a sync client in a thread.
-            return await asyncio.to_thread(
-                env.run_with_deepgym, self._sync_client(), model_output, **kwargs
-            )
+            return await awaited(env.run_with_deepgym, self._sync_client(), model_output, **kwargs)
         if self._api_url is not None:
             return await self._run_http(env, model_output)
 
         if self._mode in PROVIDERS:
-            return await asyncio.to_thread(self._sync_client().run, env, model_output)
+            return await awaited(self._sync_client().run, env, model_output)
 
         if self._local_executor is not None:
             return await self._run_local(env, model_output)

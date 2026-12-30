@@ -248,10 +248,29 @@ from deepgym.sandboxes import open_now
 class Box:
     id = 'box-1'
     def delete(self):
+        time.sleep(0.2)  # One that comes just before the main thread waits does not end that.
         os.write(1, b'deleting\\n')  # past what Python still holds back
         time.sleep(600)
 box = Box()
 open_now.add(box)
+cli_interrupt.end()
+"""
+_PASSED_ON = """
+import signal, threading, time
+from deepgym import cli_interrupt
+from deepgym.sandboxes import open_now
+class Box:
+    id = 'box-1'
+    def delete(self):
+        time.sleep(0.5)
+        open_now.discard(self)
+        print('deleted')
+def pass_it_on():  # The system may tell any thread of it.
+    signal.pthread_kill(threading.get_ident(), signal.SIGINT)
+box = Box()
+open_now.add(box)
+cli_interrupt._ONE_PRESS_S = 2
+threading.Timer(0.1, pass_it_on).start()
 cli_interrupt.end()
 """
 _FULL = """
@@ -283,6 +302,15 @@ def test_another_ctrl_c_ends_it_at_once_and_names_what_may_still_run(
 
     assert process.returncode == 130 and first == '\nInterrupted. Deleting 1 sandbox.\n'
     assert not read or said == '\nEnded at once.\nThese sandboxes may still run: box-1\n'
+
+
+def test_one_that_another_program_passes_on_is_the_same_ctrl_c(tmp_path: Path) -> None:
+    """It started the command, and the terminal has sent the Ctrl-C to both."""
+    with _running(tmp_path, _PASSED_ON) as process:
+        printed, said = process.communicate(timeout=_LONG_S)
+
+    assert (process.returncode, printed) == (130, 'deleted\n')
+    assert said == '\nInterrupted. Deleting 1 sandbox.\n'
 
 
 def test_what_was_printed_is_written_while_it_deletes(tmp_path: Path) -> None:

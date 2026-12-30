@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -69,6 +70,37 @@ def test_ctrl_c_does_not_cut_off_what_grades_an_answer(tmp_path: Path) -> None:
         said, _ = command.communicate(timeout=_WAIT_S)
 
     assert said == 'interrupted graded\n\n'
+
+
+def test_one_that_it_ends_at_the_start_is_started_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It hears a terminal's Ctrl-C until it has a session of its own."""
+    ends = {'run': [0], 'exec': [-signal.SIGINT, 0], 'rm': [-signal.SIGINT, 0]}
+
+    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(argv, ends[argv[1]].pop(0), b'graded', b'')
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    box = DockerContainer('image')
+
+    assert box.exec('grade').exit_code == 0 and box.delete()
+    assert not any(ends.values())
+
+
+def test_a_removal_that_is_already_at_work_is_no_failure(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Docker lists the container until it is gone."""
+    refused = b'Error response from daemon: removal of container 1 is already in progress'
+    listed = {'Image': 'image', 'State': 'running', 'CreatedAt': ''}
+
+    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess:
+        said = json.dumps({'Names': box.id, **listed}).encode() if argv[1] == 'ps' else b''
+        return subprocess.CompletedProcess(argv, int(argv[1] == 'rm'), said, refused)
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    box = DockerContainer('image')
+
+    assert box.delete() and not caplog.records
 
 
 def test_it_ends_what_may_pull_an_image(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

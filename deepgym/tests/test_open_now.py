@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -104,10 +105,12 @@ def test_a_start_that_takes_too_long_is_not_waited_for(monkeypatch: pytest.Monke
 
 
 def test_while_a_command_ends_none_starts_and_nothing_is_logged(
-    caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """What a run says as its sandbox goes is no news. Whoever calls main() goes on after it."""
-    log = logging.getLogger('deepgym')
+    log, hears = logging.getLogger('deepgym'), signal.getsignal(signal.SIGINT)
 
     class Box(_Box):
         def delete(self) -> bool:
@@ -118,10 +121,12 @@ def test_while_a_command_ends_none_starts_and_nothing_is_logged(
 
     box = Box('box', threading.Barrier(1))
     open_now.add(box)
+    monkeypatch.setattr(cli_interrupt, 'kill_running', lambda: log.warning('its judge is killed'))
     with pytest.raises(SystemExit) as ended:
         cli_interrupt.end()
 
     assert ended.value.code == 130 and not caplog.text
+    assert signal.getsignal(signal.SIGINT) == hears
     assert capsys.readouterr().err == '\nInterrupted. Deleting 1 sandbox.\n'
     with open_now.starting():
         log.warning('and on')

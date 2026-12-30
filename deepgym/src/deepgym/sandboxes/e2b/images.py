@@ -18,7 +18,7 @@ from uuid import uuid4
 
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.sandboxes.availability import provider_api
-from deepgym.sandboxes.build_log import FAILED, log_end
+from deepgym.sandboxes.build_log import FAILED, log_end, without_secrets
 from deepgym.sandboxes.cli import context_digest
 from deepgym.sandboxes.e2b.builds import (
     UNSTARTED_S,
@@ -95,8 +95,9 @@ def record_builds(built: list[str], kept: list[str], logs: list[str]) -> Iterato
     """In the block, in this thread, build each template that is needed under a name of its
     own, which no other run knows, and add the name to *built*, before the build so an
     interrupted one is known too; add each ready template reused to *kept*, as other runs may
-    use it; add the lines E2B printed while building to *logs*, a failed build's too. A caller
-    that must leave nothing behind deletes *built* with :func:`delete_template`."""
+    use it; add the lines E2B printed while building, without what looks like a secret, to *logs*,
+    a failed build's too. A caller that must leave nothing behind deletes *built* with
+    :func:`delete_template`."""
     token = _recording.set(_Recording(built, kept, logs))
     try:
         yield
@@ -208,7 +209,7 @@ def _build_now(
         raise SandboxError(message + log_end(logs, source)) from exc
     finally:
         if recording is not None:
-            recording.logs.extend(logs)
+            recording.logs.extend(without_secrets(logs, source))
     return None
 
 

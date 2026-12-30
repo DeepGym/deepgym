@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -173,6 +174,28 @@ def test_a_value_passed_to_the_build_is_hidden(
 ) -> None:
     said = _error(log, f'FROM python:stable\n{dockerfile}\n', tmp_path)
     assert 'denied' in said and '[REDACTED]' in said and 'hunter2' not in said
+
+
+@pytest.mark.parametrize('works', [True, False])
+def test_the_log_that_a_check_keeps_hides_secrets_too(works: bool, tmp_path: Path) -> None:
+    """All else in build.log is as E2B gave it, whether the image was built or not."""
+    from deepgym.sandboxes.e2b.images import build_context, record_builds
+
+    def log(*printed: str) -> list[str]:
+        return _log(_run('./migrate'), *(f'[builder 4/5] [stdout]: {line}' for line in printed))
+
+    value, logs = 'Winter-2031-hunter2', []
+    key = ('-----BEGIN PRIVATE KEY-----', 'MIIfake', 'fakefake', '-----END PRIVATE KEY-----')
+    dockerfile = f'FROM python:stable\nARG DB_PASSWORD={value}\nRUN ./migrate'
+    (tmp_path / 'Dockerfile').write_text(dockerfile, encoding='utf-8')
+    known = ('  "password": "%s",', "SECRET_KEY = '%s'", "export SIGNING_KEY='%s'")  # by a name
+    named = [line % f'Harbour-{at}741-lamp' for at, line in enumerate(known)]
+    Template.log = log(f'denied for {value}', *key, *named, "  region: 'eu-7'", 'bye')
+    Template.failure = None if works else Template.failure
+    with record_builds([], [], logs), nullcontext() if works else pytest.raises(SandboxError):
+        build_context(tmp_path)
+    named = [line % '[REDACTED]' for line in known]
+    assert logs == log('denied for [REDACTED]', '[REDACTED]', *named, "  region: 'eu-7'", 'bye')
 
 
 def test_only_the_words_of_e2b_decide_what_failed() -> None:

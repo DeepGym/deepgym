@@ -639,7 +639,7 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
   below `FROM golang:1.23`.
 - If a line of the Dockerfile fails on E2B, the error names it and shows the last 20 lines of
   what it printed. What looks like a secret is hidden there, as in traces.
-  [`deepgym check`](#check-a-harbor-task) keeps the whole log of the build.
+  [`deepgym check`](#check-a-harbor-task) keeps the whole log of the build, with the same hidden.
 - E2B builds use the phase's `cpus` and `memory_mb` from `task.toml` when declared.
   E2B rounds CPU requests up to one vCPU or the next even count. For example,
   2.5 and 3 both get 4 vCPUs. Memory rounds up to an even number of MiB.
@@ -894,10 +894,11 @@ Logs: /home/you/.deepgym/checks/hello-world
 ```
 
 The logs folder is `~/.deepgym/checks/<task>` unless `--logs DIR` names another. It holds
-`build.log`, what E2B printed while it built the image, and for each of `reference` and
-`empty` a solve log (the script's exit code and output) and a grade log (the score or why
-there was none, the reward components and what `tests/test.sh` printed). A new check
-replaces the logs of the last one. An image that does not build, an image its registry
+`build.log`, what E2B printed while it built the image, without what looks like a secret, and
+for each of `reference` and `empty` a solve log (the script's exit code and output) and a grade
+log (the score or why there was none, the reward components and what `tests/test.sh` printed).
+The solve and grade logs hold what was printed as it is, secrets too.
+A new check replaces the logs of the last one. An image that does not build, an image its registry
 has no public copy of (Docker Hub answers 401 for a repository it does not have, GHCR
 403), or a task E2B can't run as it asks (tests that need a network E2B can't give them,
 say), is a failure, never a score: the line says `image not built`, the next line says

@@ -51,3 +51,12 @@ def log_end(logs: Sequence[str], source: str) -> str:
     elif 'failed to run command' in failure:  # of other kinds the log may leave it out
         below += ['It printed nothing.']
     return ''.join(f'\n{line}' for line in below)
+
+
+def without_secrets(logs: Sequence[str], source: str) -> list[str]:
+    """The lines of *logs*, with what looks like a secret in them or in *source* hidden, as in
+    :func:`log_end`. What a step printed is read once more without E2B's beginning of the line, in
+    which `stdout` would be taken for the name of a value."""
+    plain = '\n'.join(said[1] if (said := _PRINTED.fullmatch(entry)) else entry for entry in logs)
+    # Each as one text: a key is known by its first and its last line.
+    return redactor(())([source, plain, '\n'.join(logs)])[2].split('\n')

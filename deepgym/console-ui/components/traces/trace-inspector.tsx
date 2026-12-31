@@ -13,6 +13,7 @@ import { STEPS_VIEWS, StepList, type StepsView } from './step-list';
 import { TRACES_CRUMB, TraceHeader } from './trace-header';
 import { TraceTabBar, TraceTabPanel, traceTabs } from './trace-tabs';
 import { useStepInUrl } from './use-step-in-url';
+import { useTabInView } from './use-tab-in-view';
 
 /** How often a trace is asked for again while it loads or has no end event. */
 const POLL_MS = 3000;
@@ -40,6 +41,7 @@ function TraceView({ detail, refreshError }: { detail: TraceDetail; refreshError
   const tabs = traceTabs(trace);
   const [{ value: tab }, writeTab] = useUrlTab('tab', tabs);
   const setTab = (value: string) => navigate(() => writeTab(value));
+  const inView = useTabInView(navigate);
   // The kind of step picked out is a filter, so it is in the URL like the tab and the step.
   const [kind, writeKind] = useQueryParam('kind');
   const setKind = (value: string | null) => navigate(() => writeKind(value));
@@ -52,7 +54,10 @@ function TraceView({ detail, refreshError }: { detail: TraceDetail; refreshError
   const list = {
     detail,
     stepper,
-    onShowGrade: () => setTab('grade'),
+    onShowGrade: () => {
+      setTab('grade');
+      inView.show();
+    },
     kind,
     onKindChange: setKind,
     view: oneOf(STEPS_VIEWS, view),
@@ -66,7 +71,13 @@ function TraceView({ detail, refreshError }: { detail: TraceDetail; refreshError
     <div className={wide ? FILL : undefined}>
       <TraceHeader
         detail={detail}
-        tabs={<TraceTabBar tabs={tabs} selected={tab} onChange={setTab} panelId={panelId} />}
+        tabs={
+          // biome-ignore lint/a11y/noStaticElementInteractions: not a control itself, it hears the clicks on the tabs.
+          // biome-ignore lint/a11y/useKeyWithClickEvents: Enter on a tab is a click too.
+          <div ref={inView.row} className="contents" onClick={inView.show}>
+            <TraceTabBar tabs={tabs} selected={tab} onChange={setTab} panelId={panelId} />
+          </div>
+        }
       />
       <LoadError what="this trace" error={refreshError} stale className="mt-3" />
       {detail.unreadable.length > 0 && (
@@ -99,14 +110,17 @@ function TraceView({ detail, refreshError }: { detail: TraceDetail; refreshError
         </div>
       ) : (
         // Stacked: the inspector goes under the step list, on the same page. The list keeps to
-        // most of a screen so the inspector stays in reach.
+        // most of a screen so the inspector stays in reach, and a click on a tab scrolls to it.
         <div className="mt-3 flex flex-col gap-3">
           <Card flush>
             <StepList {...list} className="max-h-[70dvh]" />
           </Card>
-          <Card flush>
-            <TraceTabPanel {...panel} />
-          </Card>
+          {/* Around the card, not in it: the card clips, and a scroll margin inside it would not count. */}
+          <div ref={inView.content}>
+            <Card flush>
+              <TraceTabPanel {...panel} />
+            </Card>
+          </div>
         </div>
       )}
     </div>

@@ -295,7 +295,8 @@ used in the app. Hierarchy comes from weight and color before size.
   given up and no second bar stands under the first. The bar has room for one short button. A
   control that filters the page, like the range control, is the first row of the page on a phone
   instead (`usePhone`, `fullWidth`). A detail page keeps its row: its trail and its actions. A
-  split view stacks: steps first, inspector below them.
+  split view stacks: steps first, inspector below them. There a click on a tab also scrolls to its
+  content, which starts near the end of the window (`useTabInView`).
 - **Narrow tables.** A table measures its own width, not the window's, so the same rules hold on a
   phone, in a split view and in a card beside another card. It keeps the name and the verdict in
   view and never scrolls sideways to them: give the name column `NAME_CELL` (it takes the spare

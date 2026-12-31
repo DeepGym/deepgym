@@ -35,8 +35,8 @@ breaks them.
 ## Before calling UI done
 
 1. `bun run lint`, `bun run typecheck`, `bun test` and `bun run build` pass.
-2. Screenshot every page you touched at 1440, 1280 and 390px wide, dark and light, from a server
-   started with an empty home folder, so only built-in gyms and demo data show.
+2. Screenshot every page you touched at 1440, 1280, 1024 and 390px wide, dark and light, from a
+   server started with an empty home folder, so only built-in gyms and demo data show.
 3. No horizontal page scroll and nothing clipped at any of those widths. A table keeps its name
    and its verdict in view at 390: `NAME_CELL` on the name column, `hideBelow` on the columns that
    can go, never on a verdict.

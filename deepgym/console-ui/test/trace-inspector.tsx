@@ -1,5 +1,6 @@
 /** The trace page opened on a trace, and how a test reads its tabs, its open panel and its address. */
 
+import type { ReactNode } from 'react';
 import type { TraceDetail } from '@/lib/types';
 import { fakeFetch, render, settle } from './dom';
 import { navigation } from './navigation';
@@ -11,8 +12,9 @@ const { TraceInspector } = await import('@/components/traces/trace-inspector');
 /**
  * Open the page of `trace` (with `query` after its id); returns every URL it asked for. The
  * navigation stand-in keeps the query it was given, so a test opens the tab it wants to read.
+ * `around` puts the page into something, such as a router of the test's own.
  */
-export async function open(trace: TraceDetail, query = '') {
+export async function open(trace: TraceDetail, query = '', around = (page: ReactNode) => page) {
   navigation.reset('/traces/detail/', `id=${trace.id}${query}`);
   const requested: string[] = [];
   fakeFetch((url) => {
@@ -23,7 +25,7 @@ export async function open(trace: TraceDetail, query = '') {
     if (url.endsWith('/screenshot')) return png();
     return undefined;
   });
-  await render(<TraceInspector />);
+  await render(around(<TraceInspector />));
   await settle();
   return requested;
 }

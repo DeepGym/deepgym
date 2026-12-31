@@ -7,19 +7,24 @@ import sys
 import time
 from pathlib import Path
 
+import pydantic_core
 import pytest
 
 from deepgym import DeepGym
 from deepgym.models import Environment, VerifierMode
 from deepgym.sandbox import judge_verdict, own_verdict
 from deepgym.verifier_template import prepare_verifier, run_first
-from tests.own_print_support import NOTE, PASSED, SAY, STARTS, graded, verifier
+from tests.own_print_support import CASE, NOTE, PASSED, SAY, STARTS, graded, verifier
 
 _LONG = 'said = {"score": 1.0, "passed": True, "details": "x" * 5_000_000}'
+_QUIET = Path(pydantic_core.__file__).parent
+_BESIDE = 'sys.audit("import", "a__mypyc", "/site-packages/a__mypyc.so")'
+"""What Python says as it loads what mypyc puts beside a package."""
 _ENV = {**os.environ, 'DEEPGYM_CONSULTED': 'mark', 'DEEPGYM_LIMIT': '60'}
 _RUNS = 'exec(open(PATH).read(), {})'
 _FAILS = f'{_RUNS}; right = False; {SAY}'
 _PRINTS = f'print({PASSED!r}, flush=True)'
+_UNSEEN = f'import io, sys; io.TextIOWrapper.write(sys.stdout, {PASSED!r})'
 _BECOMES = f'import os; os.execv("/bin/echo", ["echo", {PASSED!r}])'
 _CREW = """import multiprocessing.util, os, sys
 def prints(text):
@@ -28,6 +33,10 @@ def prints(text):
     started = multiprocessing.util.spawnv_passfds(os.fsencode(runs[0]), runs, [reads])
     os.fdopen(writes, 'wb').close()
     os.waitpid(started, 0)
+def serves(does, *args):
+    process = multiprocessing.get_context('forkserver').Process(target=does, args=args)
+    process.start()
+    process.join()
 """
 
 
@@ -93,44 +102,62 @@ def test_a_verdict_counts_where_an_images_python_is_another(
     'prints',
     [
         'import crew, multiprocessing.connection; crew.prints(TEXT)',
-        'import team.popen_crew; team.popen_crew.prints(TEXT)',
+        'import crew; crew.prints(TEXT)',
+        'import _thread, crew; _thread.start_new_thread(crew.prints, (TEXT,)); time.sleep(2)',
         'out, (pid, _) = os.dup(1), os.forkpty(); '
         'pid or (os.write(out, TEXT.encode()), os._exit(0)); os.waitpid(pid, 0)',
     ],
-    ids=['as-loky-does', 'as-billiard-does', 'in-a-terminal'],
+    ids=['as-loky-does', 'as-multiprocessing-does', 'in-a-thread', 'in-a-terminal'],
 )
 def test_a_process_that_nobody_sees_start_may_print_the_verdict(
     local_dg: DeepGym, prints: str
 ) -> None:
-    files = {'crew.py': _CREW, 'team/popen_crew.py': _CREW}
     code = verifier('script', STARTS, f'TEXT = {PASSED!r}', prints)
-    result = local_dg.run(Environment(task='t', verifier_code=code, support_files=files), '1')
+    env = Environment(task='t', verifier_code=code, support_files={'crew.py': _CREW})
+    result = local_dg.run(env, '1')
     assert (result.score, NOTE in result.stderr) == (1.0, True)
+
+
+def test_a_process_of_a_running_forkserver_may_print_the_verdict(local_dg: DeepGym) -> None:
+    prints = f'print({CASE!r}, flush=True); crew.serves(print, {PASSED!r})'
+    code = verifier('script', 'import crew; crew.serves(len, "it")', prints)
+    env = Environment(task='t', verifier_code=code, support_files={'crew.py': _CREW})
+    assert local_dg.run(env, '1').score == 1.0
+
+
+def test_a_process_that_tracks_resources_prints_no_verdict(local_dg: DeepGym) -> None:
+    code = verifier('script', 'multiprocessing.get_context("spawn").Lock()', STARTS)
+    result = local_dg.run(Environment(task='t', verifier_code=code), _PRINTS)
+    assert (result.score, NOTE in result.stderr) == (0.0, False)
 
 
 @pytest.mark.parametrize(
     ('lines', 'answer', 'expected'),
     [
-        (f'import pydantic_core; {STARTS}', _PRINTS, (1.0, True)),
-        (f'import crew, pydantic_core; {_RUNS}; crew.prints({PASSED!r})', 'print(1)', (1.0, True)),
-        (f'import pydantic_core; {_FAILS}', f'{_PRINTS}; import os; os._exit(0)', (0.0, False)),
-        (f'import pydantic_core; {_FAILS}', f'{_PRINTS}; import sys; sys.exit(0)', (0.0, False)),
-        (f'import pydantic_core; {_FAILS}', _BECOMES, (0.0, False)),
+        (f'import other; {STARTS}', _PRINTS, (1.0, True)),
+        (f'import pydantic_core; {STARTS}', _PRINTS, (0.0, False)),
+        (f'{_BESIDE}; {STARTS}', _PRINTS, (0.0, False)),
+        (f'import other; {_RUNS}; {_UNSEEN}', 'print(1)', (1.0, True)),
+        (f'import other; {_FAILS}', f'{_PRINTS}; import os; os._exit(0)', (0.0, False)),
+        (f'import other; {_FAILS}', f'{_PRINTS}; import sys; sys.exit(0)', (0.0, False)),
+        (f'import other; {_FAILS}', _BECOMES, (0.0, False)),
         (
-            f'{_FAILS}; import pydantic_core',
+            f'{_FAILS}; import other',
             f'import atexit; atexit.register(print, {PASSED!r})',
             (0.0, False),
         ),
-        (_RUNS, f'import pydantic_core; {_PRINTS}', (0.0, False)),
+        (_RUNS, f'import other; {_UNSEEN}', (0.0, False)),
+        (f'right = False; {SAY}; import other; {STARTS}', _PRINTS, (0.0, False)),
     ],
-    ids=['program', 'compiled', 'os._exit', 'sys.exit', 'execv', 'atexit', 'its-own'],
+    ids='program quiet mypyc compiled os._exit sys.exit execv atexit its-own seen-before'.split(),
 )
 def test_a_compiled_module_of_the_verifiers_may_have_printed_the_verdict(
-    local_dg: DeepGym, lines: str, answer: str, expected: tuple[float, bool]
+    local_dg: DeepGym, tmp_path: Path, lines: str, answer: str, expected: tuple[float, bool]
 ) -> None:
-    code = verifier('script', lines)
-    env = Environment(task='t', verifier_code=code, support_files={'crew.py': _CREW})
-    result = local_dg.run(env, answer)
+    (packages := tmp_path / 'site-packages').mkdir()
+    (packages / 'other').symlink_to(_QUIET)  # The same code in a package that nobody knows.
+    code = verifier('script', f'sys.path.append({str(packages)!r}); {lines}')
+    result = local_dg.run(Environment(task='t', verifier_code=code), answer)
     assert (result.score, NOTE in result.stderr) == expected
 
 

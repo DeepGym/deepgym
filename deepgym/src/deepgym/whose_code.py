@@ -9,6 +9,7 @@ WHOSE_CODE = '''\
 import __future__ as _dg_future
 import _thread as _dg_thread
 import functools as _dg_functools
+import re as _dg_re
 import types as _dg_types
 from _warnings import filters as _dg_filters
 from _weakref import ref as _dg_ref
@@ -34,6 +35,10 @@ _dg_made = set()  # Files that somebody else has made, until they are looked at.
 _dg_ignores = "ignore", None, Warning, None, 0  # A filter for all warnings.
 _dg_most = 100
 _dg_graders = _dg_os.environ.get("DEEPGYM_GRADERS") == "1"  # Whether a support file can print one.
+_dg_words = b"score", b"passed"  # Those of a verdict.
+# As keys, compiled code holds them whole, in quotes, or side by side as in "score passed".
+_dg_key = rb"""%c%s|["']%s\\\\*["']|score\\W+passed|passed\\W+score"""
+_dg_keys = [_dg_re.compile(_dg_key % (len(word), word, word)) for word in _dg_words]
 _dg_errors = OSError, TypeError, ValueError, LookupError, StopIteration, SyntaxError
 _dg_errors = *_dg_errors, MemoryError, RecursionError
 
@@ -117,8 +122,8 @@ def _dg_begins(code):
     """Whether *code*, which begins to run, is the answer: all of that and no more. If so, note it
     and its functions."""
     global _dg_ran
-    names = [name.encode() for name in code.co_names if name[:2] != "__"]
-    if not (_dg_answer and names and all(name in _dg_answer for name in names)):
+    names = [name.encode() for name in code.co_names if name[:2] != "__"] if _dg_answer else ()
+    if not (names and all(name in _dg_answer for name in names)):
         return False  # Most code is told from the answer so. To compile that can take long.
     for flags in (0, _dg_future.annotations.compiler_flag):
         if _dg_whole(flags) == code:  # They may have different file names.
@@ -222,15 +227,21 @@ def _dg_is_a_copy(path):
 @_dg_unless(False)
 def _dg_grades(path):
     """Whether the file *path* can print a verdict: it holds both words of one, and is no copy of
-    the answer. A folder that was moved or linked can hold such a file."""
+    the answer. Many a package has them in its text, so its compiled code has to hold them as keys.
+    A folder that was moved or linked can hold such a file."""
     if not _dg_os.path.isfile(path):  # To open a pipe can take for ever.
         return _dg_os.path.isdir(path)
-    words, end = {b"score", b"passed"}, b""
+    words, end = set(_dg_words), b""
     with open(path, "rb") as file:
         while words and (part := file.read(1 << 20)):
             words = {word for word in words if word not in end + part}
             end = part[-5:]
-    return not words and not _dg_is_a_copy(path)
+    if words or _dg_is_a_copy(path):
+        return False
+    if "-packages/" in path and path.endswith(".pyc"):
+        code = _dg_read(path)
+        return all(key.search(code) for key in _dg_keys)
+    return True
 
 
 def _dg_brings_a_grader():

@@ -13,12 +13,15 @@ whether it is the answer's.
 """
 
 from deepgym.other_ways import OTHER_WAYS
+from deepgym.quiet_packages import QUIET_PACKAGES
 from deepgym.whose_code import WHOSE_CODE
 
 _LOOK = '''\
 import io as _dg_io
 import os as _dg_shared_os
 import posix as _dg_posix
+
+import _posixsubprocess as _dg_processes
 
 _dg_at_exit = _dg_atexit.register  # The verifier may replace it.
 _dg_parts = {}  # What the verifier printed in each thread since its last whole line there.
@@ -221,6 +224,7 @@ if _dg_first and type(_dg_sys.stdout) is _dg_io.TextIOWrapper:
         _dg_new = _dg_noticed(getattr(_dg_os, _dg_name), _dg_data, _dg_name == "dup2")
         setattr(_dg_shared_os, _dg_name, _dg_new)
         setattr(_dg_posix, _dg_name, _dg_new)
+    _dg_forks, _dg_processes.fork_exec = _dg_processes.fork_exec, _dg_fork_exec
     # The verifier ends as every program does, by os._exit, or by os.exec (see _dg_watch).
     _dg_shared_os._exit = _DgInstead(_dg_os._exit, _dg_exit)
     _dg_at_exit(_dg_end_at_exit)
@@ -232,6 +236,11 @@ OWN_VERDICT = f"""\
 if _dg_sys.implementation.name == "cpython":
     exec(
         compile(r'''{WHOSE_CODE}{OTHER_WAYS}{_LOOK}''', "<deepgym>", "exec"),
-        {{**globals(), "_dg_names": globals(), "__builtins__": {{**vars(__import__("builtins"))}}}},
+        {{
+            **globals(),
+            "_dg_names": globals(),
+            "_dg_quiet": {sorted(QUIET_PACKAGES)},
+            "__builtins__": {{**vars(__import__("builtins"))}},
+        }},
     )
 """

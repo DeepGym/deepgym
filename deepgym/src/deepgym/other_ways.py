@@ -101,16 +101,41 @@ _dg_watchers = {"sys.addaudithook", "sys.monitoring.register_callback"}
 _dg_limits = "PyThreadState_SetAsyncExc"  # Time limits take it from ctypes. It prints nothing.
 
 
-def _dg_spawns(frame):
-    """Whether multiprocessing, or a package like it, starts a process without a fork now: it opens
-    a pipe to it, and joblib's loky does so by os.fdopen."""
-    callers = frame, frame and frame.f_back
-    return any(one and ".popen_" in str(one.f_globals.get("__name__")) for one in callers)
+def _dg_is_quiet(module):
+    """Whether the compiled *module* is of a package that can't have printed the verdict. mypyc puts
+    a second module beside a package, under a name of its own. The first one tells."""
+    return module.partition(".")[0] in _dg_quiet or module.endswith("__mypyc")
+
+
+def _dg_starts(frame, whose):
+    """Note that the code in *frame* starts a program or a process, which can print."""
+    global _dg_place, _dg_answers
+    if whose == "the answer":
+        _dg_answers = True  # What that starts is its own.
+    else:
+        _dg_elsewhere(frame)
+        _dg_place = ""  # That may change it.
+
+
+def _dg_module_of(frame):
+    """The name of the module whose code runs in *frame*."""
+    return str(frame and frame.f_globals.get("__name__"))
+
+
+def _dg_fork_exec(*args):
+    """Start a process as _posixsubprocess does. No audit event tells of it, but for subprocess's.
+    So multiprocessing starts one, and so do packages like it. What they start to track their
+    resources can't print a verdict: it closes its stdout first."""
+    frame = _dg_getframe().f_back
+    tracks = _dg_module_of(frame.f_back).endswith(".resource_tracker")
+    if not tracks and _dg_module_of(frame) != "subprocess":
+        _dg_starts(frame, _dg_whose(frame))
+    return _dg_forks(*args)
 
 
 def _dg_watch(event, args):
     """Notice what can print a verdict past the verifier's sys.stdout."""
-    global _dg_seen, _dg_place, _dg_packed, _dg_answers
+    global _dg_seen, _dg_packed
     if event in _dg_watchers:
         _dg_stop()
     if not _dg_looks or event not in _dg_watched:
@@ -120,32 +145,32 @@ def _dg_watch(event, args):
     if _dg_names["_dg_touched"] and _dg_answer is None:
         _dg_ways.append(_dg_way(_dg_names))
         _dg_keep_answer()
-    frame, opens = _dg_getframe().f_back, event == "open"
-    whose = _dg_whose(frame)
-    if whose == "its runtime":
-        return  # That runs the answer in a process of its own, and prints nothing here.
+    opens = event == "open"
+    if opens and not args[2] & 3 or event == "import" and not args[1]:
+        return  # That reads a file or finds a module. An import does so many times.
     if event == "exec":
         if _dg_begins(args[0]) and _dg_runs():
             _dg_seen = False  # What came before can't be the last word on it.
-    elif event == "ctypes.dlsym" and args[1] != _dg_limits or opens and _dg_is_stdout(args[0]):
+        return
+    whose = _dg_whose(frame := _dg_getframe().f_back)
+    if whose == "its runtime":
+        return  # That runs the answer in a process of its own, and prints nothing here.
+    if event == "ctypes.dlsym" and args[1] != _dg_limits or opens and _dg_is_stdout(args[0]):
         _dg_elsewhere(frame, kept=True)
     elif event == "import" and args[1]:  # A compiled module can print too, or start a program.
         if not _dg_is_installed(args[1]):
             _dg_elsewhere(frame)
-        elif "-packages/" in args[1] and whose != "the answer":
+        elif "-packages/" in args[1] and whose != "the answer" and not _dg_is_quiet(args[0]):
             _dg_packed = True
     elif (
         event in _dg_named and not _dg_starts_the_answer(*args[: _dg_named[event]])
         or event in _dg_starting
-        or opens and _dg_spawns(frame)
+        # All that is seen of a process that a running forkserver starts is the pipe to it.
+        or opens and _dg_module_of(frame).endswith(".popen_forkserver")
     ):
-        if whose != "the answer":  # What that starts is its own.
-            _dg_elsewhere(frame)
-            _dg_place = ""  # That may change it.
-        else:
-            _dg_answers = True
+        _dg_starts(frame, whose)
     moved = event in _dg_moving
-    if whose != "the answer" and (moved or opens and args[2] & 3):
+    if whose != "the answer" and (moved or opens):
         _dg_changes(args[moved])
     if event == "os.exec" and _dg_can_start(args[0]):
         _dg_end()  # Another program takes the verifier's place.
@@ -198,10 +223,8 @@ def _dg_left(it):
     with a __del__, the rest of a generator, or what a weak reference calls."""
     if issubclass(type(it), type):
         if it is not _DgStdout and any("__del__" in vars(base) for base in it.__mro__):
-            # multiprocessing.connection has a class that holds os.write. Packages that use it can
-            # start processes that nobody sees here, as joblib's loky does, and those can print too.
-            held = [one._dg_does if type(one) is _DgInstead else one for one in vars(it).values()]
-            return [one.__code__ for one in held if type(one) is _dg_types.FunctionType]
+            functions = [one for one in vars(it).values() if type(one) is _dg_types.FunctionType]
+            return [function.__code__ for function in functions]
     elif type(it) is _dg_ref:
         return [getattr(it.__callback__, "__code__", None)]
     elif type(it) in _dg_paused:

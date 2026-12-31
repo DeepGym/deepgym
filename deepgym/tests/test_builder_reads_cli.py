@@ -257,13 +257,9 @@ def test_codex_commands_read_only_what_the_build_runs_on(
 
 def _claude(workspace: Path, argv: list[str], env: dict[str, str]) -> None:
     """Run the real Claude Code with a build's arguments and environment, and a stand-in model
-    that asks once for `python3 probe.py`, allowed as a person in a terminal approves it."""
-    at = argv.index('--settings') + 1
-    settings = json.loads(argv[at])
-    settings['permissions']['allow'].append('Bash(python3 probe.py)')
-    options = [*argv[:at], json.dumps(settings), *argv[at + 1 : argv.index('--')]]
+    that asks once for `python3 probe.py`."""
     order = ('Bash', {'command': 'python3 probe.py', 'description': 'Run it'})
-    run_claude([*options, '--', 'Run the probe.'], workspace, env, order)
+    run_claude([*argv[: argv.index('--')], '--', 'Run the probe.'], workspace, env, order)
 
 
 def test_claude_code_commands_read_only_what_the_build_runs_on(

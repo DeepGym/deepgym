@@ -27,7 +27,10 @@ _SHOWN = (
     '> - An empty amount: the task leaves it open, so 0 and None both pass.[2J\n'
     '> - I wrote the request myself, with [REDACTED].\n'
 )
-_LEAVES = f"Path('envs/ledger').mkdir()\nPath('SOURCE.md').write_text({_NOTE!r})\n"
+_LEAVES = f"""Path('envs/ledger').mkdir()
+Path('envs/ledger/task.md').touch()
+Path('SOURCE.md').write_text({_NOTE!r})
+"""
 _LOCAL = ('--mode', 'local', '--unsafe-local-qa')
 
 

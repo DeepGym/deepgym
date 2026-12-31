@@ -30,7 +30,7 @@ def _options(home: Path, tmp_path: Path, readable: tuple[Path, ...] = ()) -> lis
     """Each value a headless Codex build with *home* passes after -c."""
     source, unreadable = str(tmp_path / 'source'), unreadable_paths(home, os.devnull)
     args = sandbox_args(
-        'codex', source, 'docker', None, True, home, readable, unreadable, workspace=tmp_path
+        'codex', source, 'docker', True, home, readable, unreadable, workspace=tmp_path
     )
     return [value for flag, value in pairwise(args) if flag == '-c']
 
@@ -80,7 +80,7 @@ def test_codex_commands_read_only_the_system_and_the_readable_paths(
     unreadable = (tmp_path / '.ssh', home / 'auth.json')
 
     args = sandbox_args(
-        'codex', str(tmp_path), 'docker', None, True, home, readable, unreadable, workspace=tmp_path
+        'codex', str(tmp_path), 'docker', True, home, readable, unreadable, workspace=tmp_path
     )
 
     others = home.parent.parent.resolve() / '*' / 'home' / 'auth.json'

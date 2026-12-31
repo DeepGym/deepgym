@@ -49,9 +49,9 @@ def launch_prompt(
             f' You can reach only {origin}/: to copy from it, use git clone -- URL '
             f'or {CURL} -- URL with a URL that starts there.'
         )
-    if agent == 'claude':
-        prompt += _claude_notes(source, headless)
-    else:
+        if agent == 'claude':
+            prompt += _claude_notes(source, headless)
+    if agent == 'codex':
         prompt += CODEX_NOTE
     if limits:
         prompt += f' {limits}'
@@ -62,23 +62,23 @@ def repair_prompt(guide: str, agent: AgentName, gym: str, mode: str, headless: b
     """The prompt that starts the *agent* on the repair of the gym *gym* in its workspace, where the
     file *guide* says how a gym is made."""
     prompt = _REPAIRING.read_text(encoding='utf-8').format(guide=guide, gym=gym, mode=mode)
-    prompt += _claude_notes('', headless) if agent == 'claude' else CODEX_NOTE
+    if agent == 'codex':
+        prompt += CODEX_NOTE
     return prompt if headless else prompt + _LAST_WORDS
 
 
 def _claude_notes(source: str, headless: bool) -> str:
-    """What a headless Claude Code is told no rule allows and, for an HTTP(S) source, how to save
-    a download, and in both build modes where the request and fix of a source in a GitHub
+    """What Claude Code is told about an HTTP(S) *source*: headless, what no rule allows and how to
+    save a download, and in both build modes where the request and fix of a source in a GitHub
     repository are. The rules match a command's text, so a quoted URL or a curl option of the
     agent's own is refused (seen with Claude Code 2.1.346)."""
     notes = ''
     if headless:
         notes = (
-            ' No rule lets a command run mkdir, rm, mv or cp: make and change files with the '
-            'file tools, and keep them in the workspace, not in $TMPDIR.'
+            ' No rule lets a command run a script of yours, mkdir, rm, mv or cp: make and change '
+            'files with the file tools, and keep them in the workspace, not in $TMPDIR. Write a '
+            'URL unquoted, and save a download in the workspace with > FILE.'
         )
-        if urlsplit(source).scheme in {'http', 'https'}:
-            notes += ' Write a URL unquoted, and save a download in the workspace with > FILE.'
     if repository := github_repository(source):
         notes += (
             ' For the request and its fix, WebFetch can also read the pages under '

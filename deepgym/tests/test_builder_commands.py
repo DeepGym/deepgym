@@ -12,7 +12,7 @@ import pytest
 
 from deepgym.factory.builder import build
 from deepgym.factory.builder_git import git_prefix
-from deepgym.factory.builder_prompt import CODEX_NOTE
+from deepgym.factory.builder_prompt import CODEX_NOTE, repair_prompt
 from deepgym.factory.builder_sandbox import CURL, AgentName, sandbox_args
 
 pytestmark = pytest.mark.usefixtures('bare_host')
@@ -71,10 +71,10 @@ def test_the_fetch_the_prompt_names_is_one_claude_code_allows(
 
 
 _NOTE = (
-    ' No rule lets a command run mkdir, rm, mv or cp: make and change files with the file tools,'
-    ' and keep them in the workspace, not in $TMPDIR.'
+    ' No rule lets a command run a script of yours, mkdir, rm, mv or cp: make and change files'
+    ' with the file tools, and keep them in the workspace, not in $TMPDIR. Write a URL unquoted,'
+    ' and save a download in the workspace with > FILE.'
 )
-_DOWNLOAD = ' Write a URL unquoted, and save a download in the workspace with > FILE.'
 _PAGES = (
     ' For the request and its fix, WebFetch can also read the pages under'
     ' https://github.com/un33k/python-slugify/: its issues, pull requests and commits.'
@@ -92,10 +92,10 @@ _COPY = (
 @pytest.mark.parametrize(
     ('agent', 'remote', 'headless', 'ending'),
     [
-        ('claude', True, True, _COPY + _NOTE + _DOWNLOAD + _PAGES),
-        # In a terminal every command may run, and what a rule does not allow asks.
+        ('claude', True, True, _COPY + _NOTE + _PAGES),
+        # In a terminal, and with a folder for a source, every command may run.
         ('claude', True, False, _COPY + _PAGES + _LAST_WORDS),
-        ('claude', False, True, _NOTE),
+        ('claude', False, True, ' --mode docker for every QA check.'),
         # Its sandbox lets its commands write in the workspace.
         ('codex', True, True, _COPY + CODEX_NOTE),
     ],
@@ -117,7 +117,13 @@ def test_a_claude_build_is_told_what_no_rule_allows(
     source = _ORIGIN + _PATH if remote else str(local)
     prompt = _launch(agent, source, tmp_path, monkeypatch, headless)[-1]
     assert prompt.endswith(ending)
-    assert ('No rule lets' in prompt) == (agent == 'claude' and headless)
+    assert ('No rule lets' in prompt) == (agent == 'claude' and headless and remote)
+
+
+def test_a_repair_with_claude_code_may_run_every_command_and_is_told_of_no_limit() -> None:
+    claude = repair_prompt('GUIDE', 'claude', 'gym', 'docker', headless=True)
+    assert 'No rule lets' not in claude
+    assert repair_prompt('GUIDE', 'codex', 'gym', 'docker', headless=True) == claude + CODEX_NOTE
 
 
 @pytest.mark.skipif(shutil.which('curl') is None, reason='needs curl')
@@ -136,16 +142,20 @@ def test_the_fetch_tries_http_and_refuses_every_other_protocol(tmp_path: Path) -
 
 
 def test_a_build_from_a_web_source_gets_these_rules_and_no_more(tmp_path: Path) -> None:
-    home = tmp_path / 'home'
-    claude = sandbox_args(
-        'claude', _ORIGIN + _PATH, 'docker', None, True, home, (), (), workspace=tmp_path
-    )
-    rules = json.loads(claude[claude.index('--settings') + 1])['permissions']['allow']
-    git = [rule for rule in rules if rule.startswith(f'Bash({git_prefix(None)} ')]
+    def rules(headless: bool) -> list[str]:
+        source, home = _ORIGIN + _PATH, tmp_path / 'home'
+        claude = sandbox_args(
+            'claude', source, 'docker', headless, home, (), (), workspace=tmp_path
+        )
+        return json.loads(claude[claude.index('--settings') + 1])['permissions']['allow']
+
+    edits = ['Edit(./**)', f'Edit(/{tmp_path}/**)']  # After a cd into the clone, ./ is the clone.
+    pages = ['WebFetch(domain:raw.githubusercontent.com)', 'WebFetch(domain:github.com)']
+    alone = rules(headless=True)
+    git = [rule for rule in alone if rule.startswith(f'Bash({git_prefix(None)} ')]
     assert len(git) == 4  # log, show, ls-tree and rev-parse, in the agent's own clone.
-    assert [rule for rule in rules if rule not in git] == [
-        'Edit(./**)',
-        f'Edit(/{tmp_path}/**)',  # After a cd into the clone, ./ is the clone alone.
+    assert [rule for rule in alone if rule not in git] == [
+        *edits,
         'Bash(deepgym --help)',
         'Bash(deepgym qa --help)',
         'Bash(deepgym new *)',
@@ -154,6 +164,8 @@ def test_a_build_from_a_web_source_gets_these_rules_and_no_more(tmp_path: Path) 
         'Bash(cd *)',
         f'Bash(git clone -- {_ORIGIN}/*)',
         f'Bash({CURL} -- {_ORIGIN}/*)',
-        'WebFetch(domain:raw.githubusercontent.com)',
-        'WebFetch(domain:github.com)',
+        *pages,
     ]
+    # In a terminal a person sees what a command does, and any command runs.
+    watched = [rule for rule in rules(headless=False) if not rule.startswith('Read(')]
+    assert watched == [*edits, 'Bash', *pages]

@@ -178,16 +178,9 @@ def source_history(repo: Path | None, folder: Path) -> Iterator[Path | None]:
         yield Path(copy)
 
 
-def allowed_git(history: Path | None, remote: bool) -> list[str]:
-    """Claude Code Bash rules: git on the history copy, or cd and git in a remote's clone."""
-    if history is None and not remote:
-        return []
-    # A * in a rule matches any text, in quotes too; \* matches a * (Claude Code 2.1.346).
-    prefix = git_prefix(history).replace('*', '\\*')
-    rules = [f'Bash({prefix} {command} *)' for command in COMMANDS]
-    # Without a copy the agent clones the remote itself and works inside it. A local
-    # source gets no cd, so git never starts inside its working tree and submodules.
-    return [*rules, 'Bash(cd *)'] if history is None else rules
+def allowed_git() -> list[str]:
+    """Claude Code Bash rules: cd and git in the clone that the agent makes of a remote."""
+    return [*(f'Bash({git_prefix(None)} {command} *)' for command in COMMANDS), 'Bash(cd *)']
 
 
 def git_prompt(history: Path | None, remote: bool) -> str:

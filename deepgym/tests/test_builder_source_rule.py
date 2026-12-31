@@ -39,7 +39,7 @@ def test_the_read_rule_names_a_local_source_with_a_pattern_character_alone(
     home = tmp_path / 'home'
     for source, rule in ((folder, f'{written}/**'), (folder / 'lib.py', f'{written}/lib.py')):
         claude = sandbox_args(
-            'claude', str(source), 'docker', None, True, home, (), (), workspace=tmp_path
+            'claude', str(source), 'docker', True, home, (), (), workspace=tmp_path
         )
         settings = json.loads(claude[claude.index('--settings') + 1])
         assert f'Read(/{tmp_path}/{rule})' in settings['permissions']['allow']
@@ -53,9 +53,7 @@ def test_the_read_rule_reaches_claude_code_whole(name: str, tmp_path: Path) -> N
     folder = tmp_path / name
     folder.mkdir()
     home = tmp_path / 'home'
-    claude = sandbox_args(
-        'claude', str(folder), 'docker', None, True, home, (), (), workspace=tmp_path
-    )
+    claude = sandbox_args('claude', str(folder), 'docker', True, home, (), (), workspace=tmp_path)
     settings = json.loads(claude[claude.index('--settings') + 1])
     assert f'Read(/{folder}/**)' in settings['permissions']['allow']
     assert '--allowedTools' not in claude

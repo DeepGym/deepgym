@@ -93,7 +93,6 @@ def sandbox_args(
     agent: AgentName,
     source: str,
     mode: str,
-    history: Path | None,
     headless: bool,
     home: Path,
     readable: Sequence[Path],
@@ -103,17 +102,17 @@ def sandbox_args(
 ) -> list[str]:
     """Allow workspace edits, source inspection and workspace-scoped QA requests.
 
-    Claude Code gets the same sandbox in both build modes. In a terminal it runs any command
-    there without asking. Headless, it refuses one that :func:`_listed_commands` does not name.
-    In both CLIs a command reads only the system's folders and the *readable* paths, and in
-    those no *unreadable* path nor the login copy of any build in its builds folder. *home* is
-    the CLI's own home.
+    Claude Code gets the same sandbox in both build modes, and runs any command there without
+    asking. Headless with a source at an address, it refuses one that :func:`_listed_commands`
+    does not name. In both CLIs a command reads only the system's folders and the *readable*
+    paths, and in those no *unreadable* path nor the login copy of any build in its builds
+    folder. *home* is the CLI's own home.
     """
     host = urlsplit(source).hostname  # None for a local source.
     if agent == 'codex':
         return codex_args(host, home, readable, unreadable)
     return _claude_args(
-        source, host, mode, history, headless, home, readable, unreadable, workspace=workspace
+        source, host, mode, headless, home, readable, unreadable, workspace=workspace
     )
 
 
@@ -158,38 +157,36 @@ def _package_rule() -> list[str]:
     return _rule_alone('Read', Path(__file__).resolve().parents[2])
 
 
-def _listed_commands(mode: str) -> list[str]:
-    """The commands of DeepGym's own a headless Claude Code runs. None for mkdir, rm, mv or cp:
-    with a rule, Claude Code let them write outside the workspace, in a temporary folder every
-    session shares (seen with Claude Code 2.1.346)."""
+def _listed_commands(source: str, mode: str) -> list[str]:
+    """The commands that a headless Claude Code runs with a *source* at an address: DeepGym's own,
+    git in a clone, and what fetches. Options end at `--`, so no --upload-pack, -c, --config or
+    --output can follow."""
+    origin = source_origin(source)
     return [
         'Bash(deepgym --help)',
         'Bash(deepgym qa --help)',
         'Bash(deepgym new *)',
         f'Bash(deepgym qa envs/* --mode {mode})',
         f'Bash(deepgym qa envs/* --mode {mode} --mutants)',
+        *allowed_git(),
+        f'Bash(git clone -- {origin}/*)',
+        f'Bash({CURL} -- {origin}/*)',
     ]
 
 
 def _source_rules(source: str, host: str | None) -> list[str]:
-    """What Claude Code may do with the source unasked: read a local one, fetch a remote one."""
+    """What the tools of Claude Code may do with the source unasked: read a local one, fetch a
+    remote one."""
     if host is None:
         # The file tools ask before a read outside the workspace. Headless, that is a refusal.
         return [_path_rule('Read', source)]
-    # Options end at `--`, so no --upload-pack, -c, --config or --output can follow.
-    origin = source_origin(source)
-    return [
-        f'Bash(git clone -- {origin}/*)',
-        f'Bash({CURL} -- {origin}/*)',
-        *(f'WebFetch(domain:{name})' for name in (host, *pages_only(source))),
-    ]
+    return [f'WebFetch(domain:{name})' for name in (host, *pages_only(source))]
 
 
 def _claude_args(
     source: str,
     host: str | None,
     mode: str,
-    history: Path | None,
     headless: bool,
     home: Path,
     readable: Sequence[Path],
@@ -204,10 +201,9 @@ def _claude_args(
         # 2.1.358). The first is for a workspace that no rule can name alone.
         'Edit(./**)',
         *_rule_alone('Edit', workspace),
-        # The sandbox below holds every command. In a terminal a person sees each one, so none
-        # asks. Headless nobody does, and a list of commands is a second lock.
-        *(_listed_commands(mode) if headless else ['Bash', *_package_rule()]),
-        *(allowed_git(history, remote=bool(host)) if headless else []),
+        # The sandbox below holds every command, so none asks. Headless with a source at an address,
+        # where no person sees a command, only those of a list run.
+        *(_listed_commands(source, mode) if headless and host else ['Bash', *_package_rule()]),
         *_source_rules(source, host),
     ]
     tools = 'Bash,Read,Write,Edit,Glob,Grep,WebFetch'

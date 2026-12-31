@@ -1,4 +1,4 @@
-"""The git commands a headless Claude build may run cannot start programs a repo config names."""
+"""The git commands that a build names to its agent start no program a repo config names."""
 
 import json
 import os
@@ -20,7 +20,6 @@ from deepgym.factory.builder_git import (
     HISTORY,
     HISTORY_ENV,
     _own_safe_directories,
-    allowed_git,
     git_prefix,
     git_prompt,
     repository,
@@ -132,7 +131,7 @@ def test_local_history_is_a_fresh_copy_that_runs_nothing(tmp_path: Path) -> None
     for args in (['log'], ['log', '-p'], ['show', _MISSING]):
         subprocess.run(['git', *args], cwd=repo, capture_output=True)
     assert {'gpg', 'textconv', 'submodule', 'fetch'} <= _ran(tmp_path)  # Plain git runs them.
-    workspace = tmp_path / 'workspace'  # The agent's shell starts here and cannot cd out.
+    workspace = tmp_path / 'workspace'  # The agent's shell starts here.
     workspace.mkdir()
     (tmp_path / 'home').mkdir()
     env = authoring_env('claude', workspace, tmp_path / 'home', {}, sys.executable)
@@ -143,8 +142,6 @@ def test_local_history_is_a_fresh_copy_that_runs_nothing(tmp_path: Path) -> None
         config = (history / '.git' / 'config').read_text().lower()
         assert not [key for key in _HOSTILE_KEYS if key in config]
         assert not (history / '.git' / 'modules').exists()
-        rules = allowed_git(history, remote=False)
-        assert 'Bash(cd *)' not in rules and all(f'--git-dir={history}' in r for r in rules)
         _run_allowed(git_prefix(history), workspace, env, ['-p', '--submodule=diff'])
         _run_allowed(git_prefix(history), workspace, env, ['--submodule=log'])
     assert not _ran(tmp_path)
@@ -209,13 +206,8 @@ def test_an_empty_entry_takes_back_the_ones_before_it(
     assert listed == [f'safe.directory={entry}' for entry in entries]
 
 
-def test_a_star_in_the_path_of_the_history_copy_matches_only_itself_in_a_rule(
-    tmp_path: Path,
-) -> None:
-    """Claude Code 2.1.346 read a * in a Bash rule as any text, in quotes too, and \\* as a *.
-    The prompt names the copy as it is."""
-    history = tmp_path / 'h*x'
-    assert all(f"'--git-dir={tmp_path}/h\\*x/.git'" in r for r in allowed_git(history, False))
+def test_the_prompt_quotes_the_path_of_the_history_copy_for_a_shell(tmp_path: Path) -> None:
+    history = tmp_path / 'h*x'  # Unquoted, a shell takes the * for a pattern.
     assert f"'--git-dir={history}/.git'" in git_prompt(history, remote=False)
 
 

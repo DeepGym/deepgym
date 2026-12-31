@@ -89,7 +89,7 @@ def run(args: argparse.Namespace) -> None:
         args.name,
         args.kind,
         gym.parent,
-        example=not in_a_build,  # A headless agent could not delete what its gym has no use for.
+        example=not in_a_build,  # Not every agent may delete what its gym has no use for.
         repo_files=copied and copied.files,
     )
     print(f'Created {gym} from the to_cents example (--kind {args.kind}):')

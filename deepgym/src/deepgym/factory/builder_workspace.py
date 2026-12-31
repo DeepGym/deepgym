@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import tempfile
 from pathlib import Path
@@ -10,10 +11,11 @@ from urllib.parse import urlsplit
 from deepgym.factory.builder_gate import open_directory, open_regular_file
 from deepgym.qa.evidence import shown
 from deepgym.redaction import Scrub
+from deepgym.registry import UnknownEnvironmentError, refuse_no_gym
 
 SET_ASIDE = 'SET_ASIDE.md'
 """The file by which the agent gives up a gym under ``envs/``, with the reason in its first line.
-It needs no command to delete or move the folder, which a headless agent may not run."""
+It needs no command to delete or move the folder: not every headless agent may run one."""
 _NO_WORKSPACE = 'Cannot create --out {}. Choose a new, writable directory.'
 
 
@@ -69,7 +71,7 @@ def only_gym(envs: Path, scrub: Scrub) -> tuple[Path, dict[str, str]]:
         raise ValueError(f'Expected a directory at {envs}. QA did not run.')
     folders = sorted(path for path in envs.iterdir() if path.is_dir())
     aside = {path.name: why for path in folders if (why := _set_aside(path, scrub)) is not None}
-    gyms = [path for path in folders if path.name not in aside]
+    gyms = [path for path in folders if path.name not in aside and _is_gym(path)]
     if len(gyms) > 1:
         names = ', '.join(path.name for path in gyms)
         raise SeveralGymsError(
@@ -80,11 +82,27 @@ def only_gym(envs: Path, scrub: Scrub) -> tuple[Path, dict[str, str]]:
         why = '; '.join(f'{name}: {reason.rstrip(".")}' for name, reason in aside.items())
         raise ValueError(f'The session ended and left no gym to check. The agent gave up {why}.')
     if not gyms:
-        raise ValueError(f'The session ended and left no gym in {envs}.')
+        deeper = sorted(task.parent for task in envs.glob('*/*/task.md'))
+        there = f' There is one in {shown(str(deeper[0]), scrub)}.' if deeper else ''
+        raise ValueError(f'The session ended and left no gym in {envs}.{there}')
     gym = gyms[0]
     if gym.is_symlink():
         raise ValueError(f'The gym at {gym} is a symlink. QA needs a self-contained folder.')
     return gym, aside
+
+
+def _is_gym(folder: Path) -> bool:
+    """Whether *folder* has anything of a gym in it. What a program leaves for itself has not, such
+    as __pycache__, or the .claude of Claude Code in each folder where its shell has stood (seen
+    with 2.1.352 and 2.1.358). A link counts, which nothing here follows, and so does a folder that
+    cannot be read: what is wrong with them is said later."""
+    try:
+        with contextlib.suppress(OSError):
+            if not folder.is_symlink():
+                refuse_no_gym(folder)
+    except UnknownEnvironmentError:
+        return False
+    return True
 
 
 def _set_aside(gym: Path, scrub: Scrub) -> str | None:

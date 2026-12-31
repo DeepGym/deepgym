@@ -14,7 +14,8 @@
    `SOURCE.md` at the workspace root. It goes along with the gym, so name no folder of
    this computer in it. Give the solver the request and only the inputs and tools
    available at the time. Keep later records, the reference and hidden checks out of the
-   solver's files.
+   solver's files. Copy data from the source with a command and never type a row of it, and
+   if the source holds past decisions, compare your key with every one of them in a script.
 3. Run `deepgym new NAME --kind KIND --dir envs`. Choose function, script,
    repo-patch or multi-turn. A multi-turn gym whose solver writes code gets a
    verdict only with `--mode e2b`. With `docker`, `modal` or `local` in your launch

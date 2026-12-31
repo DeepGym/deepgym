@@ -34,6 +34,8 @@ def test_the_agent_gets_the_input_and_never_the_answer(gym: Path, hole: str, age
     assert not [argument for argument in saw.arguments if str(gym) in argument]
     assert 'repair: holes closed: 1' in saw.asked
     assert 'envs/halves' in saw.arguments[-1] and '{' not in saw.arguments[-1]
+    settings = json.loads(saw.arguments[saw.arguments.index('--settings') + 1])
+    assert 'Bash' in settings['permissions']['allow']  # Any command runs without a question.
 
 
 @pytest.mark.parametrize(

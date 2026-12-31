@@ -20,6 +20,7 @@ from tests.test_builder import _install
 
 source = test_builder.source  # The same fixture, bound here so pytest finds it by name.
 pytestmark = test_builder.pytestmark  # The host's CLI homes are the test's, as there.
+_BESIDE = Path(deepgym.__file__).resolve().parents[1]  # The folder that holds the package.
 
 
 def test_claude_code_may_read_a_local_source_and_nothing_else_outside(tmp_path: Path) -> None:
@@ -30,11 +31,12 @@ def test_claude_code_may_read_a_local_source_and_nothing_else_outside(tmp_path: 
     home = tmp_path / 'home'
     for source, rule in ((tmp_path, f'Read(/{tmp_path}/**)'), (record, f'Read(/{record})')):
         claude = sandbox_args(
-            'claude', str(source), 'docker', None, True, home, (), (), workspace=tmp_path
+            'claude', str(source), 'docker', True, home, (), (), workspace=tmp_path
         )
         rules = json.loads(claude[claude.index('--settings') + 1])['permissions']['allow']
         # One rule names the source, and it lets the file tools read it. Nothing writes it.
-        assert [r for r in rules if not r.startswith(('Bash(deepgym ', 'Edit('))] == [rule]
+        others = [rule for rule in rules if not rule.startswith('Edit(')]
+        assert others == ['Bash', f'Read(/{_BESIDE}/**)', rule]
 
 
 @pytest.mark.parametrize(
@@ -54,7 +56,7 @@ def test_claude_code_gets_no_edit_rule_that_names_more_than_the_workspace(
     other.mkdir()
 
     claude = sandbox_args(
-        'claude', str(tmp_path), 'docker', None, True, tmp_path, (), (), workspace=workspace
+        'claude', str(tmp_path), 'docker', True, tmp_path, (), (), workspace=workspace
     )
 
     rules = json.loads(claude[claude.index('--settings') + 1])['permissions']['allow']
@@ -64,8 +66,8 @@ def test_claude_code_gets_no_edit_rule_that_names_more_than_the_workspace(
 def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
     tmp_path: Path, source: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A recording fake CLI shows the arguments and environment each build mode passes. Only what
-    runs without asking differs: any command in a terminal, and the listed ones headless."""
+    """A recording fake CLI shows the arguments and environment each build mode passes. From a
+    folder the settings are the same, down to what runs without asking: any command."""
     from deepgym.factory.builder import build
 
     _install('claude', source, 'crash', tmp_path, monkeypatch)
@@ -95,11 +97,10 @@ def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
         for found, name in own.items():
             argv = [arg.replace(found, name) for arg in argv]
         recorded[headless] = [re.sub(r'[0-9a-f]{32}|dgb-\w+', 'ID', arg) for arg in argv]
-    settings, rules, others = {}, {}, {}
+    settings, others = {}, {}
     for headless, argv in recorded.items():
         at = argv.index('--settings') + 1
         settings[headless] = json.loads(argv[at])
-        rules[headless] = settings[headless]['permissions'].pop('allow')
         others[headless] = [*argv[:at], *argv[at + 1 : -1]]  # The last argument is the prompt.
     printing = ['--print', '--verbose', '--output-format', 'stream-json']
     assert others[True] == [*printing, *others[False]]
@@ -140,22 +141,13 @@ def test_claude_code_gets_the_same_sandbox_in_both_build_modes(
     assert '--permission-mode' not in sandbox
     # Every rule is in the settings, each one whole: no argument but the settings holds one.
     assert not [arg for arg in sandbox if arg.startswith(('Read(', 'Edit(', 'Bash('))]
-    pinned = 'Bash(git --no-pager --git-dir=COPY/.git --work-tree=COPY '
-    git = [rule for rule in rules[True] if rule.startswith(pinned)]
-    assert len(git) == 4 and 'Bash(cd *)' not in rules[True]  # log, show, ls-tree and rev-parse.
-    may_read = f'Read(/{source.resolve()}/**)'  # They may read the source, not write it.
-    beside = Path(deepgym.__file__).resolve().parents[1]
-    assert str(beside) in filesystem['allowRead']  # Every command reads that folder already.
-    edits = ['Edit(./**)', 'Edit(/WORKSPACE/**)']  # In the shell's folder, and wherever a cd leads.
-    assert rules[False] == [*edits, 'Bash', f'Read(/{beside}/**)', may_read]
-    assert [rule for rule in rules[True] if rule not in git] == [
-        *edits,
-        'Bash(deepgym --help)',
-        'Bash(deepgym qa --help)',
-        'Bash(deepgym new *)',
-        'Bash(deepgym qa envs/* --mode docker)',
-        'Bash(deepgym qa envs/* --mode docker --mutants)',
-        may_read,
+    assert str(_BESIDE) in filesystem['allowRead']  # Every command reads that folder already.
+    assert settings['permissions']['allow'] == [
+        'Edit(./**)',  # In the shell's folder, and wherever a cd leads.
+        'Edit(/WORKSPACE/**)',
+        'Bash',
+        f'Read(/{_BESIDE}/**)',
+        f'Read(/{source.resolve()}/**)',  # The file tools may read the source, not write it.
     ]
     # No user, project or local settings, and no MCP server but the ones named here: none.
     assert sandbox[:3] == ['--setting-sources', '', '--strict-mcp-config']

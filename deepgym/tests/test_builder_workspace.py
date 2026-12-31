@@ -1,5 +1,7 @@
 """The agent leaves one gym, and can set another aside without a command."""
 
+import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,7 @@ def envs(tmp_path: Path) -> Path:
     folder = tmp_path / 'envs'
     for name in ('patch_gym', 'function_gym'):
         (folder / name).mkdir(parents=True)
+        (folder / name / 'task.md').touch()
     return folder
 
 
@@ -41,6 +44,54 @@ def test_every_gym_set_aside_leaves_none_and_says_why(envs: Path) -> None:
         'The session ended and left no gym to check. The agent gave up function_gym: no reason '
         'given; patch_gym: Its patch cannot be graded here.'
     )
+
+
+@pytest.mark.parametrize('left', ['.claude/.cc-writes', '__pycache__', 'scratch'])
+def test_a_folder_with_nothing_of_a_gym_in_it_is_none(left: str, envs: Path) -> None:
+    """Claude Code leaves a .claude in each folder where its shell has stood."""
+    (envs / left).mkdir(parents=True)
+    (envs / left / 'left.txt').touch()
+    shutil.rmtree(envs / 'patch_gym')
+    assert only_gym(envs, _SCRUB) == (envs / 'function_gym', {})
+    shutil.rmtree(envs / 'function_gym')
+    with pytest.raises(ValueError, match='left no gym in'):
+        only_gym(envs, _SCRUB)
+
+
+@pytest.mark.parametrize('part', ['verifier.py', 'metadata.json'])
+def test_a_gym_that_is_not_finished_counts(part: str, envs: Path) -> None:
+    (envs / 'patch_gym' / 'task.md').rename(envs / 'patch_gym' / part)
+    with pytest.raises(SeveralGymsError, match='2 gyms'):
+        only_gym(envs, _SCRUB)
+
+
+def test_a_gym_that_lies_too_deep_is_named(tmp_path: Path) -> None:
+    """`deepgym new cents --dir envs` makes one there after a `cd envs`."""
+    gym = tmp_path / 'envs' / 'cents'
+    gym.mkdir(parents=True)
+    (gym / 'task.md').touch()
+    with pytest.raises(ValueError) as none:
+        only_gym(tmp_path, _SCRUB)
+    assert str(none.value) == (
+        f'The session ended and left no gym in {tmp_path}. There is one in {gym}.'
+    )
+
+
+def test_a_link_beside_the_gym_is_refused_and_not_followed(envs: Path, tmp_path: Path) -> None:
+    shutil.rmtree(envs / 'patch_gym')
+    (envs / 'linked').symlink_to(tmp_path)
+    with pytest.raises(SeveralGymsError, match='function_gym, linked'):
+        only_gym(envs, _SCRUB)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root may enter every folder')
+def test_a_gym_that_cannot_be_read_counts_and_the_gate_says_why(envs: Path) -> None:
+    shutil.rmtree(envs / 'patch_gym')
+    (envs / 'function_gym').chmod(0)
+    try:
+        assert only_gym(envs, _SCRUB) == (envs / 'function_gym', {})
+    finally:
+        (envs / 'function_gym').chmod(0o700)
 
 
 def test_no_gym_at_all_is_said_with_the_folder(tmp_path: Path) -> None:

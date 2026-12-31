@@ -58,9 +58,8 @@ def claude_temp() -> Iterator[Path]:
 
 
 def shared_claude_temp() -> list[str]:
-    """The folder every Claude Code session of this user shares, by each of its paths, for no
-    command of a build to write in: should Claude Code go back to it, its commands fail there
-    instead. None on Linux, where the denial was not tried."""
-    if sys.platform != 'darwin':
-        return []
-    return [f'{top}/tmp/claude-{os.getuid()}' for top in ('', '/private')]
+    """The folders that every Claude Code session on this machine shares, by each of their paths,
+    for no command of a build to write in. Claude Code opens the first to every command (seen with
+    2.1.358), and should it go back to the second, a build's commands fail there instead."""
+    tops = ('', '/private') if sys.platform == 'darwin' else ('',)
+    return [f'{top}/tmp/{name}' for name in ('claude', f'claude-{os.getuid()}') for top in tops]

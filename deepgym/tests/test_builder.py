@@ -99,6 +99,7 @@ if config['kind'] != 'empty':
         Path('envs/first_try/SET_ASIDE.md').write_text(why)
     if config['kind'] == 'two_gyms':
         Path('envs/first_try').mkdir()
+        Path('envs/first_try/task.md').touch()
     if config['kind'] in ('survivor', 'escaped'):  # Left running after the CLI exits.
         escaped = config['kind'] == 'escaped'
         child = subprocess.Popen([sys.executable, config['survivor'], config['kind']],
@@ -260,9 +261,7 @@ def test_build(
     if agent == 'claude':
         settings = json.loads(argv[argv.index('--settings') + 1])
         allow = settings['permissions']['allow']
-        assert ('Bash(deepgym qa envs/* --mode local)' if headless else 'Bash') in allow
-        # The source folder is not in a Git repository, so there is no history to read.
-        assert not any(rule.startswith(('Bash(git', 'Bash(cd')) for rule in allow)
+        assert 'Bash' in allow  # Any command, also with nobody there: the source is a folder.
         assert settings['sandbox']['enabled'] and settings['sandbox']['failIfUnavailable']
         assert not settings['sandbox']['allowUnsandboxedCommands']
     else:
@@ -395,7 +394,7 @@ def test_remote_source_scopes_network_and_commands_to_its_host() -> None:
         assert _source(url) == url
     source = _source('https://GitHub.com/DeepGym/deepgym/commit/3a5f086e')
     home = Path('/builds/0/home')
-    claude = sandbox_args('claude', source, 'docker', None, True, home, (), (), workspace=home)
+    claude = sandbox_args('claude', source, 'docker', True, home, (), (), workspace=home)
     settings = json.loads(claude[claude.index('--settings') + 1])
     rules = settings['permissions']['allow']
     # The agent clones the remote itself, so it may cd into that clone to run git there.
@@ -415,7 +414,7 @@ def test_remote_source_scopes_network_and_commands_to_its_host() -> None:
     ]
     for rule in rules:  # No allowed rule may itself contain text a deny rule names.
         assert not any(denied in rule for denied in DENIED)
-    codex = sandbox_args('codex', source, 'docker', None, True, home, (), (), workspace=home)
+    codex = sandbox_args('codex', source, 'docker', True, home, (), (), workspace=home)
     network = 'permissions.deepgym_build.network={enabled = true, mode = "full", '
     assert f'{network}allow_local_binding = false, domains = {{"github.com" = "allow"}}}}' in codex
     filesystem = 'permissions.deepgym_build.filesystem={":root" = "deny", ":minimal" = "read", '

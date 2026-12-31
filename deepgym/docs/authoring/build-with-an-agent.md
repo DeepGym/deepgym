@@ -3,7 +3,8 @@
 Point the builder at a repository with history, a dataset with recorded resolutions,
 or an app's workflow records and docs. Install DeepGym and sign in to the CLI you select.
 Run on macOS or Linux (including WSL). Use a local checkout or export for sources
-the agent cannot reach over the network.
+the agent cannot reach over the network. Download records too, and build from their folder: with
+an address, a headless Claude Code runs no script of its own over them.
 
 The first of these needs Claude Code and the second Codex, each signed in or with an API key,
 and both need Docker running:
@@ -136,8 +137,8 @@ of the grader lies under `repo/`. For a web address as the source there is no co
 and the line says so.
 
 In a build, `deepgym new` leaves out the example's own code and controls, such as
-`repo/amounts.py` of a repo-patch gym. A headless Claude Code can delete no file, so they
-would stay in the finished gym. The author must supply a qualifying shortcut of their own.
+`repo/amounts.py` of a repo-patch gym, so none of them stays in the finished gym. The author
+must supply a qualifying shortcut of their own.
 For a gym with the example's interface, the builder also gets its standard wrong answers
 from the installed package and runs them as `must_zero` controls. For example, it tries
 `return len(amount)` on the stock repo-patch task. A package-generated answer alone cannot
@@ -482,10 +483,8 @@ Not covered:
   `SystemConfiguration/preferences.plist` were read, `/private/var/db`, `/opt/homebrew/lib`,
   which holds the packages npm installed globally, and `/usr/local/lib`. Claude Code opens
   none of them.
-- On macOS the commands of a Claude Code build cannot write in `/tmp/claude-<uid>`, the
-  folder that every Claude Code session of a user shares. Claude Code keeps there the
-  working folder of each command unless it gets a temporary folder with a short path, as a
-  build's is (seen with Claude Code 2.1.358).
+- The commands of a Claude Code build cannot write in `/tmp/claude` or `/tmp/claude-<uid>`, the
+  folders that all Claude Code sessions share (seen with Claude Code 2.1.352 and 2.1.358).
 - On Linux a command of a Claude Code build does not fail when it writes outside the
   workspace. The write lands in a file system of its own, which goes with the command. The
   rules were checked there with the real CLI, 2.1.352 and 2.1.358 on Debian 12.
@@ -604,45 +603,44 @@ home folder, the message says so.
   sandbox is required, with no unsandboxed fallback. Shell writes are limited to the
   workspace and Claude's temporary folders, the shell reads only the paths in
   [What commands can read](#what-commands-can-read), and a host other than the source
-  host is refused without asking. The file tools read a local source and edit the workspace
+  host is refused without asking. As this holds every command, they run without a question, apart
+  from a few that Claude Code always asks about, such as one that changes `.claude` or `.git`.
+  Headless, it refuses those. A command that the agent asks to run outside the sandbox runs inside
+  it all the same. On a Mac, a process that a command left in the background can go on after the
+  build, in the same sandbox.
+  Headless with an HTTP(S) source, the builder allows only DeepGym's own commands and those under
+  Git history. The file tools read a local source and edit the workspace
   without asking, and refuse to write anywhere else. A local source with `?`, `\(` or `\)`
   in its path, or with a folder or file name in its path that ends in whitespace, a dot or
   U+FEFF, is refused before the build starts: move or rename it first.
-  Headless, the builder allows scaffolding and QA commands, `deepgym --help` and
-  `deepgym qa --help`, and Git log, show, ls-tree and rev-parse. Claude Code keeps the
+  Claude Code keeps the
   provider key for its own requests, and its sandbox starts no command with it. Its
   commands get the builder's other variables except `CLAUDE_CONFIG_DIR`,
   `GIT_CONFIG_GLOBAL`, your custom headers, a gateway's address and
   `GOOGLE_APPLICATION_CREDENTIALS`, and
   Claude Code's own session, sandbox, proxy and Git settings, with the workspace's `.tmp`
-  as `TMPDIR`. Tested with Claude Code 2.1.346, and the rules for a terminal with 2.1.352 and
-  2.1.358 on macOS and Debian 12. An older release may not know the settings that hold the
-  commands and keep the key from them, so a build refuses it.
+  as `TMPDIR`. Tested with Claude Code 2.1.352 and 2.1.358 on macOS and Linux. An older release
+  may not know the settings that hold the commands and keep the key from them, so a build
+  refuses it.
 - **In a terminal**, Claude Code asks whether you trust the workspace folder before it starts
   to work. Choose Yes: No is marked. Inside a Git repository that question covers the whole
-  repository. Claude Code then runs any command without asking you, because the sandbox holds
-  every one: it reads, writes and reaches only what is listed above. If the agent asks to run a
-  command outside the sandbox, the command runs inside it all the same.
-  Claude Code still asks before a file tool reads outside the workspace, the source and the
-  folder that holds the DeepGym package, and before an edit to
+  repository. Claude Code still asks before a file tool reads outside the workspace, the source
+  and the folder that holds the DeepGym package, and before an edit to
   a file that Git or Claude Code would later run or load from the workspace, such as a
-  Git hook or `.mcp.json`. Headless, both are refused, and so is any command the builder did
-  not allow. The agent cannot write Claude Code settings files in either
-  mode. The sandbox holds the agent, not you: a command you type after `!` runs
-  outside it.
+  Git hook or `.mcp.json`. Headless, both are refused. The agent cannot write Claude Code
+  settings files in either mode. The sandbox holds the agent, not you: a command you type after
+  `!` runs outside it.
 - **Git history.** A repository's config can name programs that Git log and show
   run. For a local source inside a Git repository, the builder clones that
   repository without a checkout or submodules into the build's own folder, and
   removes the clone when the CLI exits. The clone writes its own config. The Git commands that the
-  builder names to Claude are pinned to that clone. Headless, they are the only ones. Every command
-  starts in the workspace, and Claude Code refuses Git in one that first changes directory, so Git
-  never starts in the source's working tree. In a terminal Claude may run others and start
-  Git there too. A program that the source's config names then runs in the sandbox, as every
+  builder names to Claude are pinned to that clone. Claude may run others too, and start Git in
+  the source. A program that the source's config names then runs in the sandbox, as every
   command does. For an HTTP(S) source, Claude may
   `git clone -- URL` and change directory into the clone. In every case the named Git
   commands turn off fsmonitor, external and submodule diffs, textconv and
   signature programs, ignore system and global Git config and never fetch missing
-  objects. Git diff is not allowed, because comparing a working tree runs a
+  objects. Git diff is not one of them, because comparing a working tree runs a
   repository's filter drivers, and `--output` is denied, because it writes files.
   For an HTTP(S) source Claude may also run
   `curl -fsSL --proto -all,http,https -- URL` and WebFetch on the source host.

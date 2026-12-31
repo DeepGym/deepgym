@@ -50,11 +50,12 @@ def test_claude_code_gets_a_short_temp_folder_that_goes_with_the_build() -> None
     assert not folder.exists()
 
 
-def test_the_folder_that_sessions_share_is_named_by_both_its_paths(
+def test_the_folders_that_sessions_share_are_named_by_each_of_their_paths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr('sys.platform', 'darwin')
     monkeypatch.setattr('os.getuid', lambda: 501)
-    assert shared_claude_temp() == ['/tmp/claude-501', '/private/tmp/claude-501']
     monkeypatch.setattr('sys.platform', 'linux')
-    assert shared_claude_temp() == []  # The denial was not tried there.
+    assert shared_claude_temp() == ['/tmp/claude', '/tmp/claude-501']
+    monkeypatch.setattr('sys.platform', 'darwin')  # There /tmp is a link.
+    theirs = ['/tmp/claude', '/private/tmp/claude', '/tmp/claude-501', '/private/tmp/claude-501']
+    assert shared_claude_temp() == theirs

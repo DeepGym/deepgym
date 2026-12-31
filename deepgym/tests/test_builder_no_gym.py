@@ -99,7 +99,7 @@ def test_a_gym_that_holds_what_none_may_ends_with_the_command_to_check_it_again(
     fake.parent.mkdir()
     fake.write_text(
         f'#!{sys.executable}\nfrom pathlib import Path\ngym = Path("envs/cents")\ngym.mkdir()\n'
-        f'{planted}\n'
+        f'(gym / "task.md").touch()\n{planted}\n'
     )
     fake.chmod(0o755)
     monkeypatch.setenv('PATH', str(fake.parent))

@@ -1,0 +1,5 @@
+### Fixed
+
+- **A headless build with Claude Code can go through your records with scripts now.** With `deepgym build ./folder --agent claude --headless`, Claude Code could run little more than DeepGym's own commands. So it could not compare your past decisions with your rules in a script, and in a trial it typed rows of the files into the gym by hand. Now it runs scripts and other commands there without asking, as it does in a terminal, and in a repair with `--repair` too. The sandbox holds each one: it reaches no address, and it writes only in the workspace and in the build's own temporary folder. The guide tells the agent to copy data with a command, and to compare its key with every past decision. For a source at an address the short list stays, so download records first and build from their folder.
+- No command of a build with Claude Code writes in `/tmp/claude`, a folder that all Claude Code sessions share.
+- A build counts a folder under `envs` as a gym only if it holds a file of one. Claude Code leaves a folder of its own wherever its shell has stood. After a `cd envs` the build ended with "The agent left 2 gyms" and ran no QA.

@@ -142,7 +142,6 @@ def run_agent(
                 agent,
                 build.source,
                 log.record.mode,
-                past,
                 headless,
                 home,
                 readable,

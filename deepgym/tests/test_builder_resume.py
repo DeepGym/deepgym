@@ -33,7 +33,7 @@ fixed_project = source_repo.fixed_project
 pytestmark = test_builder.pytestmark  # The host's CLI homes are the test's, as there.
 
 _STOPPED = 'The build was stopped, and it goes on from here.'
-_RENEWED = "Claude Code's login was renewed on this machine. The build goes on with the new one."
+_RENEWED = "Claude Code's login was renewed on this machine. It goes on with the new one."
 
 
 @pytest.mark.parametrize(

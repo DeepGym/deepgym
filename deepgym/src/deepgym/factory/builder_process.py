@@ -69,10 +69,11 @@ def _running() -> Iterator[tuple[int, str]]:
                 yield int(told.parent.name), told.read_text('utf-8', 'replace')
         return
     argv = ['ps', '-axww', '-o', 'pid=,args=']
-    listed = subprocess.run(argv, capture_output=True, encoding='utf-8', errors='replace')
-    for line in listed.stdout.splitlines():
-        pid, _, args = line.strip().partition(' ')
-        yield int(pid), args
+    with contextlib.suppress(OSError):  # PATH may lack ps.
+        listed = subprocess.run(argv, capture_output=True, encoding='utf-8', errors='replace')
+        for line in listed.stdout.splitlines():
+            pid, _, args = line.strip().partition(' ')
+            yield int(pid), args
 
 
 def run_cli(

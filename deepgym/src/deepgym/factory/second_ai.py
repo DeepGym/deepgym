@@ -15,7 +15,9 @@ import sys
 import tempfile
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path, PurePosixPath
+from subprocess import CompletedProcess
 
 from deepgym.case_text import written_out
 from deepgym.factory.build_store import session_events
@@ -28,6 +30,7 @@ from deepgym.factory.builder_credentials import (
 from deepgym.factory.builder_gate import copy_file, open_directory
 from deepgym.factory.builder_process import run_cli
 from deepgym.factory.builder_reads import mounted, readable_paths, unreadable_paths
+from deepgym.factory.builder_renewal import run_through_renewals
 from deepgym.factory.builder_sandbox import closed_claude_args
 from deepgym.factory.builder_start import check_claude_sandbox
 from deepgym.factory.builder_temp import claude_temp
@@ -191,7 +194,8 @@ def _run(session: BlindSession, record: Path, say: Callable[[str], None]) -> tup
     """Run the session, and keep what it does in *record*, without the login: each event as it
     comes, and all of them at the end. Its last words go beside it. Return its model, and why it
     ended if that was an error."""
-    scrub = trace_scrubber(str(session.workspace), set(session.credential.secrets))
+    secrets, models = set(session.credential.secrets), set()
+    scrub = trace_scrubber(str(session.workspace), secrets)
     with (
         session.locked(session.credential) as (argv, env),
         record.open('w', encoding='utf-8') as kept,
@@ -202,18 +206,24 @@ def _run(session: BlindSession, record: Path, say: Callable[[str], None]) -> tup
             with contextlib.suppress(OSError):
                 kept.write(scrub([line])[0])
                 kept.flush()
-                if model := model_of(session_events(line)):
+                model = model_of(session_events(line))
+                if model and model not in models:  # Each start of the session names it.
+                    models.add(model)
                     usual = '' if session.model else ', the default for your login or key'
                     say(f'Model: {model}{usual}.')
 
-        result = run_cli(
-            [*argv, '--', _PROMPT.read_text(encoding='utf-8')],
-            session.workspace,
-            env,
-            headless=True,
-            on_line=on_line,
-            while_running=signed_in(session.home, session.credential),
-        )
+        def run(said: str, *options: str) -> CompletedProcess[str]:
+            return run_cli(
+                [*argv, *options, '--', said],
+                session.workspace,
+                env,
+                headless=True,
+                on_line=on_line,
+                while_running=signed_in(session.home, session.credential),
+            )
+
+        start = partial(run, _PROMPT.read_text(encoding='utf-8'))
+        result = run_through_renewals(start, run, env, secrets, on_line, say)
     events = redact_json(session_events(result.stdout), scrub)
     write_atomically(record, ''.join(f'{json.dumps(event)}\n' for event in events))
     ended = f'It exited with code {result.returncode}.' if result.returncode else ''

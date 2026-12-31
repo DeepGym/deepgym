@@ -149,7 +149,8 @@ it lay at the top of `repo/`, your verifier finds it at the same place as before
   it alone.
 
 If Claude Code is missing or signed out, or ends without an answer, the command says so and exits 2.
-That is no verdict on the gym.
+That is no verdict on the gym. If your login is renewed on your machine while it works, it goes on with
+the new one.
 
 What it does is in the folder `*.second-ai/` beside the report as it goes, in one folder for each
 time, and the command names the file at the start. Ctrl-C stops it, and so does closing the terminal.

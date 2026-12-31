@@ -11,6 +11,7 @@ import pytest
 
 from deepgym.factory.build_store import BuildLog, agent_home, new_build_id
 from deepgym.factory.builder_preview import PREVIEW_DIR
+from deepgym.factory.builder_process import left_cli
 from deepgym.redaction import redactor
 from tests import resume_stand_in, test_builder
 from tests.build_records import AGENT_CRASH, a_build
@@ -190,6 +191,14 @@ def test_a_claude_code_that_outlived_its_build(
     another = home.parent.with_name(new_build_id()) / home.name
     with _runs(f'{home}/a-command'), _runs(*headless, settings % another):
         assert claude.resumed() == 130
+
+
+def test_no_process_is_named_where_nothing_lists_them(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr('os.path.exists', lambda path: False)  # There is no /proc.
+    monkeypatch.setenv('PATH', str(tmp_path))
+    assert left_cli(tmp_path) is None
 
 
 @pytest.mark.parametrize(

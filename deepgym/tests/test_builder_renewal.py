@@ -34,7 +34,7 @@ ONE, TWO, THREE = 'the-first-login', 'the-second-login', 'the-third-login'
 _LOGINS = ('CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY')
 _Kept = tuple[str | None, float] | tuple[str | None, float, int]
 """What :func:`keep_login` takes."""
-_NOTE = "Claude Code's login was renewed on this machine. The build goes on with the new one."
+_NOTE = "Claude Code's login was renewed on this machine. It goes on with the new one."
 _SAID = 'Failed to authenticate: OAuth token revoked.'
 _SESSION = {'session_id': 'its-session'}
 _WELL = {'type': 'result', 'subtype': 'success', 'is_error': False, 'result': 'Done.', **_SESSION}

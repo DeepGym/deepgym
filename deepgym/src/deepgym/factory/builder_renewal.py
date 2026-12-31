@@ -1,14 +1,16 @@
-"""Go on in the session of a headless build whose Claude Code has ended. The build does so by itself
-when this machine's Claude Code has renewed the login that it has a copy of.
+"""Go on in the session of a headless Claude Code that has ended, that of a build or of a second AI.
+Both do so by themselves when this machine's Claude Code has renewed the login that they have a copy
+of.
 
-The model API then refuses the copy. The session is still in the build's home: started there again
-with ``--resume``, and with the new token, it goes on after the last result it got, under the same
-id (seen with Claude Code 2.1.352 and 2.1.358).
+The model API then refuses the copy. The session is still in its own home: started there again with
+``--resume``, and with the new token, it goes on after the last result it got, under the same id
+(seen with Claude Code 2.1.352 and 2.1.358).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Collection
+from functools import partial
 from subprocess import CompletedProcess
 
 from deepgym.cli_claude_login import claude_credential
@@ -16,7 +18,7 @@ from deepgym.factory.build_store import session_events
 from deepgym.factory.builder_session import REFUSED, is_refusal
 
 _TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN'
-_NOTE = "Claude Code's login was renewed on this machine. The build goes on with the new one."
+_NOTE = "Claude Code's login was renewed on this machine. It goes on with the new one."
 _GO_ON = 'The login was renewed. Go on where you stopped.'
 
 
@@ -45,6 +47,7 @@ def run_through_renewals(
     env: dict[str, str],
     secrets: set[str],
     on_line: Callable[[str], None],
+    say: Callable[[str], None] = partial(print, flush=True),
 ) -> CompletedProcess[str]:
     """Run the CLI until it ends for another reason than that its login was renewed meanwhile.
     Return one result: the first command line, the last exit code, and all that was printed, where
@@ -54,8 +57,9 @@ def run_through_renewals(
         start: Runs the CLI for the first time.
         run: As in :func:`go_on`, for each time after that.
         env: The environment that both give the CLI. It gets each new token.
-        secrets: What the build hides, with each token it has used. It gets each new one too.
+        secrets: What is hidden, with each token that was used. It gets each new one too.
         on_line: As in :func:`go_on`.
+        say: Tells the person of each new login.
     """
     result = start()
     first, printed = result.args, ''
@@ -63,7 +67,7 @@ def run_through_renewals(
         secrets.add(token)
         env[_TOKEN] = token
         printed += _without_refusal(result.stdout)
-        print(_NOTE, flush=True)
+        say(_NOTE)
         result = go_on(run, session, _GO_ON, _NOTE, on_line)
     return CompletedProcess(first, result.returncode, printed + result.stdout)
 

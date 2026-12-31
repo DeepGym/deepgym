@@ -189,9 +189,10 @@ class QAClient:
             if again:
                 for at, result in zip(again, make([asked[at] for at in again])):
                     results[at] = result
-                self._unjudged(results)
                 if any(_was_lost(results[at]) for at in again):
                     self.is_down(env)
+            # Also if nothing was made again: some of them may have been judged.
+            self._unjudged(results)
         gone = next((run.output for run in results if run._no_provider), '')
         self._failure = self._failure or gone
         if self._failure:  # explains a lost run, but not a verifier that broke in its sandbox

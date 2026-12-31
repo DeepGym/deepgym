@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from deepgym.core import DeepGym
+from deepgym.exceptions import VerifierError
 from deepgym.models import Action, MultiTurnEnvironment, RunResult, Trajectory
 from deepgym.qa import QAOptions, run_qa
 from deepgym.qa.controls import controls_check
@@ -96,6 +97,28 @@ def test_one_that_is_lost_is_played_again_in_its_place(monkeypatch: pytest.Monke
 
     assert _all_played(DeepGym(mode='local'))
     assert sorted(tries) == sorted([*map(str, range(10)), '5'])
+
+
+def test_four_that_are_lost_after_a_verifier_broke_are_played_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The four before them were judged but for that one, so the provider is asked again."""
+    ask_provider(monkeypatch, works=True)
+    tries: list[int] = []
+
+    def play(env: object, actions: list[Action], dg: object) -> tuple[Trajectory | None, RunResult]:
+        tries.append(number := int(actions[0].content))
+        if number == 1:
+            return None, lost_run(VerifierError('no valid JSON'))
+        if 4 <= number < 8 and tries.count(number) == 1:
+            return None, lost_run(DOWN)
+        return _played(actions)
+
+    monkeypatch.setattr('deepgym.qa.outage.play_actions', play)
+
+    played = replay_mutants(_GYM, _PLANS, QAClient(DeepGym(mode='local')))
+
+    assert [at for at, (_, result) in enumerate(played) if not result.has_verdict] == [1]
 
 
 def test_an_account_with_one_sandbox_at_a_time_gets_every_grade(

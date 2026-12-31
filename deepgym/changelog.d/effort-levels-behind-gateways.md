@@ -1,0 +1,3 @@
+### Fixed
+
+- **`deepgym screen` now finds the highest effort level of a model behind LiteLLM, vLLM, SGLang or an older Ollama.** These servers refuse a level that the model lacks in words of their own, LiteLLM also for Claude and Gemini. DeepGym read that as another error, so without `--effort` no attempt got a verdict. It now asks for the next lower level, as it does with OpenAI, and the report names the level that was used. A server that only lists the levels it takes is understood too. If the refusal of the first level, `ultra`, doesn't say what is wrong, `max` is tried as well. In your own code, an agent with `effort=OpenAIMaximum()` finds the level in the same way.

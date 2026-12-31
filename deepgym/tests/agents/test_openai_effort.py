@@ -18,7 +18,7 @@ from tests.sdk_stubs import openai_sse, transport
 openai = pytest.importorskip('openai')
 
 
-def refusal(message: str, param: str | None = None, code: str | None = None) -> dict:
+def refusal(message: str, param: object = None, code: object = None) -> dict:
     error = {'message': message, 'type': 'invalid_request_error', 'param': param, 'code': code}
     return {'error': error}
 
@@ -53,6 +53,10 @@ NO_LEVELS = {
         'reasoning.effort',
         '400',
     ),
+    'litellm-oci': refusal(
+        'litellm.BadRequestError: OCIException - param `reasoning_effort` is not supported on OCI '
+        'model `m` (the model rejects reasoningEffort)'
+    ),
     'xai': {
         'code': 'Client specified an invalid argument',
         'error': 'Model m does not support parameter reasoningEffort.',
@@ -64,7 +68,6 @@ LEVELS = ['ultra', 'max', 'xhigh', 'high', 'medium', 'low', 'minimal']
 
 SOMETHING_ELSE = {
     'the-level': refusal("Unsupported value: 'ultra' is not supported with the 'm' model."),
-    'the-level-by-a-gateway': refusal('Invalid reasoning effort: ultra', 'reasoning.effort', '400'),
     'the-summary': unknown('summary'),
     'the-summary-in-words': refusal(unknown('summary')['error']['message']),
     'summaries': refusal('m does not support reasoning summaries'),
@@ -90,11 +93,10 @@ def _model(
     levels: dict | None,
     summary: dict | None = None,
     turns: tuple[dict, ...] = (),
-    takes: str = '',
 ) -> list[dict | None]:
-    """Stand in for a model that refuses each request with an effort but the one it *takes* by
-    *levels* and each with a summary alone by *summary*, and else takes its *turns*. Return the
-    reasoning setting of each request, as they come."""
+    """Stand in for a model that refuses each request with an effort by *levels* and each with a
+    summary alone by *summary*, and else takes its *turns*. Return the reasoning setting of each
+    request, as they come."""
     asked: list[dict | None] = []
     left = iter(turns)
 
@@ -102,8 +104,7 @@ def _model(
         body = sent[index]['body']
         asked.append(body.get('reasoning'))
         setting = asked[-1] or {}
-        lacks = 'effort' in setting and setting['effort'] != takes
-        if refused := levels if lacks else summary if setting else None:
+        if refused := levels if 'effort' in setting else summary if setting else None:
             return httpx.Response(400, json=refused)
         if body.get('stream'):
             stream = {'content-type': 'text/event-stream'}
@@ -180,23 +181,6 @@ def test_a_model_without_levels_is_asked_without_one_from_then_on(
     assert (maximum.selected, maximum.no_levels) == (None, True)
 
 
-def test_a_refusal_in_words_alone_is_meant_for_one_level(monkeypatch: pytest.MonkeyPatch) -> None:
-    """LiteLLM 1.116.0 says this of a Mistral model at ``ultra``, and takes ``max``."""
-    refused = refusal(
-        "litellm.UnsupportedParamsError: mistral does not support parameters: ['reasoning_effort'],"
-        " for model=m, since the Mistral API takes it only as a level such as 'high'",
-        code='400',
-    )
-    asked = _model(monkeypatch, refused, takes='max')
-    maximum = OpenAIMaximum()
-
-    for _ in range(2):
-        _ask(maximum)
-
-    assert asked == [{'effort': 'ultra'}, {'effort': 'max'}, {'effort': 'max'}]
-    assert (maximum.selected, maximum.no_levels) == ('max', False)
-
-
 @pytest.mark.parametrize('refused', NO_LEVELS.values(), ids=NO_LEVELS)
 def test_a_level_that_was_named_is_never_left_out(
     refused: dict, monkeypatch: pytest.MonkeyPatch
@@ -217,13 +201,15 @@ def test_a_level_that_was_named_is_never_left_out(
 def test_another_refusal_stays_what_it_is(
     refused: dict, only: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """One that names no parameter may mean ``ultra``, so ``max`` is asked for too."""
     asked = _model(monkeypatch, refused)
     maximum = OpenAIMaximum(only)
 
     with pytest.raises(openai.BadRequestError):
         _ask(maximum)
 
-    assert asked == [{'effort': only or 'ultra'}]
+    levels = LEVELS[: 1 if refused['error']['param'] else 2]
+    assert asked == [{'effort': level} for level in ([only] if only else levels)]
     assert not maximum.no_levels
 
 

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
 from deepgym.agents.base import (
+    SAFETY_BLOCK_CODES,
     Budget,
     BudgetTracker,
     Cost,
@@ -43,11 +44,6 @@ AnthropicEffort = Literal['low', 'medium', 'high', 'xhigh', 'max']
 OpenAIEffort = Literal['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 ANTHROPIC_HOST = 'api.anthropic.com'
-
-SAFETY_BLOCK_CODES = ('cyber_policy', 'bio_policy', 'misalignment_policy_violation')
-"""The error codes OpenAI gives a request its safety system blocked, for cybersecurity, for
-biology and for what the agent did: in a failed response, a refused request (HTTP 400, or 403
-for the agent's actions) or an error event of a stream."""
 
 # The date a dated snapshot of a model ends in: 'claude-x-20260101', 'gpt-x-2026-01-01'.
 SNAPSHOT_DATE = re.compile(r'-\d{4}(?:-\d{2}-\d{2}|\d{4})$')

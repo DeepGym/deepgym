@@ -124,10 +124,11 @@ lookup: DeepGym sends no request of its own on a login. Claude Code then gets, a
 a single answer, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` above every model's upper limit, which it clamps
 to its upper limit for the model, and effort `max` or the one you name; each trace records that
 Claude Code's upper limit applies. Codex uses the sandbox CLI's bundled model catalog.
-Without `--effort`, OpenAI API harnesses try effort levels in descending order when the provider
-explicitly rejects the requested effort setting. A model that has no effort levels is asked without
-one. Its attempts then have `effort` `null` in the report and in their traces, though the trace of a
-session can say `maximum`.
+Without `--effort`, OpenAI API harnesses start at the effort level `ultra` and ask for the next
+lower one when the provider, or vLLM, SGLang, LiteLLM or Ollama in its place, says that the model
+lacks it. Few models have `ultra`, so `max` is tried too if the refusal doesn't say what is wrong. A
+model that has no effort levels is asked without one. Its attempts then have `effort` `null` in the
+report and in their traces, though the trace of a session can say `maximum`.
 
 Screening requests maximum model effort unless `--effort` names a level: `low`, `medium`,
 `high`, `xhigh` or `max`. At its highest effort a model can think until it reaches its output

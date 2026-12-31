@@ -10,10 +10,10 @@ from deepgym import DeepGym, load_environment
 from deepgym.screen_effort import NoEffortLevelsError, removed_without_levels
 from deepgym.screen_runner import make_runner
 from deepgym.traces import load_trace
-from tests.agents.test_api import _install, function_call, response
 from tests.agents.test_openai_effort import NO_LEVELS
 from tests.http_app import App, app_env
-from tests.sdk_stubs import FAKE_KEY, openai_sse
+from tests.openai_solver import stand_in
+from tests.sdk_stubs import FAKE_KEY
 from tests.test_factory import _cli
 
 PASSES = 'print(\'{"score":1.0,"passed":true}\')'
@@ -21,25 +21,16 @@ PASSES = 'print(\'{"score":1.0,"passed":true}\')'
 
 @pytest.fixture
 def asked(bare_host: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str | None]:
-    """The effort of each request to a model that has no levels, and else solves the task."""
-    levels: list[str | None] = []
-    solution = load_environment('fizzbuzz').reference_solution
-
-    def respond(httpx, index):
-        body = sent[index]['body']
-        levels.append(body.get('reasoning', {}).get('effort'))
-        if levels[-1]:
-            return httpx.Response(400, json=NO_LEVELS['openai'])
-        if not body.get('stream'):
-            return httpx.Response(200, json=response(function_call('done', {})))
-        stream = {'content-type': 'text/event-stream'}
-        return httpx.Response(200, headers=stream, content=openai_sse(solution))
-
-    sent = _install(monkeypatch, 'openai', respond)
+    """The effort of each request to a model that solves the task. ``gpt-x`` has no levels."""
     monkeypatch.chdir(bare_host)
     monkeypatch.setenv('OPENAI_API_KEY', FAKE_KEY)
     monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path / 'traces'))
-    return levels
+
+    def refusal_of(body: dict) -> tuple[int, dict] | None:
+        lacks = body['model'] == 'gpt-x' and body.get('reasoning')
+        return (400, NO_LEVELS['openai']) if lacks else None
+
+    return stand_in(monkeypatch, refusal_of)
 
 
 def _screen(*options: str) -> int:
@@ -75,8 +66,19 @@ def test_a_named_level_ends_the_screen_and_the_same_command_works_without_it(
     assert (code, said) == (2, 'Error: gpt-x has no effort levels. Leave --effort out')
     # The next attempt may begin before the end of the first one is seen.
     assert set(asked) == {'high'}
+    assert not list(Path('traces').glob('*'))
 
     assert _screen('--attempts', '3', *outputs) == 0
+
+
+def test_each_model_of_a_screen_is_asked_in_its_own_way(asked: list[str | None]) -> None:
+    run_attempt = make_runner(DeepGym(mode='local'), 'openai-completion')
+    env = load_environment('fizzbuzz')
+
+    attempts = [run_attempt(env, model, 1) for model in ('gpt-x', 'gpt-y', 'gpt-x', 'gpt-y')]
+
+    assert [attempt.effort for attempt in attempts] == [None, 'ultra', None, 'ultra']
+    assert asked == ['ultra', None, 'ultra', None, 'ultra']
 
 
 @pytest.mark.parametrize('error', [ValueError('Something else'), KeyboardInterrupt()])

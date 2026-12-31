@@ -69,6 +69,11 @@ gets no verdict and the gym's owner should look at the task. A Codex run a rerou
 stopped so keeps that only on the agent's first action; on a later one it ends as ``error``,
 scored (see :meth:`~deepgym.agents.cli_events.CliEvents.finish`)."""
 
+SAFETY_BLOCK_CODES = ('cyber_policy', 'bio_policy', 'misalignment_policy_violation')
+"""The error codes OpenAI gives a request its safety system blocked, for cybersecurity, for
+biology and for what the agent did: in a failed response, a refused request (HTTP 400, or 403
+for the agent's actions) or an error event of a stream."""
+
 
 def safety_block(
     why: str, *, answered: bool

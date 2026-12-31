@@ -107,7 +107,7 @@ _ACCOUNT_REFUSAL = re.compile(
 # provider's, such as the page of a proxy or gateway. No reply of the model's makes it say so.
 _CLAUDE_NO_ANSWER = 'API Error: API returned an empty or malformed response (HTTP '
 
-# A safety block (deepgym.agents.providers.SAFETY_BLOCK_CODES) comes out with no status or code
+# A safety block (deepgym.agents.base.SAFETY_BLOCK_CODES) comes out with no status or code
 # either: Codex prints the provider's words, of which only the first sentence stays the same, or
 # a sentence of its own when the provider sent none (codex-api/src/api_bridge.rs). For a block of
 # the agent's actions only the latter is known.

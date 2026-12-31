@@ -151,6 +151,9 @@ one of these is true:
   at that moment. The same goes for a verifier that starts a new process for each case. Load the
   answer once, before the first case. If each case needs a fresh one, give the gym a longer
   `timeout`.
+- **Your verifier asks about many cases in a few processes,** as in `ProcessPoolExecutor(2)`, and
+  a right answer needs more than about four fifths of the `timeout`. When many runs share the
+  machine, it can run out of time. Give the gym a longer `timeout`.
 - **Answers start programs of their own,** as a script may with `allow_subprocess=True`. Give the
   gym a longer limit, most of all if an answer runs several times in one run.
 - **Answers keep several CPUs at work.** On a busy machine such an answer gets fewer of them and
@@ -225,8 +228,8 @@ Detected by parsing, or set explicitly with `verifier_mode`:
 Only a `script` gives its result by printing it; the other two return it. If the source shows
 that one can't give a result, as when it only prints its verdict, the run has no verdict
 (`verifier_error`). Where that can't be told, as with an import of a package or of a file of your
-own, the solution gets a judged 0, as a wrong one does after `if ok: return 1.0`. Both errors say
-what to write.
+own, and in a [session](../environments/sessions.md), the solution gets a judged 0, as a wrong one
+does after `if ok: return 1.0`. Both errors say what to write.
 
 Return a float, bool or dict; the wrapper turns it into the protocol. Say in a dict
 whether the answer passed, as in `return {'score': score, 'passed': score > 0.999999}`:

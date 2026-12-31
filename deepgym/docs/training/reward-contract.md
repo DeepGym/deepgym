@@ -86,7 +86,9 @@ agent's work directory.
 - Before that, a verifier crash, a timeout or a dead sandbox has no verdict.
 - After it, the same failure came from handling the policy's output, so it is a judged 0:
   `solution_error`, `solution_timeout` or `policy_sandbox_failure`. A score the verifier
-  printed before crashing is never kept.
+  printed before crashing is never kept. One case is left out, but not in a session: if the
+  source of a [verifier](../authoring/verifiers.md#verifier-shapes) shows that it can't give
+  a result, the run has no verdict (`verifier_error`).
 - A provider or network failure has no verdict at any point, except some on a desktop
   once the agent's first action is sent and under a Windows capture once it has acted
   (see below), one while a session's final verifier or the agent's reply is uploaded to a

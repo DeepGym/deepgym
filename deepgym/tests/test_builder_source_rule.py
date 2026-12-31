@@ -2,6 +2,7 @@
 
 import json
 import sys
+import unicodedata
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -43,6 +44,22 @@ def test_the_read_rule_names_a_local_source_with_a_pattern_character_alone(
         )
         settings = json.loads(claude[claude.index('--settings') + 1])
         assert f'Read(/{tmp_path}/{rule})' in settings['permissions']['allow']
+
+
+@pytest.mark.parametrize(('platform', 'form'), [('darwin', 'NFC'), ('linux', 'NFD')])
+def test_the_read_rule_has_an_accent_as_claude_code_wants_it(
+    platform: str, form: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """For a folder whose name has each accent apart, as Finder makes it. On macOS Claude Code
+    2.1.358 matched the rule with composed letters alone, on Ubuntu 24.04 the name as it is."""
+    monkeypatch.setattr('sys.platform', platform)
+    folder = tmp_path / unicodedata.normalize('NFD', 'Résumé')
+    folder.mkdir()
+    home = tmp_path / 'home'
+    claude = sandbox_args('claude', str(folder), 'docker', True, home, (), (), workspace=tmp_path)
+    settings = json.loads(claude[claude.index('--settings') + 1])
+    written = unicodedata.normalize(form, 'Résumé')
+    assert f'Read(/{tmp_path}/{written}/**)' in settings['permissions']['allow']
 
 
 @pytest.mark.parametrize('name', ['b (1) x', 'b) x', 'b),x'])

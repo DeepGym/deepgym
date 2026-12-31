@@ -15,6 +15,7 @@ from deepgym.factory.build_store import (
 )
 from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.factory.builder_system import system_paths
+from deepgym.folder_links import as_stored, within
 
 
 def check_no_build(source: Path) -> None:
@@ -23,8 +24,9 @@ def check_no_build(source: Path) -> None:
     Raises:
         AgentRefusedError: With what to do.
     """
-    build = source.parent if source.name == 'home' else source
-    if source in (builds_dir(), usual_builds_dir()) or load_build(build.parent, build.name):
+    folder = as_stored(source)
+    build = folder.parent if folder.name == 'home' else folder
+    if folder in _all_builds() or load_build(build.parent, build.name):
         raise AgentRefusedError(
             f'The folder you build from belongs to other builds: {source}. Copy what you need '
             'into a folder of its own, and build from that one.'
@@ -55,13 +57,18 @@ def other_builds(home: Path, readable: Iterable[Path]) -> list[Path]:
     one that is chosen and the usual one, where one of the *readable* paths holds it, or a folder of
     the system, which every agent reads. Each is made if it is not there, and so closed from the
     start."""
-    opened = (*readable, *system_paths())
+    own, opened = as_stored(home), [*map(as_stored, readable), *map(Path, system_paths())]
     folders = [
         folder
-        for folder in dict.fromkeys((builds_dir(), usual_builds_dir()))
-        if not home.is_relative_to(folder) and any(folder.is_relative_to(path) for path in opened)
+        for folder in _all_builds()
+        if not own.is_relative_to(folder) and within(folder, opened)
     ]
     for folder in folders:
         with suppress(OSError):  # Where this user may not write, no other build keeps its files.
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     return folders
+
+
+def _all_builds() -> list[Path]:
+    """The folder of all builds that is chosen, and the usual one if that is another."""
+    return list(dict.fromkeys(map(as_stored, (builds_dir(), usual_builds_dir()))))

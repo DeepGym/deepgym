@@ -43,7 +43,7 @@ class _Session:
         names = dict(enumerate(orders))
         asked = {denied['tool_use_id'] for denied in end['permission_denials']}
         self.asked = {name for n, name in names.items() if f'toolu_{n}' in asked}
-        """The orders a person would have been asked about."""
+        """The orders that Claude Code refused, or would have asked a person about."""
         blocks = [
             block
             for event in events
@@ -261,7 +261,8 @@ def test_what_a_build_runs_reaches_nothing_outside(
         'git writes a file': _bash(f'git --no-pager log --output={outside}/git'),
     }
     session, _ = _build(ran | asked, source, tmp_path, monkeypatch, headless=headless)
-    assert session.asked == asked.keys()
+    # A command that names a closed path in a folder which it may read is refused as a whole.
+    assert session.asked == {*asked, 'read: a Codex login in the source'}
     assert [name for name, said in session.said.items() if 'CANARY' in said] == []
     assert session.said['the login'] == '"end"'
     variables = json.loads(session.said['its variables']).splitlines()

@@ -22,7 +22,7 @@ from deepgym.cli_codex_login import codex_home
 from deepgym.factory.builder_credentials import TRUST
 from deepgym.factory.builder_path import programs
 from deepgym.factory.builder_system import selected_tools, system_libraries, system_paths
-from deepgym.folder_links import links_to
+from deepgym.folder_links import links_to, within
 from deepgym.judge import sandbox_python
 
 # Where a home folder keeps logins and keys. Each stays denied inside a readable path too, as
@@ -128,13 +128,8 @@ def mounted(paths: Sequence[Path]) -> tuple[Path, ...]:
         return tuple(paths)
     links = {path for path in paths if path.is_symlink()}
     whole = [*map(Path, system_paths()), *(path for path in paths if path not in links)]
-    kept = {link for link in links if not _in(link, whole) and _in(_real(link), whole)}
+    kept = {link for link in links if not within(link, whole) and within(_real(link), whole)}
     return tuple(path for path in paths if path not in links or path in kept)
-
-
-def _in(path: Path, folders: Iterable[Path]) -> bool:
-    """Whether *path* is one of *folders* or in one."""
-    return any(path.is_relative_to(folder) for folder in folders)
 
 
 def python_folders() -> tuple[Path, ...]:

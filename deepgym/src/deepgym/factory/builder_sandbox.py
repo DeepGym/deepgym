@@ -8,7 +8,6 @@ the provider key. A CLI, or a build mode of one, that cannot be held to that is 
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
@@ -18,10 +17,12 @@ from urllib.parse import urlsplit
 from deepgym.factory.builder_codex import codex_args
 from deepgym.factory.builder_git import DENIED, allowed_git
 from deepgym.factory.builder_github import pages_only
-from deepgym.factory.builder_source import AgentRefusedError, check_rule
+from deepgym.factory.builder_rules import closed_rules, package_rule, path_rule, rule_alone
+from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.factory.builder_source import check_source as check_source
 from deepgym.factory.builder_system import system_paths
 from deepgym.factory.builder_temp import shared_claude_temp
+from deepgym.folder_links import as_stored
 
 AgentName = Literal['claude', 'codex']
 # The fetch the builder names and allows: http and https only. Claude Code refuses a word that
@@ -68,10 +69,6 @@ _CODEX_NEEDS_HEADLESS = (
     'Codex config, command rules and MCP servers, and any of them can reach outside the '
     'sandbox. Only its headless command can leave them out (seen with Codex 0.172.0).'
 )
-# Claude Code reads a Read rule as a pattern (seen with Claude Code 2.1.346). A backslash makes
-# [, ] or * match itself, and a backslash is written as four, as the rule's text turns two into
-# one first. No form matched a ? alone.
-_PATTERN = re.compile(r'([\[\]*])')
 _HEADLESS = ('--print', '--verbose', '--output-format', 'stream-json')
 
 
@@ -123,40 +120,6 @@ def source_origin(source: str) -> str:
     return f'{url.scheme}://{url.netloc}'
 
 
-def _path_rule(tool: Literal['Read', 'Edit'], path: str) -> str:
-    """The rule that lets the file tools read or edit the file or folder *path* unasked. Two
-    leading slashes mark an absolute path."""
-    named = _PATTERN.sub(r'\\\1', path.replace('\\', '\\' * 4))
-    return f'{tool}(/{named}/**)' if Path(path).is_dir() else f'{tool}(/{named})'
-
-
-def _rule_alone(tool: Literal['Read', 'Edit'], folder: Path) -> list[str]:
-    """The rule for *folder*, or none for a folder no rule can name alone: with a ? in its path the
-    file tools would read a folder beside it too, for what they may edit they may read."""
-    try:
-        check_rule(str(folder))
-    except AgentRefusedError:
-        return []
-    return [] if _has_twin(folder) else [_path_rule(tool, str(folder))]
-
-
-def _has_twin(folder: Path) -> bool:
-    """Whether, as the build starts, a name in the path of *folder* stands beside one that differs
-    from it in letter case only, as Gym beside gym can on Linux. A rule for either names both (seen
-    with Claude Code 2.1.358)."""
-    return any(
-        sum(beside.name.casefold() == path.name.casefold() for beside in path.parent.glob('*')) > 1
-        for path in (folder, *folder.parents)
-    )
-
-
-def _package_rule() -> list[str]:
-    """Let the file tools read the folder that holds the ``deepgym`` package, which every command
-    reads already (see :func:`~deepgym.factory.builder_reads.readable_paths`): an agent searches
-    there for a module by its name."""
-    return _rule_alone('Read', Path(__file__).resolve().parents[2])
-
-
 def _listed_commands(source: str, mode: str) -> list[str]:
     """The commands that a headless Claude Code runs with a *source* at an address: DeepGym's own,
     git in a clone, and what fetches. Options end at `--`, so no --upload-pack, -c, --config or
@@ -179,7 +142,7 @@ def _source_rules(source: str, host: str | None) -> list[str]:
     remote one."""
     if host is None:
         # The file tools ask before a read outside the workspace. Headless, that is a refusal.
-        return [_path_rule('Read', source)]
+        return [path_rule('Read', source)]
     return [f'WebFetch(domain:{name})' for name in (host, *pages_only(source))]
 
 
@@ -200,10 +163,10 @@ def _claude_args(
         # that the shell stands in, so after a cd only the second one holds (seen with Claude Code
         # 2.1.358). The first is for a workspace that no rule can name alone.
         'Edit(./**)',
-        *_rule_alone('Edit', workspace),
+        *rule_alone('Edit', workspace),
         # The sandbox below holds every command, so none asks. Headless with a source at an address,
         # where no person sees a command, only those of a list run.
-        *(_listed_commands(source, mode) if headless and host else ['Bash', *_package_rule()]),
+        *(_listed_commands(source, mode) if headless and host else ['Bash', *package_rule()]),
         *_source_rules(source, host),
     ]
     tools = 'Bash,Read,Write,Edit,Glob,Grep,WebFetch'
@@ -224,7 +187,7 @@ def closed_claude_args(
     """The arguments of a headless Claude Code that works in *workspace* alone: it runs any command
     there, reads the *readable* paths besides, without the *unreadable* ones in them, and has no
     network. *home* is its own."""
-    allow = ['Edit(./**)', *_rule_alone('Edit', workspace), 'Bash']
+    allow = ['Edit(./**)', *rule_alone('Edit', workspace), 'Bash']
     network = {'allowedDomains': [], 'strictAllowlist': True}
     tools = 'Bash,Read,Write,Edit,Glob,Grep'
     return [*_HEADLESS, *_claude_lock(tools, allow, network, home, readable, unreadable)]
@@ -240,6 +203,8 @@ def _claude_lock(
 ) -> list[str]:
     """The settings that hold Claude Code to its *tools*, to what the rules in *allow* let them do
     unasked, and its commands to the *network* and to what they may read."""
+    builds = as_stored(home.resolve()).parent.parent
+    opened, closed = [*map(as_stored, readable)], [*map(as_stored, unreadable)]
     settings = {
         'sandbox': {
             'enabled': True,
@@ -253,7 +218,8 @@ def _claude_lock(
             'credentials': {'envVars': [{'name': name, 'mode': 'deny'} for name in HIDDEN]},
             'network': network,
             # A command reads nothing at first, then the system's folders and the *readable*
-            # paths, and in those none of the paths denied after /. An allowed entry wins over
+            # paths, and in those none of the paths denied after /: Claude Code finds those by the
+            # letters of the two paths, so each is as_stored. An allowed entry wins over
             # a denied folder that holds it, and a denied entry inside an allowed folder stays
             # denied. Claude Code reads [ ] * ? in an entry as a pattern, which still denies
             # the path; escaped, an entry no longer denied it (seen with Claude Code 2.1.346).
@@ -261,10 +227,10 @@ def _claude_lock(
             'filesystem': {
                 'denyRead': [
                     '/',
-                    f'{home.resolve().parent.parent}/*/home/auth.json',
-                    *(str(path) for path in unreadable),
+                    f'{builds}/*/home/auth.json',
+                    *(str(path) for path in closed),
                 ],
-                'allowRead': [*system_paths(), *(str(path) for path in readable)],
+                'allowRead': [*system_paths(), *(str(path) for path in opened)],
                 'denyWrite': shared_claude_temp(),
             },
         },
@@ -281,7 +247,10 @@ def _claude_lock(
             # comma after a ): the rule for a source `a (1) b` let the file tools read `a (1`,
             # not the source (seen with Claude Code 2.1.346).
             'allow': list(allow),
-            'deny': [f'Bash(git *{denied}*)' for denied in DENIED],
+            'deny': [
+                *(f'Bash(git *{denied}*)' for denied in DENIED),
+                *closed_rules(builds, opened, closed),
+            ],
             # The file tools are outside the shell sandbox. This keeps their writes in the
             # workspace too, whoever approves them.
             'blockWritesOutsideWorkingDirectories': True,

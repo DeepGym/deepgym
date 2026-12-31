@@ -455,6 +455,13 @@ these stay unreadable too, whether or not they exist when the build starts:
   also one that starts later.
 - `~/.deepgym/builds`, if this build uses another builds folder.
 
+They are closed as well to the tools that work on files without a command: Claude Code's `Read`,
+`Grep`, `Glob`, `Edit` and `Write`, and Codex's `view_image` and `apply_patch` (seen with Claude
+Code 2.1.358 and Codex 0.180.0 on macOS and Ubuntu 24.04). Claude Code does not start a command
+that names one of them. On a Mac all this holds however you type the source's folder, such as
+`~/projects` for `~/Projects`. If you build from one of these paths itself, such as `~/.claude`, it
+opens to Claude Code and stays closed to Codex.
+
 Codex sets these rules in its permission profile, and Claude Code with
 `sandbox.filesystem.denyRead` and `allowRead` (seen with Codex 0.177.1 and Claude Code
 2.1.346 on macOS). Keep the certificate files that `SSL_CERT_FILE` and
@@ -684,7 +691,8 @@ home folder, the message says so.
   build, in the same sandbox.
   Headless with an HTTP(S) source, the builder allows only DeepGym's own commands and those under
   Git history. The file tools read a local source and edit the workspace
-  without asking, and refuse to write anywhere else. A local source with `?`, `\(` or `\)`
+  without asking, and refuse to write anywhere else. The logins, keys and builds that are closed to
+  the commands are closed to them too. A local source with `?`, `\(` or `\)`
   in its path, or with a folder or file name in its path that ends in whitespace, a dot or
   U+FEFF, is refused before the build starts: move or rename it first.
   Claude Code keeps the

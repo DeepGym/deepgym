@@ -114,6 +114,21 @@ def test_an_agent_is_closed_out_of_each_folder_of_builds_that_is_not_its_own(
     assert chosen.is_dir()
 
 
+@pytest.mark.skipif(sys.platform != 'darwin', reason='another name is another folder here')
+def test_on_macos_they_are_the_same_however_they_are_typed(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = home.with_name('USER')
+    typed, usual, own = user / '.DeepGym/Builds', home / '.deepgym/builds', f'{_BUILD}/home'
+    for folder in (typed, typed / own, typed / own.upper()):
+        with pytest.raises(AgentRefusedError):
+            check_source('codex', str(folder))
+    monkeypatch.setenv('DEEPGYM_BUILDS_DIR', str(typed))
+    assert other_builds(typed / own, [home]) == []
+    monkeypatch.setenv('DEEPGYM_BUILDS_DIR', str(home / 'chosen'))
+    assert other_builds(home / 'chosen' / own, [user]) == [usual]
+
+
 def test_a_folder_of_builds_that_the_agent_does_not_read_is_none_to_make(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -161,6 +176,17 @@ def test_the_folders_of_builds_are_no_source(
     )
 
 
+def test_nor_is_a_link_to_one(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (link := home.parent / 'all-builds').symlink_to(home / '.deepgym/builds')
+    args = ['deepgym', 'build', str(link), '--agent', 'codex', '--headless']
+    monkeypatch.setattr(sys, 'argv', args)
+    with pytest.raises(SystemExit):
+        main()
+    assert 'Error: The folder you build from belongs to other builds: ' in capsys.readouterr().err
+
+
 @pytest.mark.parametrize('agent', ['claude', 'codex'])
 @pytest.mark.parametrize(
     'beside',
@@ -198,21 +224,23 @@ def test_on_macos_a_source_may_hold_the_builds(
 
 
 @pytest.mark.parametrize('agent', ['claude', 'codex'])
+@pytest.mark.parametrize('named', ['user', 'link'])
 @pytest.mark.parametrize('folder', ['prefix', 'base_prefix', 'system'])
 def test_on_linux_nothing_else_that_every_agent_reads_holds_the_builds(
-    folder: str, agent: str, home: Path, monkeypatch: pytest.MonkeyPatch
+    folder: str, named: str, agent: str, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Such as the folder of a virtual environment, or /usr."""
+    opened = str(home.parent / named)
     if folder == 'system':
-        monkeypatch.setattr(builder_start, 'system_paths', lambda: (str(home),))
+        monkeypatch.setattr(builder_start, 'system_paths', lambda: (opened,))
     else:
-        monkeypatch.setattr(sys, folder, str(home))
+        monkeypatch.setattr(sys, folder, opened)
 
     with pytest.raises(AgentRefusedError) as refused:
         builder_start.check_ready(agent, 'local')
 
     assert str(refused.value) == (
-        f'DeepGym keeps its builds in {home}/.deepgym/builds, inside {home}, which the agent '
+        f'DeepGym keeps its builds in {home}/.deepgym/builds, inside {opened}, which the agent '
         f'reads. On Linux the two must be apart.\nGive {_CURE}'
     )
 

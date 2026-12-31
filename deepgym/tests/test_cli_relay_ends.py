@@ -207,7 +207,8 @@ def test_a_run_that_ends_just_as_a_request_looks_whether_to_go_on_waits_for_what
     class Ending(threading.Event):
         def is_set(self) -> bool:
             ended = super().is_set()
-            if api.reached and not closing:  # an answer has begun: this is the look before a write
+            # Once the request was sent, the next look is the one before a write.
+            if api.requests and not closing:
                 closing.append(threading.Thread(target=end))
                 closing[0].start()
                 time.sleep(0.3)

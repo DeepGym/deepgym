@@ -268,7 +268,9 @@ class OpenAIToolAgent:
                 refusal = ' '.join(part['refusal'] for part in parts if part['type'] == 'refusal')
                 if refusal:
                     return episode.result('refusal', refusal)
-                text = ' '.join(part['text'] for part in parts if part['type'] == 'output_text')
+                text = ' '.join(  # a gateway can send a null for none
+                    part.get('text', '') for part in parts if part['type'] == 'output_text'
+                )
                 if incomplete:
                     reason, error = incomplete
                     return episode.result(reason, error=error)

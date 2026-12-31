@@ -173,7 +173,8 @@ def openai_reply(model: str, prompt: str, *, effort: OpenAIEffort | OpenAIMaximu
         if item['type'] == 'message'
         for part in item.get('content', [])
     ]
-    text = ''.join(part['text'] for part in parts if part['type'] == 'output_text')
+    # A gateway can send a null for no text.
+    text = ''.join(part.get('text', '') for part in parts if part['type'] == 'output_text')
     details = response.get('incomplete_details') or {}
     stop = details.get('reason') or response['status']
     if incomplete := openai_incomplete(response, answered=answered):

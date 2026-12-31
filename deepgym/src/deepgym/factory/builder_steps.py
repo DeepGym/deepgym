@@ -8,6 +8,7 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from subprocess import CompletedProcess
 
 from deepgym.factory.build_ending import ending, unchecked
 from deepgym.factory.build_record import BadGymError, BuildRecord, NoGymError
@@ -28,6 +29,7 @@ from deepgym.factory.builder_reads import (
     readable_paths,
     unreadable_paths,
 )
+from deepgym.factory.builder_renewal import run_through_renewals
 from deepgym.factory.builder_sandbox import AgentName, sandbox_args
 from deepgym.factory.builder_session import Session
 from deepgym.factory.builder_temp import claude_temp
@@ -55,8 +57,10 @@ class Opened:
     """The home of its CLI."""
     cli: tuple[str, HostCredential]
     """The CLI's program and what it signs in with."""
+    secrets: set[str]
+    """What nobody may read in what is kept of the session, the login first."""
     scrub: Scrub
-    """Takes out of what is kept of the session what nobody may read there."""
+    """Takes the *secrets* of the moment out of it."""
 
     @property
     def workspace(self) -> Path:
@@ -85,7 +89,8 @@ def opened(
     name = 'CLAUDE.md' if agent == 'claude' else 'AGENTS.md'
     guide = _GUIDE.read_text(encoding='utf-8')
     (workspace / name).write_text(guide, encoding='utf-8')
-    scrub = trace_scrubber(source, cli[1])
+    secrets = set(cli[1].secrets)
+    scrub = trace_scrubber(source, secrets)
     shown = scrub([source])[0]
     record = BuildRecord(
         id=build_id,
@@ -98,7 +103,7 @@ def opened(
         **asked,
     )
     with BuildLog.start(record, scrub) as log:
-        yield Opened(log, source, guide, log.agent_home(), cli, scrub)
+        yield Opened(log, source, guide, log.agent_home(), cli, secrets, scrub)
 
 
 def run_agent(
@@ -154,20 +159,26 @@ def run_agent(
             argv.extend(['--effort', 'max'])
         else:
             argv.extend(['-c', 'model_reasoning_effort="ultra"'])
-        argv.extend(['--', words])
-        started = datetime.now(timezone.utc)
         child_env['DEEPGYM_BUILD_CHANNEL'] = place
         if past:
             child_env[HISTORY_ENV] = str(past)
-        # A login file is written last, and kept only while the CLI runs.
-        result = run_cli(
-            argv,
-            workspace,
-            child_env,
-            headless=headless,
-            on_line=session.line if session else None,
-            while_running=signed_in(home, credential),
-        )
+
+        def run(said: str, *options: str) -> CompletedProcess[str]:
+            # A login file is written last, and kept only while the CLI runs.
+            return run_cli(
+                [*argv, *options, '--', said],
+                workspace,
+                child_env,
+                headless=headless,
+                on_line=session.line if session else None,
+                while_running=signed_in(home, credential),
+            )
+
+        started = datetime.now(timezone.utc)
+        if session and credential.renew:
+            result = run_through_renewals(run, words, child_env, build.secrets, session.line)
+        else:
+            result = run(words)
     if session:
         session.store(result, started, words, build.source, build.guide)
     if result.returncode in INTERRUPTED_EXITS:
@@ -177,7 +188,8 @@ def run_agent(
     if result.returncode:
         exited = f'{agent} exited with code {result.returncode}. QA did not run.'
         said = f'It said: {session.error.rstrip(".")}.' if session and session.error else ''
-        why = ' '.join(filter(None, (exited, said, credential.renew)))
+        kept = f'What it wrote is in {workspace}.' if credential.renew else ''
+        why = ' '.join(filter(None, (exited, said, credential.renew, kept)))
         raise NoGymError(why, ending(log.record))
     return session.last_words if session else ''
 

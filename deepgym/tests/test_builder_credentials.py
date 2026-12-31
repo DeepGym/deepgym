@@ -134,7 +134,7 @@ def test_the_trace_hides_the_custom_headers_a_build_passes(
     headers = f'x-team: the blue team\nx-gateway-token: {token}\nx-tier: goldtier\nx-debug: on'
     monkeypatch.setenv('ANTHROPIC_API_KEY', 'not-a-real-key')
     monkeypatch.setenv('ANTHROPIC_CUSTOM_HEADERS', headers)
-    scrub = trace_scrubber('/tmp/source.py', host_credential('claude'))
+    scrub = trace_scrubber('/tmp/source.py', set(host_credential('claude').secrets))
     shown = scrub([f'sent {headers}', token, 'team: the blue team', 'tier goldtier', 'the onion'])
     hidden = ['sent [REDACTED]', '[REDACTED]', 'team: [REDACTED]', 'tier [REDACTED]']
     assert shown == [*hidden, 'the onion']
@@ -149,5 +149,5 @@ def test_the_trace_hides_a_custom_header_s_bearer_token_alone(
     token = '3f9a1c7e5b2d4f6a8c0e1b3d5f7a9c2e'  # Hex: detection alone does not find it.
     monkeypatch.setenv('ANTHROPIC_API_KEY', 'not-a-real-key')
     monkeypatch.setenv('ANTHROPIC_CUSTOM_HEADERS', f'helicone-auth: Bearer {token}')
-    scrub = trace_scrubber('/tmp/source.py', host_credential('claude'))
+    scrub = trace_scrubber('/tmp/source.py', set(host_credential('claude').secrets))
     assert scrub([token, f'Bearer {token}']) == ['[REDACTED]', 'Bearer [REDACTED]']

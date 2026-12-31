@@ -27,6 +27,16 @@ from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, Trace, TraceSt
 from deepgym.traces.checkout import deepgym_checkout
 from deepgym.traces.cli_turns import cli_turns
 
+REFUSED = 'authentication_failed'
+"""What Claude Code names as the ``error`` of a message of its own, and of each try before it, when
+the model API refuses its login."""
+
+
+def is_refusal(event: Mapping[str, JsonValue]) -> bool:
+    """Whether *event* says that the model API refused Claude Code's login: a try, the message
+    after it, or the result of a session that ends with it."""
+    return event.get('error') == REFUSED or event.get('api_error_status') in (401, 403)
+
 
 def own_error(events: Sequence[Mapping[str, JsonValue]]) -> str:
     """Why the session failed in the CLI's own words, '' if it gives no reason: Claude Code's are in
@@ -64,7 +74,9 @@ class Session:
         # CLI exits and store() redacts the stream as one. Redact a window of lines here if
         # that gap ever matters.
         try:
-            for event in redact_json(session_events(line), self._scrub):
+            # A refused login waits for store(): the session can go on with a new one.
+            events = [event for event in session_events(line) if not is_refusal(event)]
+            for event in redact_json(events, self._scrub):
                 self._log.event(event)
                 self._name_model(event)
         except Exception as exc:

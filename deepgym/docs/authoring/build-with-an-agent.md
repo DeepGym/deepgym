@@ -592,9 +592,10 @@ Code trusts, `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`, so it reaches a gateway 
 signed. It passes none of your proxy settings, such as `HTTPS_PROXY`, whose URL can hold a
 password, so a host that reaches its model only through a proxy cannot build yet.
 A stored login is passed
-as its current access token, which the build's Claude Code cannot renew: a build that runs
-past its expiry, or after your own Claude Code has renewed the login, stops with an
-authentication error. For a long build, set
+as its current access token, which the build's Claude Code cannot renew. When your own Claude
+Code renews it meanwhile, a `--headless` build goes on with the new one where it stopped. A
+build in a terminal then stops with an authentication error, and so does any build whose login
+expires while nothing renews it. For a long build, set
 `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or an API key. In a terminal, Claude Code
 starts as on a first run, so it asks you to choose a theme and, if `ANTHROPIC_API_KEY` is set,
 whether to use it. Choose Yes: No is marked. Its security notes then wait for Enter.
@@ -717,7 +718,10 @@ access to your files and credentials. Use this option only with trusted code.
 
 In headless mode, DeepGym saves the CLI's stdout events as an ungraded authoring trace.
 Open it with "Open session trace" on the build's page in the DeepGym UI; the list of
-traces leaves it out. Events can contain source data and tool output. DeepGym redacts
+traces leaves it out. If the login was renewed meanwhile, a line there says so in place of the
+refused request. The last row, "Session ended", then gives the turns, time and tokens since that
+line, and the cost of the whole session.
+Events can contain source data and tool output. DeepGym redacts
 the supplied key, including its base64, hex and percent-encoded forms and copies split
 over lines or strings, and the source URL's query and fragment. It also redacts values
 that look like credentials: known token prefixes, URL passwords, private keys, values

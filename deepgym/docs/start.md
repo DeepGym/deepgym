@@ -68,8 +68,8 @@ and each `qa` goes without `--mode docker`. The grader then runs on your own mac
 
 **You build with the Claude Code or Codex that you already have** (`--agent codex`), and step 4 measures
 with that Claude Code too: it is asked once per attempt, without tools ([how][measure]). If your login
-expires during a build, or another Claude Code on this machine renews it, the build ends and you have to
-start it again. A token from `claude setup-token`, set as `CLAUDE_CODE_OAUTH_TOKEN`, avoids that
+expires during a build and no other Claude Code on this machine renews it, the build ends and you have
+to start it again. A token from `claude setup-token`, set as `CLAUDE_CODE_OAUTH_TOKEN`, avoids that
 ([more][login]). If an API key is set in your terminal, the build and step 4 both take it, and the
 provider bills it. Codex can't run without its shell, so with Codex alone step 4 needs an API key.
 

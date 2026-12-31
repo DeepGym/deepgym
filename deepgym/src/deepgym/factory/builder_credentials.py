@@ -96,9 +96,9 @@ _VERTEX = (
 )
 _RENEW_CLAUDE = (
     "It signed in with a copy of this machine's Claude Code login, which it cannot renew. If that "
-    'login was refused, Claude Code renewed it here meanwhile, or it was revoked: run the command '
-    'again. For long sessions, set CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, or '
-    'ANTHROPIC_API_KEY.'
+    'login was refused, it has expired, or it was renewed or revoked meanwhile: start `claude`, '
+    'which renews it or asks you to sign in, and run the command again. For long sessions, set '
+    'CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, or ANTHROPIC_API_KEY.'
 )
 _RENEW_CODEX = (
     "It signed in with a copy of Codex's saved ChatGPT login on this machine, which it cannot "
@@ -260,9 +260,9 @@ def authoring_env(
     return child
 
 
-def trace_scrubber(source: str, credential: HostCredential) -> Scrub:
-    """Hide the host's credential, the source's query and fragment, and secret-looking values."""
-    secrets = set(credential.secrets)
+def trace_scrubber(source: str, secrets: set[str]) -> Scrub:
+    """Hide the *secrets*, the source's query and fragment, which it adds to them, and
+    secret-looking values. One that is added to the *secrets* later is hidden from then on."""
     url = urlsplit(source)
     clean = source
     if url.scheme in {'http', 'https'}:

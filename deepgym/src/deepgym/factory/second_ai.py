@@ -191,7 +191,7 @@ def _run(session: BlindSession, record: Path, say: Callable[[str], None]) -> tup
     """Run the session, and keep what it does in *record*, without the login: each event as it
     comes, and all of them at the end. Its last words go beside it. Return its model, and why it
     ended if that was an error."""
-    scrub = trace_scrubber(str(session.workspace), session.credential)
+    scrub = trace_scrubber(str(session.workspace), set(session.credential.secrets))
     with (
         session.locked(session.credential) as (argv, env),
         record.open('w', encoding='utf-8') as kept,

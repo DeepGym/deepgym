@@ -25,8 +25,10 @@ such as a gateway's page or a response without its token usage), when the provid
 down the account (its key, its credit, a spend limit), or when it refused the task before
 any model output of a Claude Code run,
 `setup_error` when the harness never started the model (its CLI failed its version check, on
-the agent's first action: see [CLI isolation](#cli-isolation-and-its-exposure)) or its first
-model call failed in any other way (see below), and
+the agent's first action: see [CLI isolation](#cli-isolation-and-its-exposure)), its first
+model call failed in any other way (see below) or the model's server did not keep a response
+that an OpenAI agent goes on from (see
+[Servers that keep no responses](#servers-that-keep-no-responses)), and
 `model_mismatch` when a CLI agent's reply came from another model than the one requested
 and nothing the policy did can be behind that (see
 [Which model answered](#which-model-answered)). The
@@ -343,6 +345,37 @@ structured provider codes use `provider_error`. A failure with a message only, o
 unknown code, is read for the HTTP status its message names or stands for, or the refused
 account it names, as described near the top of this page; any other message remains
 `error`, whatever its prose. Evidence and fixture limits are recorded in `tests/agents/fixtures/README.md`.
+
+### Servers that keep no responses
+
+The OpenAI computer and API tool agents send only what is new in each request and name the
+response it goes on from (`previous_response_id`). So the model's server has to keep its
+responses. OpenAI does, unless your organization has zero data retention.
+
+vLLM and SGLang keep none unless you turn that on, and llama.cpp, Ollama and OpenRouter never do.
+vLLM's own store (`VLLM_ENABLE_RESPONSES_API_STORE`) is not enough: in 0.36.0 it leaves out the
+commands that the model wrote. Put LiteLLM in front of these servers instead (tried with 1.116.0).
+For models that are not OpenAI's, it keeps the whole conversation if it has all of these:
+
+- a database
+- `store_prompts_in_spend_logs: true` in `general_settings`
+- `use_chat_completions_api: true` for the model
+- the environment variable `MAX_STRING_LENGTH_PROMPT_IN_DB=1000000000`, since it otherwise keeps only
+  2,048 characters of each text, and the model sees a long task or output with a gap in it
+
+A server that refuses a request because it did not keep the last response ends the run as
+`setup_error` at whatever turn, with no verdict, and `error` starts with
+`The model's server did not keep its last response`. A 404 after the first turn counts as this
+refusal too. Any other refusal then keeps its ending.
+
+Some servers do not refuse it. LiteLLM without a database did not before 1.113.0 (seen with 1.80.0,
+1.105.0 and 1.112.0), nor does Ollama (0.40.0). From the second request on, their model no longer
+sees the task, and the run is scored all the same.
+
+DeepGym warns, once for each model, if the server counts fewer input tokens for a later request
+than for the first one. The scores stay as they are, since that is a sign and no proof: a server
+can keep the conversation and count only the tokens that it had not read before. Nor does the
+warning catch every such run: the count does not fall if each tool output is longer than the task.
 
 ## API tool agents
 

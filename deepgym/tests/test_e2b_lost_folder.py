@@ -41,7 +41,7 @@ def test_the_line_that_brings_it_back_is_named_once(
         said.append(message % values)
 
     monkeypatch.setattr(images.logger, 'warning', slowly)
-    monkeypatch.setattr(images, '_said', {})
+    monkeypatch.setattr('deepgym.error_text._warned', {})
     registry.workdir = folder
 
     for text in (dockerfile, dockerfile.replace('python', 'team/python')):

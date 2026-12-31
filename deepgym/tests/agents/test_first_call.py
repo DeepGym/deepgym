@@ -45,7 +45,8 @@ FIRST = {
 def test_an_agents_refused_request_is_scored_only_after_a_reply(
     status: int, kind: str, later: bool, app: App, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A model name that the provider does not know (404), a prompt too long for the model."""
+    """A model name that the provider does not know (404), a prompt too long for the model. After a
+    reply, an agent of OpenAI's names it, and a 404 is about that (test_response_not_kept.py)."""
 
     def respond(httpx, index):
         if later and index == 0:
@@ -57,19 +58,21 @@ def test_an_agents_refused_request_is_scored_only_after_a_reply(
     _install(monkeypatch, kind.split()[0], respond)
     result, judged = _run(kind, app)
 
+    scored = later and not (status == 404 and kind.startswith('openai'))
     assert (result.termination_reason, judged) == (
-        ('error', True) if later else ('setup_error', False)
+        ('error', True) if scored else ('setup_error', False)
     )
     assert 'No such model.' in (result.error or '')
 
 
+@pytest.mark.parametrize('status', [400, 404])
 @pytest.mark.parametrize('kind', ['openai', 'anthropic'])
 def test_a_step_before_the_run_counts_as_an_output(
-    kind: str, monkeypatch: pytest.MonkeyPatch
+    kind: str, status: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """What the policy did earlier in the session may be why."""
     error = {'error': {'type': 'x', 'message': 'No.'}}
-    _install(monkeypatch, kind, lambda httpx, _: httpx.Response(400, json=error))
+    _install(monkeypatch, kind, lambda httpx, _: httpx.Response(status, json=error))
     session = FakeSession()
     session.step(Action(action_type='click', x=1, y=2))
     agent = {'openai': OpenAIComputerAgent, 'anthropic': AnthropicComputerAgent}[kind]('test')

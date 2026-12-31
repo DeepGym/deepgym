@@ -29,6 +29,7 @@ from deepgym.agents.base import (
     Cost,
     TokenPrices,
 )
+from deepgym.agents.kept_responses import FirstInput
 from deepgym.agents.providers import (
     ANTHROPIC_MAX_TOKENS,
     OWN_STOPS,
@@ -223,6 +224,7 @@ class OpenAIToolAgent:
             {'role': 'user', 'content': [{'type': 'input_text', 'text': episode.prompt}]}
         ]
         previous: str | None = None
+        first = FirstInput(self.model)
         client = openai.OpenAI(max_retries=SDK_RETRIES)
         try:
             while True:
@@ -251,6 +253,7 @@ class OpenAIToolAgent:
                     return episode.result(incomplete[0], error=incomplete[1])
                 episode.answered = True
                 account(tracker, response.get('usage'), self.prices, 'openai')
+                first.compare(response)
                 if tracker.cut_at_output_limit(
                     (response.get('incomplete_details') or {}).get('reason')
                 ):

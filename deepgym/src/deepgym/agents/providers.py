@@ -27,6 +27,7 @@ from deepgym.agents.base import (
     provider_failed,
     safety_block,
 )
+from deepgym.agents.kept_responses import RESPONSE_NOT_KEPT, response_not_kept
 from deepgym.agents.openai_effort import OpenAIMaximum
 from deepgym.json_reading import whole_json, whole_text
 
@@ -461,6 +462,9 @@ def openai_failed(
     why = f'OpenAI {api_error(exc)}'
     if summary and summary_refused(exc):
         return 'setup_error', why
+    # Only a request after the first reply names a response.
+    if tracker.served_models and response_not_kept(exc, why):
+        return 'setup_error', f'{RESPONSE_NOT_KEPT} ({why})'
     reason = tracker.failure(exc)
     # The code decides, not the status: a 403 is not always about the account.
     if reason != 'time_budget' and openai_blocked(exc):

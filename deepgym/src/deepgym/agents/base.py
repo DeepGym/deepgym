@@ -38,7 +38,8 @@ TerminationReason = Literal[
 ]
 """Why an agent stopped. ``provider_error`` (the model or sandbox provider, or the network,
 failed), ``setup_error`` (the harness never started the model: its CLI missing or
-refused) and ``model_mismatch`` (a CLI named another model than the one requested as the
+refused; or the model's server did not keep the response that a request goes on from) and
+``model_mismatch`` (a CLI named another model than the one requested as the
 author of a reply, where the policy can't be behind that: see
 :meth:`~deepgym.agents.cli_events.CliEvents.finish`) are nothing the requested policy did,
 so the episode gets no verdict (see

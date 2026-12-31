@@ -1,0 +1,3 @@
+### Fixed
+
+- **A session with `openai-tool` or `openai-computer` no longer counts as the model's 0 if a gateway or a server of your own did not keep the model's last response.** These agents send only what is new and name the response before it. vLLM, SGLang, llama.cpp, OpenRouter and LiteLLM since 1.113.0 without a database refuse that, and `deepgym screen` called each such attempt not solved. Now it has no verdict, and the reason says what to do. In an older report, such an attempt's `details` name the previous response. Ollama and older versions of LiteLLM do not refuse, so those runs are still scored. [What to do](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/agent-harnesses.md#servers-that-keep-no-responses).

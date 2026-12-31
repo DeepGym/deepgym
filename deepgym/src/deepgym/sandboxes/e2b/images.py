@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 from uuid import uuid4
 
+from deepgym.error_text import warn_once
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
 from deepgym.sandboxes import open_now
 from deepgym.sandboxes.availability import provider_api
@@ -86,8 +87,6 @@ class _Recording(NamedTuple):
     logs: list[str]
 
 
-_said: dict[tuple[str, ...], object] = {}
-"""What :func:`_warn_once` has said."""
 # What record_builds fills in this context, if anything.
 _recording: ContextVar[_Recording | None] = ContextVar('_recording', default=None)
 
@@ -266,13 +265,6 @@ def _ready_build(
     return _build(template, '\0'.join((digest, *steps)), resources, image)
 
 
-def _warn_once(message: str, *values: str) -> None:
-    """Say it once in this process, however many runs build the same file at once."""
-    mine = object()
-    if _said.setdefault((message, *values), mine) is mine:  # atomic
-        logger.warning(message, *values)
-
-
 def image_template(
     image: str, resources: SandboxResources = SandboxResources()
 ) -> tuple[str, str | None]:
@@ -304,11 +296,11 @@ def build_context(
     pinned, folder, user = resolve_image(stage[1])
     user = dockerfile_user(headers, user)
     if folder not in (None, '/') and not _WORKDIR.search(headers):
-        _warn_once(_LOST_FOLDER, stage[1], folder, folder)
+        warn_once(logger, _LOST_FOLDER, stage[1], folder, folder)
     definition = source[: stage.start(1)] + pinned + source[stage.end(1) :]
     definition, env, build_args, misread = written_out(definition, image_env(stage[1]))
     for instruction in misread:
-        _warn_once(_MISREAD, instruction)
+        warn_once(logger, _MISREAD, instruction)
     template = Template(file_context_path=context).from_dockerfile(definition)
     digest = f'{definition}\0{context_digest(context)}'
     keep_env = record(env, build_args, no_greeting=NO_GREETING in definition)

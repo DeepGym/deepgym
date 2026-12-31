@@ -60,9 +60,10 @@ NO_VERDICT_REASONS: dict[str, str] = {
         'output) the task. So the episode was not graded.'
     ),
     'setup_error': (
-        "The model never started: the agent's CLI was missing or refused to run, or the first "
-        'request to the model failed (for a bad model name or header, for example), so there '
-        'was nothing to grade.'
+        "The setup stopped the run, so it was not graded: the agent's CLI was missing or refused "
+        'to run, the first request to the model failed (for a bad model name or header, for '
+        "example), or the model's server did not keep the response that the next request goes on "
+        'from.'
     ),
     'login_limit': (
         'The login that the model was asked with had reached its limit, so there was no answer '
@@ -173,8 +174,9 @@ TERMINATION_WORDS: dict[TerminationReason, str] = {
         'turned down the account or (before any model output) the task, so the agent stopped.'
     ),
     'setup_error': (
-        "The model never started: the agent's CLI was missing or refused to run, or the first "
-        'request to the model failed (for a bad model name or header, for example).'
+        'The setup stopped the agent: its CLI was missing or refused to run, the first request to '
+        "the model failed (for a bad model name or header, for example), or the model's server did "
+        'not keep the response that the next request goes on from.'
     ),
     'output_limit': (
         'The run was cut short at an output limit: the reply of an agent that asks the model '

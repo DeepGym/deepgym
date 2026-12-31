@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import traceback
 
 from deepgym.case_text import without_numbers
+
+_warned: dict[tuple[str, ...], object] = {}
+"""What :func:`warn_once` has said."""
 
 
 def error_text(exc: BaseException) -> str:
@@ -19,6 +23,13 @@ def once(said: str, told: set[str]) -> str:
         return said.partition('\n')[0]
     told.add(like)
     return said
+
+
+def warn_once(logger: logging.Logger, message: str, *values: str) -> None:
+    """Log a warning once in this process, however many runs find the same at once."""
+    mine = object()
+    if _warned.setdefault((message, *values), mine) is mine:  # atomic
+        logger.warning(message, *values)
 
 
 def error_trace() -> str:

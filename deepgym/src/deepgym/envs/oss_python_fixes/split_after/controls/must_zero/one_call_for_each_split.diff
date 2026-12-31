@@ -1,0 +1,19 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -1391,10 +1391,12 @@
+         if pred(item) and buf:
+             yield buf
+             if maxsplit == 1:
+-                yield list(it)
++                buf = list(it)
++                if buf:
++                    yield buf
+                 return
+-            buf = []
+-            maxsplit -= 1
++            yield from split_after(it, pred, maxsplit - 1)
++            return
+     if buf:
+         yield buf
+ 

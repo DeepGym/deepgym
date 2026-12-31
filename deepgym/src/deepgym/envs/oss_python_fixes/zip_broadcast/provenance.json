@@ -926,7 +926,11 @@
     "generated-868",
     "generated-869",
     "generated-870",
-    "generated-871"
+    "generated-871",
+    "generated-872",
+    "generated-873",
+    "generated-874",
+    "generated-875"
   ],
   "fail_to_pass": [
     "test_strict-36",
@@ -952,8 +956,8 @@
   ],
   "hidden_cases": {
     "seed": 0,
-    "candidates": 398,
-    "kept": 398
+    "candidates": 402,
+    "kept": 402
   },
   "upstream_exclusions": {
     "CallbackIterTests.test_abort": "passes only if the test sets the abort flag within about 0.2 s of wall time after reading the first item, which a loaded machine missed; test_partial_consumption still checks leaving callback_iter early",

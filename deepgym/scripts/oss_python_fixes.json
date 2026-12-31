@@ -28,7 +28,7 @@
       "report_examples": [
         "test_max_split-7"
       ],
-      "task_note": "`split_after` must still yield each list before it reads the next item. Once `maxsplit` is reached, it must not call `pred` again."
+      "task_note": "`split_after` must still yield each list before it reads the next item. Once `maxsplit` is reached, it must not call `pred` again. If `pred` raises an error, even a `StopIteration`, the caller must get an error too."
     },
     {
       "slug": "zip_broadcast",
@@ -169,7 +169,7 @@
       "report_examples": [
         "report_example-11"
       ],
-      "task_note": "Incomparable items may also be unhashable, such as a list beside a number."
+      "task_note": "Incomparable items may also be unhashable, such as a list beside a number. For items that can be sorted, an equal one must still not take another's place: `[1, True]` gives `(1, True)`, not `(1, 1)`."
     },
     {
       "slug": "inexact_range",

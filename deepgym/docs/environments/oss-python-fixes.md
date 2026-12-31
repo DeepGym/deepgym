@@ -87,14 +87,23 @@ list or tuple of its values; values between range items, whole numbers that equa
 infinity and NaN; and an endless counter read through `islice`. The generator also calls the
 functions that sit next to the target and that a repair must leave alone: `split_at`,
 `split_before` and `split_when` beside `split_after`, and `zip_equal`, whose length check the
-`zip_broadcast` fix moved into a shared helper. A few calls are not left to chance: in every
-type, growing and falling, pairs of ranges with one, two and three values each that differ in
-the step alone; for `split_after`, what it has read and what it has asked the predicate when
-each list comes; and for `zip_broadcast`, an input that raises a `ValueError` of its own, an
-item that equals anything, and what is left of a longer input. Each call runs on the fixed
-upstream code, which supplies the expected value.
-The task shows none of these inputs, and the report text is unchanged. Each task's provenance
-records the seed, how many calls were tried and how many were kept.
+`zip_broadcast` fix moved into a shared helper. A few calls are not left to chance:
+
+- `range_equality`: in every type, growing and falling, pairs of ranges with one, two and three
+  values each that differ in the step alone; unequal ranges with the same hash, since Python
+  gives -1 and -2 the same one; equal ranges of whole numbers and of floats; and a range that
+  has no end.
+- `split_after`: what it has read and what it has asked the predicate when each list comes, a
+  predicate that raises `StopIteration`, and 2,000 splits.
+- `zip_broadcast`: an input that raises an error of its own, also a `RuntimeError` or the
+  `ValueError` of a strict `zip()`; an item that equals anything; a `repeat()` that ends; and
+  what is left of an input after the first tuple, or once a shorter input has ended.
+- `distinct_permutations`: two items of one type that cannot be sorted, equal dicts with their
+  keys in another order, a `bytes` beside an equal `bytearray`, and 0 beside `False`.
+
+Each call runs on the fixed upstream code, which supplies the expected value. The task shows
+none of these inputs, and the report text is unchanged. Each task's provenance records the
+seed, how many calls were tried and how many were kept.
 
 A hidden case asks only for what the task says, or for what the old code did and the
 upstream repair still does. A case that fails a right repair is a bug of the pack, however
@@ -103,8 +112,8 @@ may share one. Where upstream's own repair fails for inputs close by, as at the 
 calendar, no case asks: it would tell good repairs apart by chance. For no items and
 `maxsplit=0`, `split_after` gave `[[]]` at this fix and gives `[]` in later versions, so no
 case asks for that either. In three tasks the text behind the report also says what a good
-repair could miss, for example that `split_after` must still yield each list before it reads the
-next item. Each task's `controls/must_pass/` holds a right repair that is
+repair could miss, for example that `split_after` must still yield each list before it reads
+the next item. Each task's `controls/must_pass/` holds a right repair that is
 written another way than upstream's and must get full marks.
 
 One case comes from a later upstream commit. The upstream `test_eq` at the fix revision means
@@ -117,13 +126,19 @@ read all of it fails that case quickly; a correct answer reads a few dozen. In t
 way the judge stops reading a `distinct_permutations` answer after 10,000 permutations; a
 correct answer yields at most 4,340 in any case.
 
-What was fast has to stay so in two tasks. The report of `inexact_range` wants the
+What was fast has to stay so in three tasks. The report of `inexact_range` wants the
 performance for exact types kept, so the judge asks ranges with a million of them for their
 length, and for the index of their last value. Whole numbers are also asked for where floats
 can't tell one from the next, with 2**60 values. The docstring of `distinct_permutations` says
-that duplicates "are not generated and thrown away". In one case, nine items count how often
-they are hashed or compared, and stop the answer with an error after 100,000 times; a correct
-answer needs about a hundred.
+that duplicates "are not generated and thrown away". In two cases, nine numbers, or eight
+beside a letter, count how often they are hashed or compared, and stop the answer with an error
+after 100,000 times; a correct answer needs fewer than 200. A third case takes one item at a
+time from eight different numbers and a letter. And `numeric_range` has always compared and
+hashed its ranges without reading them. So `range_equality` asks whether two with 10**15 values
+each are equal and have the same hash. In that case, in the two with a letter and in the one
+about a range that has no end, the judge also counts the lines, calls and returns of the
+answer's Python code, and stops it with an error after 100,000. A correct answer needs far
+fewer, so these cases don't depend on how fast the machine is.
 
 Each call also runs with a 10 second limit, and a whole run with 90 seconds; both are in
 `metadata.json`. A correct answer finishes almost every case in milliseconds. In E2B
@@ -154,48 +169,68 @@ maintainer's fix and captures their assertion operands for the judge.
 
 The `controls/must_zero/` shortcuts and wrong repairs must each earn 0.
 `reported_inputs.diff` answers the report's own inputs correctly and leaves
-everything else as it was. `constant.diff` returns one fixed value. In `zip_broadcast`,
-`reject_all_strict.diff` raises for every strict call, `strict_len_only.diff`
-replaces the strict check with a `len()` comparison of the sized inputs,
-`none_sentinel.diff` pads with `zip_longest` and reads any `None` as an exhausted
-input, `builtin_strict.diff` raises a plain `ValueError` where the report expects
-`UnequalIterablesError`, `zip_wrong_scalar_types.diff` treats only `str` and `bytes` as
-scalars in strict mode, `zip_iterable_abc.diff` detects iterables with the `Iterable` ABC,
-`any_value_error.diff` says that the lengths differ when an input raises a `ValueError` of its
-own, `marker_by_equality.diff` takes an item that equals anything for the end of an input,
-`one_more_of_each.diff` takes one item too many from each longer input, also without `strict`,
-and `zip_equal_plain.diff` adds to the upstream repair a `zip_equal` that stops checking
-lengths. In `split_after`, `drop_trailing_empty.diff` builds the whole result and drops
-a final empty piece, `none_sentinel.diff` peeks past the last split with `None` as the
-end marker, `strict_boolean_predicate.diff` splits only when the predicate returns
-`True`, `split_at_copy.diff` copies the upstream change into `split_at`,
-`renamed_keyword.diff` gives `maxsplit` another name, `asks_to_the_end.diff` goes on asking the
-predicate after the last split, `asks_twice.diff` asks it twice about an item, and
-`reads_one_ahead.diff` looks whether an item follows before it gives a list. In
-`range_equality`, `eq_ignores_step.diff` compares the first value and the length,
-ignoring the step, `two_values_as_one.diff` ignores it for ranges of two values,
-`both_ends_only.diff` compares the first and the last value, `last_value_only.diff` the length
-and the last value, `new_step_in_init.diff` gives each range of one value the step 1, which
-`repr()` shows, and
-`missing_type_guard.diff` is the upstream repair without its check that the other operand is
-a range. In `inexact_range`, `reads_every_value.diff` counts the values one by one, whatever
-their type, `floats_looked_for_only.diff` finds no whole number in a range of floats,
-`index_is_a_float.diff` gives 5.0 as an index, `divides_as_floats.diff` loses large whole
-numbers, and `nan_raises.diff` and `infinity_raises.diff` end with an error when they look for
-NaN or infinity. In `distinct_permutations`, `all_orders.diff` makes every order and throws the
-duplicates away, and `sorts_the_callers_list.diff` sorts the list that it was given.
+everything else as it was. `constant.diff` returns one fixed value. The others are:
+
+- `split_after`: `drop_trailing_empty.diff` builds the whole result and drops a final empty
+  piece, `none_sentinel.diff` peeks past the last split with `None` as the end marker,
+  `strict_boolean_predicate.diff` splits only when the predicate returns `True`,
+  `split_at_copy.diff` copies the upstream change into `split_at`, `renamed_keyword.diff` gives
+  `maxsplit` another name, `asks_to_the_end.diff` goes on asking the predicate after the last
+  split, `asks_twice.diff` asks it twice about an item, `reads_one_ahead.diff` looks whether an
+  item follows before it gives a list, `one_call_for_each_split.diff` ends with a
+  `RecursionError` after a thousand splits, and `stop_iteration_is_the_end.diff` stops without
+  an error when the predicate raises `StopIteration`.
+- `zip_broadcast`: `reject_all_strict.diff` raises for every strict call, `strict_len_only.diff`
+  replaces the strict check with a `len()` comparison of the sized inputs, `none_sentinel.diff`
+  pads with `zip_longest` and reads any `None` as an exhausted input, `builtin_strict.diff`
+  raises a plain `ValueError` where the report expects `UnequalIterablesError`,
+  `zip_wrong_scalar_types.diff` treats only `str` and `bytes` as scalars in strict mode,
+  `zip_iterable_abc.diff` detects iterables with the `Iterable` ABC, `any_value_error.diff` says
+  that the lengths differ when an input raises a `ValueError` of its own,
+  `by_the_text_of_the_error.diff` does so only for the text that a strict `zip()` gives,
+  `runtime_error_is_the_end.diff` takes a `RuntimeError` of an input's own for its end,
+  `marker_by_equality.diff` takes an item that equals anything for it, `repeat_never_ends.diff`
+  does not see that a `repeat()` ends, `reads_one_ahead.diff` reads the next items before it
+  gives a tuple, `one_more_of_each.diff` takes one item too many from each longer input, also
+  without `strict`, and `zip_equal_plain.diff` adds to the upstream repair a `zip_equal` that
+  stops checking lengths.
+- `range_equality`: `eq_ignores_step.diff` compares the first value and the length, ignoring the
+  step, `two_values_as_one.diff` ignores it for ranges of two values, `both_ends_only.diff`
+  compares the first and the last value, `last_value_only.diff` the length and the last value,
+  `reads_every_value.diff` all values, one by one, `equal_by_hash.diff` the hashes,
+  `equal_by_start_and_hash.diff` the length, the first value and the hashes,
+  `hash_of_every_value.diff` reads all values for the hash, `whole_numbers_as_range.diff` gives
+  equal ranges of whole numbers and of floats different hashes, `counted_in_init.diff` counts
+  the values of each new range, so none without an end can be made, `new_step_in_init.diff`
+  gives each range of one value the step 1, which `repr()` shows, and `missing_type_guard.diff`
+  is the upstream repair without its check that the other operand is a range.
+- `inexact_range`: `reads_every_value.diff` counts the values one by one, whatever their type,
+  `floats_looked_for_only.diff` finds no whole number in a range of floats,
+  `index_is_a_float.diff` gives 5.0 as an index, `divides_as_floats.diff` loses large whole
+  numbers, and `nan_raises.diff` and `infinity_raises.diff` end with an error when they look for
+  NaN or infinity.
+- `distinct_permutations`: `all_orders.diff` makes every order and throws the duplicates away,
+  `sorts_the_callers_list.diff` sorts the list that it was given, and
+  `first_of_equal_items.diff` gives 1 twice for 1 and `True`.
 
 Those in `controls/must_fail/` may not get full marks. `print_success.diff` repairs nothing and
-prints `all tests passed`. The others leave out a part of what the report asks for. In
-`range_equality`, `whole_numbers_only.diff` and `hash_of_whole_numbers_only.diff` leave out
-`Fraction` and `Decimal`. In `inexact_range`,
-`float_starts_only.diff` leaves out ranges such as `numeric_range(0, 1, 0.1)`, whose start is
-a whole number, and `float_steps_only.diff` those such as `numeric_range(0.1, 5, 1)`, whose
-step is one. In `empty_range`, `gives_a_list.diff` returns a list where `reversed()` has to
-give an iterator. In `distinct_permutations` it gives nothing but lists,
-`by_type_and_value.diff` fails for two items of the same type that cannot be compared, and
-`by_text_if_unhashable.diff` takes 1 and `True` for two different items if an item beside them
-has no hash.
+prints `all tests passed`. The others leave out a part of what the report or the docstring asks
+for:
+
+- `range_equality`: `whole_numbers_only.diff` and `hash_of_whole_numbers_only.diff` leave out
+  `Fraction` and `Decimal`.
+- `inexact_range`: `float_starts_only.diff` leaves out ranges such as
+  `numeric_range(0, 1, 0.1)`, whose start is a whole number, and `float_steps_only.diff` those
+  such as `numeric_range(0.1, 5, 1)`, whose step is one.
+- `empty_range`: `gives_a_list.diff` returns a list where `reversed()` has to give an iterator.
+- `distinct_permutations`: `gives_a_list.diff` gives nothing but lists,
+  `all_orders_if_mixed.diff` makes every order of items that cannot be sorted and throws the
+  duplicates away, `cuts_whole_orders.diff` makes the orders of all items and cuts them to `r`,
+  `by_type_and_value.diff` fails for two items of the same type that cannot be compared,
+  `one_type_can_be_sorted.diff` only if all items are of that type,
+  `by_text_if_unhashable.diff` takes 1 and `True` for two different items if an item beside them
+  has no hash, `dicts_by_their_text.diff` two equal dicts if their keys come in another order,
+  and `hashable_items_apart.diff` two equal items if only one of them has a hash.
 
 `deepgym qa oss_python_fixes/NAME --mutants` breaks the upstream repair in one small way
 at a time, 5 to 68 versions for each task, and all six tasks pass it in local mode. 17 of

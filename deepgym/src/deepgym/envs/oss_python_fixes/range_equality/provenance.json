@@ -1075,7 +1075,13 @@
     "generated-1020",
     "generated-1021",
     "generated-1022",
-    "test_eq-itself-1023"
+    "generated-1023",
+    "generated-1024",
+    "generated-1025",
+    "generated-1026",
+    "generated-1027",
+    "generated-1028",
+    "test_eq-itself-1029"
   ],
   "fail_to_pass": [
     "test_eq-7",
@@ -1175,8 +1181,8 @@
   ],
   "hidden_cases": {
     "seed": 0,
-    "candidates": 419,
-    "kept": 419
+    "candidates": 425,
+    "kept": 425
   },
   "upstream_exclusions": {
     "CallbackIterTests.test_abort": "passes only if the test sets the abort flag within about 0.2 s of wall time after reading the first item, which a loaded machine missed; test_partial_consumption still checks leaving callback_iter early",

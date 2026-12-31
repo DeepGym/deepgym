@@ -237,21 +237,58 @@ def _long_ranges(start: object, step: object, shortest: int) -> list:
     return [list(row) for row in rows]
 
 
+def _in_few_steps(read: Callable[[], object], most: int) -> object:
+    # What *read* gives. An answer that takes far too long a way there stops here with an error,
+    # after *most* lines, calls and returns: soon, and at the same place on every machine.
+    import sys
+
+    steps = 0
+
+    def count(*_: object) -> Callable[..., object]:
+        nonlocal steps
+        steps += 1
+        if steps > most:
+            raise RuntimeError(f'took more than {most} steps')
+        return count
+
+    kept = sys.gettrace()
+    sys.settrace(count)
+    try:
+        return read()
+    finally:
+        sys.settrace(kept)
+
+
+def _error_of(read: Callable[[], object]) -> str | None:
+    # The error that *read* ends with, if any.
+    try:
+        read()
+    except Exception as error:
+        return f'{type(error).__name__}: {error}'
+    return None
+
+
 # What a task's adapter does before its first case. No case reads more than 4,340 permutations
 # from a right answer.
 ADAPTER_SETUP = {
-    561: '\n\n' + inspect.getsource(_Same),
+    561: '\n\nfrom itertools import repeat\n\n\n'
+    + '\n\n'.join(map(inspect.getsource, (_Same, _error_of))),
+    658: '\n\n' + inspect.getsource(_error_of),
     832: (
         '\n\n'
         + inspect.getsource(_stopped)
         + '\n\nmi.distinct_permutations = _stopped(mi.distinct_permutations, 10_000)\n\n\n'
-        + inspect.getsource(_counted)
+        + '\n\n'.join(map(inspect.getsource, (_counted, _in_few_steps)))
     ),
     # The checkouts that have the lock tests.
-    **dict.fromkeys((1152, 1214), '\n\n' + inspect.getsource(_lock_test)),
-    1247: '\n\n'.join(
-        ['', *(inspect.getsource(function) for function in (_lock_test, _stopped, _long_ranges))]
-    ),
+    **{
+        issue: '\n\n'.join(['', *map(inspect.getsource, functions)])
+        for issue, functions in {
+            1152: (_lock_test,),
+            1214: (_lock_test, _in_few_steps),
+            1247: (_lock_test, _stopped, _long_ranges),
+        }.items()
+    },
 }
 
 
@@ -676,16 +713,29 @@ _CALLS = {
     832: _permutations_call,
     1247: _inexact_range_call,
 }
-# The calls that each build adds to the drawn ones. Two tasks ask whether what was fast has stayed
+
+
+def _quick(call: str) -> str:
+    """*call*, stopped after 100,000 steps. A right answer needs far fewer."""
+    return f'_in_few_steps(lambda: {call}, 100_000)'
+
+
+# The calls that each build adds to the drawn ones. Three tasks ask whether what was fast has stayed
 # so. The docstring of distinct_permutations says that duplicates "are not generated and thrown
-# away", and the report of inexact_range wants it for exact types.
+# away", the report of inexact_range wants it for exact types, and numeric_range has always
+# compared and hashed its ranges without reading them.
 _FIXED_CALLS = {
     # Each list, with what had been read and what the predicate had been asked by then. It fails for
     # 'a', about which the old code didn't ask it either.
     658: [
         '(lambda read, asked: [_wire([part, read, asked]) for part in mi.split_after('
         "(read.append(x) or x for x in [1, 2, 'a']), lambda x: asked.append(x) or x > 0, "
-        'maxsplit=1)])([], [])'
+        'maxsplit=1)])([], [])',
+        # The docstring sets no limit on the number of splits, so none of them may go deeper.
+        '[len(list(mi.split_after(range(2_000), lambda x: True, most))) for most in (-1, 1_500)]',
+        # A StopIteration that the predicate raises is no end of the input. Any error will do.
+        '(lambda answers: _error_of(lambda: list('
+        'mi.split_after([1, 2, 3], lambda x: next(answers)))))(iter([False])) is not None',
     ],
     561: [
         # Both have two items, so the error is the first one's own.
@@ -694,9 +744,44 @@ _FIXED_CALLS = {
         # zip() stops at the first iterable that has ended, and takes nothing from those behind it.
         "(lambda rest: _wire([list(mi.zip_broadcast([1], rest, 'a')), list(rest)]))"
         '(iter([2, 3, 4]))',
+        # Each tuple comes before the next one is read.
+        '(lambda rest: _wire([next(mi.zip_broadcast(rest, [4, 5, 6], strict=True)), list(rest)]))'
+        '(iter([1, 2, 3]))',
+        # A repeat() that ends is an input like others, and no scalar.
+        '_wire(list(mi.zip_broadcast([1, 2], repeat(0, 3), strict=True)))',
+        # Two more errors of an input's own: of a strict zip(), and of a dict that grows meanwhile.
+        '_wire(list(mi.zip_broadcast(zip([1], [], strict=True), [1], strict=True)))',
+        '(lambda growing: _error_of(lambda: [growing.update({len(growing): 0}) '
+        'for _ in mi.zip_broadcast([1, 2], growing, strict=True)]))({0: 0, 1: 0})',
     ],
-    832: ['_bag(mi.distinct_permutations(_counted([0] * 8 + [1], 100_000)))', *_iterator_calls()],
-    1214: _step_alone_calls(),
+    832: [
+        '_bag(mi.distinct_permutations(_counted([0] * 8 + [1], 100_000)))',
+        *_iterator_calls(),
+        _quick("_bag(mi.distinct_permutations([*_counted([0] * 8, 100_000), 'a']))"),
+        _quick("_bag(mi.distinct_permutations([*range(8), 'a'], 1))"),  # nine of 9! orders
+        # Two items of one type can be impossible to sort too.
+        *(
+            f'sorted(map(repr, mi.distinct_permutations({items})))'
+            for items in ("[{'a': 1}, {'a': 2}]", "[(1,), ('a',)]", '[1j, 2j]')
+        ),
+        # Equal items: two dicts with their keys in another order, and one with a hash beside one
+        # without. How many orders there are is enough, as it is open which of them comes first.
+        "len(list(mi.distinct_permutations([{'a': 1, 'b': 2}, {'b': 2, 'a': 1}])))",
+        "len(list(mi.distinct_permutations([b'a', bytearray(b'a'), 0])))",
+        # Both of two equal items that can be sorted are there, as before.
+        '[sorted(type(item).__name__ for item in row) '
+        'for row in mi.distinct_permutations([0, False])]',
+    ],
+    1214: [
+        *_step_alone_calls(),
+        # Unequal ranges with one hash, as -1 and -2 have one: they are the values, then the steps.
+        _compared([(-1, 0), (-2, -1)]),
+        _compared([(0, -2, -1), (0, -4, -2)]),
+        _compared([(2, -1, -1), (2, -1, -2)]),
+        _compared([(3,), (3.0,)]),  # Equal ranges with numbers of two types have one hash.
+        _quick(_compared([(10**15,), (0, 10**15, 1)])),
+        _quick("_wire(list(islice(mi.numeric_range(0, float('inf')), 3)))"),  # It has no end.
+    ],
     1247: [
         *(
             f'_long_ranges({_spell(zero)}, {_spell(unit)}, 10**6)'
@@ -962,6 +1047,22 @@ REPAIR_VARIANTS = {
             '        buf.append(item)\n        if pred(item) and buf:\n',
             '        buf.append(item)\n        if pred(item) and pred(item):\n',
         ),
+        # Calls itself for each split, and so gets no further than a thousand of them.
+        'one_call_for_each_split.diff': (
+            '                buf = list(it)\n                if buf:\n'
+            '                    yield buf\n                return\n'
+            '            buf = []\n            maxsplit -= 1\n',
+            '                buf = list(it)\n                if buf:\n'
+            '                    yield buf\n                return\n'
+            '            yield from split_after(it, pred, maxsplit - 1)\n            return\n',
+        ),
+        # Takes a StopIteration of the predicate's own for the end of the input.
+        'stop_iteration_is_the_end.diff': (
+            '    for item in it:\n        buf.append(item)\n        if pred(item) and buf:\n',
+            '    while True:\n        try:\n            item = next(it)\n'
+            '            buf.append(item)\n            last = pred(item)\n'
+            '        except StopIteration:\n            break\n        if last and buf:\n',
+        ),
         # Looks whether an item follows before it gives a list.
         'reads_one_ahead.diff': (
             '    it = iter(iterable)\n    for item in it:\n        buf.append(item)\n'
@@ -983,6 +1084,43 @@ REPAIR_VARIANTS = {
             '        except ValueError as error:\n'
             '            raise UnequalIterablesError from error\n\n'
             '    for item in rows():\n',
+        ),
+        # Knows the errors of its own zip() by their text, which an input that is a strict zip() has
+        # too.
+        'by_the_text_of_the_error.diff': (
+            '    zipper = _zip_equal if strict else zip\n    for item in zipper(*iterables):\n',
+            '    def rows():\n        try:\n            yield from zip(*iterables, strict=strict)\n'
+            '        except ValueError as error:\n'
+            "            if str(error).startswith('zip() argument'):\n"
+            '                raise UnequalIterablesError from error\n            raise\n\n'
+            '    for item in rows():\n',
+        ),
+        # Takes a RuntimeError of an input's own for the end of that input.
+        'runtime_error_is_the_end.diff': (
+            '    zipper = _zip_equal if strict else zip\n    for item in zipper(*iterables):\n',
+            '    def rows():\n        try:\n'
+            '            yield from (_zip_equal if strict else zip)(*iterables)\n'
+            '        except RuntimeError:\n            return\n\n'
+            '    for item in rows():\n',
+        ),
+        # Takes each repeat() for a scalar, also one of the caller's that ends.
+        'repeat_never_ends.diff': (
+            '    zipper = _zip_equal if strict else zip\n    for item in zipper(*iterables):\n',
+            '    def rows():\n        while True:\n'
+            '            row = [next(it, _marker) for it in iterables]\n'
+            '            ended = [\n                item is _marker\n'
+            '                for item, it in zip(row, iterables)\n'
+            '                if not isinstance(it, repeat)\n            ]\n'
+            '            if all(ended):\n                return\n'
+            '            if any(ended):\n                raise UnequalIterablesError\n'
+            '            yield row\n\n'
+            '    for item in rows() if strict else zip(*iterables):\n',
+        ),
+        # Reads the next items before it gives a tuple.
+        'reads_one_ahead.diff': (
+            '    zipper = _zip_equal if strict else zip\n    for item in zipper(*iterables):\n',
+            '    rows = peekable((_zip_equal if strict else zip)(*iterables))\n'
+            '    for item in rows:\n        rows.peek(None)\n',
         ),
         # `in` compares with ==, so an item that equals anything passes for the marker.
         'marker_by_equality.diff': (
@@ -1032,6 +1170,47 @@ REPAIR_VARIANTS = {
             '        return self._step == other._step\n',
             '        return self[-1] == other[-1]\n',
         ),
+        # Compares the values one by one, however many there are.
+        'reads_every_value.diff': (
+            '        if self._start != other._start:\n            return False\n\n'
+            '        if len_self == 1:\n            return True\n\n'
+            '        return self._step == other._step\n',
+            '        return all(mine == yours for mine, yours in zip(self, other))\n',
+        ),
+        # Hashes the values, however many there are.
+        'hash_of_every_value.diff': (
+            '        if len_self == 1:\n            return hash((len_self, self._start, None))\n'
+            '        return hash((len_self, self._start, self._step))\n',
+            '        return hash(tuple(self))\n',
+        ),
+        # Takes two ranges for equal if their hashes are.
+        'equal_by_hash.diff': (
+            '        if self._start != other._start:\n            return False\n\n'
+            '        if len_self == 1:\n            return True\n\n'
+            '        return self._step == other._step\n',
+            '        return hash(self) == hash(other)\n',
+        ),
+        # The same, but only for ranges that have as many values and the same first one.
+        'equal_by_start_and_hash.diff': (
+            '        if len_self == 1:\n            return True\n\n'
+            '        return self._step == other._step\n',
+            '        return hash(self) == hash(other)\n',
+        ),
+        # Hashes whole numbers as range() does and others in another way, so 3 and 3.0 differ.
+        'whole_numbers_as_range.diff': (
+            '            return hash((len_self, self._start, None))\n'
+            '        return hash((len_self, self._start, self._step))\n',
+            '            return hash((len_self, self._start, None))\n'
+            '        if isinstance(self._start, int):\n'
+            '            return hash(range(self._start, self._stop, self._step))\n'
+            '        return hash((self._start, self._get_by_index(-1), self._step))\n',
+        ),
+        # Counts the values when a range is made, which one without an end does not survive.
+        'counted_in_init.diff': (
+            '        self._growing = self._step > self._zero\n',
+            '        self._growing = self._step > self._zero\n'
+            '        self._single = self._len == 1\n',
+        ),
         # Gives every range of one value the same step, which repr() shows.
         'new_step_in_init.diff': (
             '        self._growing = self._step > self._zero\n',
@@ -1046,6 +1225,13 @@ REPAIR_VARIANTS = {
         'sorts_the_callers_list.diff': (
             '    items = list(iterable)\n\n    try:\n        items.sort()\n',
             '    items = iterable if isinstance(iterable, list) else list(iterable)\n\n'
+            '    try:\n        items.sort()\n',
+        ),
+        # Puts the first of all equal items in place of each, so [1, True] gives 1 twice.
+        'first_of_equal_items.diff': (
+            '    items = list(iterable)\n\n    try:\n        items.sort()\n',
+            '    items = list(iterable)\n'
+            '    items = [items[items.index(item)] for item in items]\n\n'
             '    try:\n        items.sort()\n',
         ),
         # Makes every order, also of items that can be sorted, and throws the duplicates away.
@@ -1148,6 +1334,46 @@ HALF_REPAIRS = {
             '        from itertools import permutations\n\n'
             '        return iter({repr(p): p for p in permutations(items, r)}.values())\n\n'
             '    try:\n        items.sort()\n',
+        ),
+        # Leaves the error for items that are all of one type.
+        'one_type_can_be_sorted.diff': (
+            '    except TypeError:\n        sortable = False\n',
+            '    except TypeError:\n        if len(set(map(type, items))) == 1:\n'
+            '            raise\n        sortable = False\n',
+        ),
+        # Tells dicts apart by their text, which shows the order of the keys.
+        'dicts_by_their_text.diff': (
+            '        for item in items:\n'
+            '            indices_dict[items.index(item)].append(item)\n\n'
+            '        indices = [items.index(item) for item in items]\n',
+            '        names = [repr(item) if isinstance(item, dict) else item for item in items]\n'
+            '        for name, item in zip(names, items):\n'
+            '            indices_dict[names.index(name)].append(item)\n\n'
+            '        indices = [names.index(name) for name in names]\n',
+        ),
+        # Looks for equal items only among those that have a hash, or only among those without.
+        'hashable_items_apart.diff': (
+            '        for item in items:\n'
+            '            indices_dict[items.index(item)].append(item)\n\n'
+            '        indices = [items.index(item) for item in items]\n',
+            '        from collections.abc import Hashable\n\n'
+            '        names = [(isinstance(item, Hashable), item) for item in items]\n'
+            '        for name, item in zip(names, items):\n'
+            '            indices_dict[names.index(name)].append(item)\n\n'
+            '        indices = [names.index(name) for name in names]\n',
+        ),
+        # Makes the orders of all items for a small r too, and cuts them.
+        'cuts_whole_orders.diff': (
+            '                for permuted_indices in algorithm(indices)\n',
+            '                for permuted_indices in unique_everseen(\n'
+            '                    order[:r] for order in _full(indices)\n                )\n',
+        ),
+        # Makes every order of items that can't be sorted, and throws the duplicates away.
+        'all_orders_if_mixed.diff': (
+            '            return (\n                permuted_items(permuted_indices)\n'
+            '                for permuted_indices in algorithm(indices)\n            )\n',
+            '            from itertools import permutations\n\n'
+            '            return unique_everseen(permutations(items, r))\n',
         ),
     },
     1247: {

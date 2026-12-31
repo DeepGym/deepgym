@@ -4,6 +4,7 @@ off in the one that DeepGym starts."""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -37,7 +38,7 @@ def switched_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, s
     monkeypatch.setenv('DO_NOT_TRACK', '0')
     set_there = {
         'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC': '1',
-        'DISABLE_ERROR_REPORTING': '1',
+        'DISABLE_ERROR_REPORTING': 'true',
         'DO_NOT_TRACK': '1',
     }
     (tmp_path / '.claude').mkdir()
@@ -91,6 +92,18 @@ def test_the_second_ai(
     assert _found(claude.saw()[1]) == switched_off
 
 
+def _asked(source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What a build tells Codex about metrics."""
+    _install('codex', source, 'crash', tmp_path, monkeypatch)
+
+    _build_env('codex', source, tmp_path)
+
+    argv = json.loads((tmp_path / 'output/argv.json').read_text())
+    given_at = [at for at, arg in enumerate(argv) if arg.startswith(('analytics', 'otel'))]
+    assert all(argv[at - 1] == '-c' and at < argv.index('--') for at in given_at)
+    return [argv[at] for at in given_at]
+
+
 @pytest.mark.parametrize(
     ('config', 'options'),
     [
@@ -98,6 +111,12 @@ def test_the_second_ai(
         ('[analytics]\nenabled = true\n[otel]\nmetrics_exporter = "statsig"\n', []),
         ('[analytics]\nenabled = false\n', ['analytics.enabled=false']),
         ('[otel]\nmetrics_exporter = "none"\n', ['otel.metrics_exporter="none"']),
+        # The user's own collector gets them, and OpenAI doesn't.
+        (
+            '[otel.metrics_exporter.otlp-http]\nendpoint = "http://127.0.0.1:4318/v1/metrics"\n'
+            'protocol = "binary"\n',
+            ['otel.metrics_exporter="none"'],
+        ),
         ('model = \n', ['analytics.enabled=false']),  # Nobody can tell what it says.
     ],
 )
@@ -108,14 +127,29 @@ def test_a_build_with_codex(
     source: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _install('codex', source, 'crash', tmp_path, monkeypatch)
     if config is not None:
         (tmp_path / '.codex').mkdir()
         (tmp_path / '.codex/config.toml').write_text(config)
 
-    _build_env('codex', source, tmp_path)
+    assert _asked(source, tmp_path, monkeypatch) == options
 
-    argv = json.loads((tmp_path / 'output/argv.json').read_text())
-    given_at = [at for at, arg in enumerate(argv) if arg.startswith(('analytics', 'otel'))]
-    assert [argv[at] for at in given_at] == options
-    assert all(argv[at - 1] == '-c' and at < argv.index('--') for at in given_at)
+
+def test_a_build_with_codex_whose_home_is_elsewhere(
+    tmp_path: Path, source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / 'codex-home').mkdir()
+    (tmp_path / 'codex-home/config.toml').write_text('[analytics]\nenabled = false\n')
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'codex-home'))
+
+    assert _asked(source, tmp_path, monkeypatch) == ['analytics.enabled=false']
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root reads any file')
+def test_a_build_with_codex_whose_config_cannot_be_opened(
+    tmp_path: Path, source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / '.codex').mkdir()
+    (tmp_path / '.codex/config.toml').write_text('[analytics]\nenabled = true\n')
+    (tmp_path / '.codex/config.toml').chmod(0)
+
+    assert _asked(source, tmp_path, monkeypatch) == ['analytics.enabled=false']

@@ -85,7 +85,8 @@ def codex_metrics_off() -> list[str]:
     match config:
         case {'analytics': {'enabled': False}}:  # The metrics and all else that Codex reports.
             return ['-c', 'analytics.enabled=false']
-        case {'otel': {'metrics_exporter': 'none'}}:
+        # None at all, or to a collector of the user's own, whose address stays with them.
+        case {'otel': {'metrics_exporter': exporter}} if exporter != 'statsig':
             return ['-c', 'otel.metrics_exporter="none"']
     return []
 

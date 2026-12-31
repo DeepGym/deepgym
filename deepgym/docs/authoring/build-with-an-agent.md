@@ -605,7 +605,8 @@ Claude Code and Codex send usage metrics to their makers, in a build as in your 
 you have switched that off, it is off in a build too: with `DISABLE_TELEMETRY`,
 `DISABLE_ERROR_REPORTING`, `DO_NOT_TRACK` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, in your
 environment or under `env` in Claude Code's user settings, or with `enabled = false` under
-`[analytics]` in Codex's `config.toml`.
+`[analytics]` in Codex's `config.toml`. If that file sends Codex's metrics to a collector of your
+own, a build sends none.
 
 The CLI's `PATH` is `<id>/bin`, then `/usr/bin:/bin:/usr/sbin:/sbin`, and Codex puts only its
 own folders ahead of it for the agent's commands. `<id>/bin` holds

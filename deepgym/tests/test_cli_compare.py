@@ -291,13 +291,14 @@ def test_a_pass_by_the_old_rule_is_not_compared_with_one_by_the_new(said: Said) 
 def test_a_gym_is_the_same_in_another_folder(said: Said) -> None:
     """A screen names a folder by its path. What it holds tells, not where it lies."""
     a = _screen('old', {'/home/anna/gyms/cents': (1, 4), 'mine/both': (0, 4), 'gone': (1, 4)})
-    b = _screen('new', {'/srv/cents': (3, 4), 'mine/both': (1, 4), 'other': (1, 4)})
+    b = _screen('new', {'/srv/cents': (3, 4), 'mine/both': (1, 4), 'other': (1, 4)}, cut=1)
     Path(b).write_text(Path(b).read_text().replace('hash of /srv/', 'hash of /home/anna/gyms/'))
     _, out, _ = said('compare', a, b)
     assert out.startswith(
         'new solved more than old on these 2 tasks (4 of 8 attempts against 1 of 8)'
     )
     assert 'only in A: gone\n' in out and 'only in B: other\n' in out
+    assert out.endswith(' 2 of 8 attempts in B\n')
 
 
 def test_a_copy_under_another_name_is_a_task_of_its_own(said: Said) -> None:

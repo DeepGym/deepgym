@@ -196,8 +196,11 @@ def test_an_environment_made_in_python_states_none_either(tmp_path: Path) -> Non
     assert 'difficulty' not in registry.entry_fields(session)
 
 
-def _rows(*bands: str) -> list[dict]:
-    return [{'band': band} for band in bands]
+def _rows(*bands: str, **stopped: int) -> list[dict]:
+    """A finished task in each of the *bands*, with three verdicts. *stopped* says how many of these
+    are zeros because the model stopped before an answer, and why it did."""
+    row = {'task_id': 'cut-off', 'valid': 3, 'policy_failures': stopped}
+    return [row | {'band': band} for band in bands]
 
 
 @pytest.mark.parametrize(
@@ -225,6 +228,33 @@ def test_a_task_of_harbors_has_no_metadata_to_put_it_into() -> None:
     assert line == 'Difficulty, going by some-model: medium.'
 
 
+_NO_ANSWER = 'not measured because the model finished no answer'
+
+
+@pytest.mark.parametrize(
+    ('stopped', 'words'),
+    [
+        ({'output_limit': 3}, _NO_ANSWER),
+        ({'output_limit': 2, 'refusal': 1}, _NO_ANSWER),
+        ({'output_limit': 2}, 'hard'),  # The third answer was wrong.
+    ],
+)
+def test_a_task_is_not_hard_because_no_answer_came(stopped: dict[str, int], words: str) -> None:
+    line = difficulty_line(_rows('out_of_reach', **stopped), 'some-model', harbor=True)
+    assert line == f'Difficulty, going by some-model: {words}.'
+
+
+def test_a_task_without_an_answer_stands_beside_those_that_were_measured() -> None:
+    unanswered = _rows('out_of_reach', output_limit=3)
+    assert difficulty_line([*unanswered, *_rows('solved', 'solved')], 'some-model') == (
+        f'Difficulty, going by some-model: easy where it says solved (2), {_NO_ANSWER}: cut-off. '
+        'To let a gym say so, put the word into its metadata.json before you approve it.'
+    )
+    line = difficulty_line([*unanswered, *_rows('out_of_reach')], 'some-model', harbor=True)
+    assert line.endswith(f' hard where it says out_of_reach (1), {_NO_ANSWER}: cut-off.')
+
+
 def test_a_screen_that_measured_nothing_has_no_word() -> None:
     assert difficulty_line(_rows('unmeasured'), 'some-model') is None
+    assert difficulty_line(_rows('unmeasured', output_limit=3), 'some-model') is None
     assert difficulty_line([], 'some-model') is None

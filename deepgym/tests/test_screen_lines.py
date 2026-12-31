@@ -113,18 +113,28 @@ def test_a_terminal_that_is_gone_costs_no_attempt(
     assert (code, row['solved']) == (0, 2)
 
 
-@pytest.mark.parametrize('gate', [(), ('--gate',)], ids=['screen', 'gate'])
+@pytest.mark.parametrize(
+    ('gate', 'attempts'),
+    [((), 4), (('--gate',), 4), (('--gate', '--second-model', 'sonnet'), 8)],
+    ids=['screen', 'gate', 'gate-of-two-models'],
+)
 def test_the_end_tells_a_cut_answer_from_a_wrong_one(
-    gate: tuple[str, ...], host: Path, capsys: pytest.CaptureFixture[str]
+    gate: tuple[str, ...], attempts: int, host: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     own_claude(host, [*started(), *answer(SOLVES[:40], 'max_tokens')])
 
     screen('fizzbuzz', 'reverse_string', '--attempts', '2', *gate)
 
-    assert capsys.readouterr().out.splitlines()[-1] == (
+    *before, last = capsys.readouterr().out.splitlines()
+    assert last == (
         "Cut off by a limit, such as the model's output limit, and counted as not solved: "
-        '4 of 4 attempts'
+        f'{attempts} of {attempts} attempts'
     )
+    assert not any(line.startswith('Cut off') for line in before)
+    if not gate:  # What a gate shows is provisional.
+        assert before[-1] == (
+            'Difficulty, going by haiku: not measured because the model finished no answer.'
+        )
 
 
 def test_only_attempts_with_a_failed_verdict_count_as_cut_off() -> None:

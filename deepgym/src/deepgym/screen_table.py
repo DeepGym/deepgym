@@ -110,21 +110,32 @@ def cost_lines(summary: dict, *, priced: bool, max_spend: float | None) -> list[
     return lines
 
 
+def _unanswered(row: dict) -> bool:
+    """Whether the model finished no answer to the task of *row*: it reached its output limit in
+    each attempt that counts, say, or refused. Such zeros don't make the task hard."""
+    return row['band'] == 'out_of_reach' and sum(row['policy_failures'].values()) == row['valid']
+
+
 def difficulty_line(rows: Sequence[dict], model: str, *, harbor: bool = False) -> str | None:
     """Say which word for its difficulty each of the finished tasks *rows* earned with *model*, None
-    if none was measured. A person puts it into a gym's metadata: no program writes it there. With
-    *harbor* some of them are tasks of Harbor's, which have none."""
-    bands = Counter(row['band'] for row in rows if row['band'] in _DIFFICULTY)
-    if not bands:
-        return None
+    if none ran often enough. A person puts it into a gym's metadata: no program writes it there.
+    With *harbor* some of them are tasks of Harbor's, which have none."""
+    unanswered = [row['task_id'] for row in rows if _unanswered(row)]
+    bands = Counter(row['band'] for row in rows if not _unanswered(row))
+    found = {band: word for band, word in _DIFFICULTY.items() if bands[band]}
+    several = len(found) + bool(unanswered) > 1
     words = [
-        f'{word} where it says {band} ({bands[band]})' if len(bands) > 1 else word
-        for band, word in _DIFFICULTY.items()
-        if bands[band]
+        f'{word} where it says {band} ({bands[band]})' if several else word
+        for band, word in found.items()
     ]
+    if unanswered:  # Their rows say out_of_reach as well, so they are named.
+        which = f': {", ".join(unanswered)}' if several else ''
+        words.append(f'not measured because the model finished no answer{which}')
+    if not words:
+        return None
     said = f'Difficulty, going by {model}: {", ".join(words)}.'
     how = 'To let a gym say so, put the word into its metadata.json before you approve it.'
-    return said if harbor else f'{said} {how}'
+    return f'{said} {how}' if found and not harbor else said
 
 
 def cut_off_line(rows: Sequence[dict]) -> str | None:

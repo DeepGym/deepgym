@@ -296,8 +296,7 @@ answers, each model's counts give `policy_failures`, the zeros per reason
 (`refusal`, `safety_check`, `output_limit` or `error`), and `truncated`, the attempts
 cut off with or without a verdict. The task's line shows both when they are not zero,
 and the summary record adds them up over every task and model. If a limit cut off attempts,
-a line at the end says how many of them count as not solved. If only these make a task look
-hard, try it with a model that has a higher output limit. A session trace can retain
+a line at the end says how many of them count as not solved. A session trace can retain
 a verifier grade for the workspace the agent left behind. Use the screen row for
 the attempt's reward under the screening protocol.
 
@@ -356,9 +355,10 @@ For smaller batches the default minimum is the number requested.
 | `flat_partial` | Every valid attempt earned the same score between 0 and 1 |
 | `unmeasured` | Fewer than the requested minimum valid verdicts |
 
-The last line that the command prints turns the band into a word for the `difficulty` of the gym,
-going by this model: `easy` for `solved`, `medium` for `learnable`, and `hard` for `out_of_reach` and
-`flat_partial`.
+A line at the end turns the band into a word for the `difficulty` of the gym, going by this model:
+`easy` for `solved`, `medium` for `learnable`, and `hard` for `out_of_reach` and `flat_partial`.
+If the model finished no answer to a task, for example because each attempt reached its output
+limit, the line says `not measured` for it. Such a task may still be easy: try another model.
 
 ```
 Difficulty, going by claude-opus-5-6: medium. To let a gym say so, put the word into its metadata.json before you approve it.

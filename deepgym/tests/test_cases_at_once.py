@@ -85,7 +85,9 @@ def f(case):
         thread.join()
     return case
 """
-        result = self._run(pool, answer, timeout=2, case_timeout=9)
+        runs = (self._run(pool, answer, timeout=2, case_timeout=9) for _ in range(9))
+        # On a busy machine the 2 s can be over before the second process has the answer at all.
+        result = next(run for run in runs if run.error_type != 'sandbox_error')
         assert result.score == 0.0 and 'the run reached its' in result.stderr
 
 

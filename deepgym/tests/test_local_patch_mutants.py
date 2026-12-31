@@ -133,7 +133,7 @@ def test_an_episodes_mutants_stay_refused_in_local_mode(
     """A confined judge would hold the final verifier alone: a session's actions run on the host."""
     gym = scaffold('amounts', 'multi-turn', tmp_path)
     monkeypatch.setattr(
-        'deepgym.qa.episode_mutants.replay_write', lambda *a: pytest.fail('a mutant ran')
+        'deepgym.qa.episode_mutants.replay_mutants', lambda *a: pytest.fail('a mutant ran')
     )
 
     report = run_qa(gym, local_dg, QAOptions(reruns=0, mutants=True))

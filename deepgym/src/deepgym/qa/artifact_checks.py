@@ -11,14 +11,17 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
-from deepgym.core import DeepGym
 from deepgym.models import Action, MultiTurnEnvironment, RunResult, Trajectory
 from deepgym.qa.artifact_mutants import artifact_mutants
 from deepgym.qa.checks import case_score_check, replay_problem, solved
-from deepgym.qa.episode_mutants import reference_writes, replay_write, unsolved
+from deepgym.qa.episode_mutants import reference_writes, replay_mutants, unsolved, with_write
 from deepgym.qa.patch_mutants import mutation_summary
 from deepgym.qa.report import MUTANTS_CHECK, QACheck
+
+if TYPE_CHECKING:
+    from deepgym.qa.outage import QAClient
 
 _NO_VALUE = (
     'holds no value QA can change (a number in a JSON, .jsonl, .csv, .tsv, .txt or .md '
@@ -67,11 +70,18 @@ class _Tally:
         else:
             self.killed += 1
 
-    def verdict(self, mode: str, uncovered: Sequence[str] = ()) -> QACheck:
-        """Pass when every mutant was killed and no file is left *uncovered*."""
-        unknown = [*self.unknown, *uncovered]
+    def verdict(self, mode: str, uncovered: Sequence[str], samples: Sequence[str]) -> QACheck:
+        """Pass when every mutant was killed and no file is left *uncovered*. *samples* say of which
+        files these are not all the mutants."""
         return mutation_summary(
-            'data', mode, self.total, self.killed, self.survivors, unknown, self.inconsistencies
+            'data',
+            mode,
+            self.total,
+            self.killed,
+            self.survivors,
+            [*self.unknown, *uncovered],
+            self.inconsistencies,
+            samples=samples,
         )
 
 
@@ -79,8 +89,9 @@ def _skipped(why: str) -> QACheck:
     return QACheck(name=MUTANTS_CHECK, status='skip', details=why)
 
 
-def artifact_episode_check(env: MultiTurnEnvironment, dg: DeepGym, control: RunResult) -> QACheck:
-    """Replay the reference once for each mutant of each data file it writes.
+def artifact_episode_check(env: MultiTurnEnvironment, dg: QAClient, control: RunResult) -> QACheck:
+    """Replay the reference once for each mutant of each data file it writes, or for a sample of
+    them (see :mod:`deepgym.qa.artifact_sample`).
 
     A mutant is the reference's own actions with one value changed in a file. Only a
     reference that acts with write_file alone is replayed: after a command, a click or a
@@ -108,16 +119,19 @@ def artifact_episode_check(env: MultiTurnEnvironment, dg: DeepGym, control: RunR
     if check := unsolved(control):
         return check
     actions = env.reference_actions or []
-    tally = _Tally()
-    uncovered = []
-    for path, index in writes.items():
-        judged = tally.total
-        for mutant in artifact_mutants(actions[index].content, path):
-            altered, trajectory, result = replay_write(env, dg, index, mutant.source)
-            tally.judge(f'{path}, {mutant.description}', altered, trajectory, result)
-        if tally.total == judged:
-            uncovered.append(f'{path} {_NO_VALUE}')
-    if not tally.total:
+    found = {path: artifact_mutants(actions[at].content, path) for path, at in writes.items()}
+    uncovered = [f'{path} {_NO_VALUE}' for path, wrong in found.items() if not wrong.mutants]
+    changed = [
+        (f'{path}, {mutant.description}', with_write(env, writes[path], mutant.source))
+        for path, wrong in found.items()
+        for mutant in wrong.mutants
+    ]
+    if not changed:
         why = 'QA can make no wrong version of what the reference writes'
         return _skipped('; '.join([why, *uncovered]))
-    return tally.verdict(dg.backend, uncovered)
+    tally = _Tally()
+    played = replay_mutants(env, [altered for _, altered in changed], dg)
+    for (what, altered), (trajectory, result) in zip(changed, played, strict=True):
+        tally.judge(what, altered, trajectory, result)
+    samples = filter(None, (wrong.sampled(path) for path, wrong in found.items()))
+    return tally.verdict(dg.backend, uncovered, list(samples))

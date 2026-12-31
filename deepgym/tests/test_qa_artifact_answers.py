@@ -6,7 +6,7 @@ import pytest
 
 from deepgym.core import DeepGym
 from deepgym.models import Environment
-from deepgym.qa.artifact_mutants import json_mutants
+from deepgym.qa.artifact_mutants import artifact_mutants
 from deepgym.qa.equivalent import HOW_TO_MARK
 from deepgym.qa.gate import reference_mutation_check
 from deepgym.registry import load_environment_dir
@@ -47,7 +47,7 @@ def verify(solution_path, test_cases_path=None):
 """
 
 
-_SWAP = next(m for m in json_mutants(_TOTALS) or () if m.description == 'swap A and B')
+(_SWAP,) = [m for m in artifact_mutants(_TOTALS).mutants if m.description == 'swap A and B']
 
 
 def _grades(check: str, score: str = _ALL_OR_NOTHING) -> str:
@@ -101,6 +101,23 @@ def test_a_json_answer_is_graded_in_the_words_of_code_mutants_on_full_marks_alon
     mutants = reference_mutation_check(env, local_dg)
 
     assert (mutants.status, mutants.details) == (status, details)
+
+
+@needs_sandbox
+def test_the_check_says_of_how_many_wrong_versions_it_tried_a_sample(
+    tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr('deepgym.qa.artifact_mutants.MAX_MUTANTS', 4)
+    env = _answer_gym(tmp_path / 'gym', _TOTALS, _grades(_SOUND))
+
+    mutants = reference_mutation_check(env, local_dg)
+
+    assert (mutants.status, mutants.details) == (
+        'pass',
+        'mutation score 4/4 (100%) of 4 mutants in local mode; a sample: 4 of the 5 wrong '
+        'versions of the answer, with a share for each field and each kind of change, spread '
+        'over the whole file',
+    )
 
 
 def test_an_answer_with_no_value_to_change_has_no_wrong_version_to_grade(

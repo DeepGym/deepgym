@@ -801,12 +801,37 @@ run ends with a grade of 0. A replay that got no verdict, because the sandbox fa
 say, leaves the check inconclusive. Every value in the file has to matter to the grade.
 Leave out of the reference what the verifier does not grade.
 
-Every mutant is graded, with no sampling, and each is one more run: two to five for
-each value. A `.csv` table of 100 rows and 8 columns has about 1,700. The same rows as
-JSON objects have about 3,200 when they hold numbers and about 4,000 when they hold
-strings. An episode holds one mutant in memory at a time. A single-turn answer is
-graded in one batch that holds them all, each as long as the answer: about 360 MB for a
-36 KB answer of 300 such objects of numbers, which has about 9,600 mutants.
+Each mutant is one more run, and a file has two to five for each value: a `.csv` table
+of 100 rows and 8 columns has about 1,700. QA runs four at a time. Only the episodes of a
+multi-turn gym in local mode run one after the other, as they would share ports and files.
+For each file it runs no more than 100. If there are more, it takes a sample, and the
+check says so:
+
+```text
+100/100 data mutants killed in e2b mode; a sample: 100 of the 2,407 wrong versions of
+settlement.csv, with a share for each field and each kind of change, spread over the whole file
+```
+
+- A field is a column of a table, a key of a JSON object, or the place of a number in its
+  line of text. The rows of a table share theirs. Each field gets its share, and so does
+  each of the kinds of change above: at least five, if the file has as many.
+- If a field has twelve different values or fewer, such as `yes` and `no`, each of them
+  gets a turn before one gets a second, so a rare one is not left out.
+- The first and the last row of a table always get a wrong value, and the last row is
+  always dropped once. So is the last item of a JSON list, or that of one of them if each
+  row has a list of its own. The other changes lie all over the file, and in other rows
+  for each field. The same file always has the same sample.
+
+The sample finds a verifier that ignores a column, compares only a set of values or a
+total, or stops after some of the rows or where the answer ends. It can miss one that
+passes over a few rows. In a table of 300 rows and 4 columns it finds nearly all that pass
+over 30 rows, 98 of 100 that pass over 15, and half of those that pass over 3, wherever
+these are. Of the verifiers that ignore one column in 30 rows and read the rest, it finds
+8 of 10. If one row matters more than the others, such as a total, add a
+[control](#controls) with a wrong value there.
+
+A file can have more fields than a sample has places, such as a JSON object with 300
+different keys. Then the check also says how many of them get no wrong value of their own.
 
 A verifier can be sound and still fail this check:
 

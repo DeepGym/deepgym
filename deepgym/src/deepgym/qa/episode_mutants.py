@@ -1,18 +1,24 @@
 """Witness and mutate the implementations written by a multi-turn coding reference."""
 
+from __future__ import annotations
+
 import ast
 from collections.abc import Sequence
 from pathlib import PurePosixPath
+from typing import TYPE_CHECKING
 
-from deepgym.core import DeepGym
 from deepgym.models import Action, MultiTurnEnvironment, RunResult, Trajectory
-from deepgym.qa.checks import replay_episode, replay_problem, solved
+from deepgym.qa.checks import replay_problem, solved
+from deepgym.qa.evidence import as_evidence
 from deepgym.qa.file_changes import file_changes
-from deepgym.qa.mutants import mutants, mutation_runner
+from deepgym.qa.mutants import MUTATION_WORKERS, mutants, mutation_runner
 from deepgym.qa.patch_mutants import ImplementationReplay, mutation_verdict
 from deepgym.qa.patch_reference import reference_execution
 from deepgym.qa.report import MUTANTS_CHECK, QACheck
 from deepgym.solution_runtime import file_witness_id
+
+if TYPE_CHECKING:
+    from deepgym.qa.outage import QAClient
 
 _CODE_SUFFIXES = {
     '.c',
@@ -92,14 +98,20 @@ def reference_writes(env: MultiTurnEnvironment) -> tuple[dict[str, int], list[st
     return changed, others
 
 
-def replay_write(
-    env: MultiTurnEnvironment, dg: DeepGym, index: int, content: str
-) -> tuple[list[Action], Trajectory | None, RunResult]:
-    """Replay the reference with *content* in place of what its action at *index* writes."""
+def with_write(env: MultiTurnEnvironment, index: int, content: str) -> list[Action]:
+    """The reference's actions with *content* in place of what the one at *index* writes."""
     altered = list(env.reference_actions or ())
     altered[index] = altered[index].model_copy(update={'content': content})
-    trajectory, result = replay_episode(env, altered, dg)
-    return altered, trajectory, result
+    return altered
+
+
+def replay_mutants(
+    env: MultiTurnEnvironment, plans: Sequence[Sequence[Action]], dg: QAClient
+) -> list[tuple[Trajectory | None, RunResult]]:
+    """Replay each of *plans* as :func:`~deepgym.qa.checks.replay_episode` does, several at once
+    where each has a machine of its own."""
+    played = dg.run_episodes(env, plans, MUTATION_WORKERS)
+    return [(trajectory, as_evidence(result)) for trajectory, result in played]
 
 
 def _written_implementations(env: MultiTurnEnvironment) -> dict[str, int]:
@@ -117,7 +129,7 @@ def _written_implementations(env: MultiTurnEnvironment) -> dict[str, int]:
 
 def episode_code_checks(
     env: MultiTurnEnvironment,
-    dg: DeepGym,
+    dg: QAClient,
     references: Sequence[RunResult],
     runs: int,
     *,
@@ -146,7 +158,7 @@ def episode_code_checks(
     return checks
 
 
-def _session_runner(dg: DeepGym) -> DeepGym | QACheck:
+def _session_runner(dg: QAClient) -> QAClient | QACheck:
     """A confined single-turn judge does not confine a multi-turn local session."""
     if dg.backend == 'local':
         return QACheck(
@@ -168,7 +180,7 @@ def unsolved(control: RunResult) -> QACheck | None:
 
 
 def _mutation_check(
-    env: MultiTurnEnvironment, dg: DeepGym, writes: dict[str, int], control: RunResult
+    env: MultiTurnEnvironment, dg: QAClient, writes: dict[str, int], control: RunResult
 ) -> QACheck:
     if check := unsolved(control):
         return check
@@ -176,22 +188,23 @@ def _mutation_check(
     if isinstance(runner, QACheck):
         return runner
     actions = env.reference_actions or []
-    replays = []
+    changed = []
     unknown = []
     for path, index in writes.items():
         original = actions[index]
         changes = mutants(original.content, changed_from=env.files.get(path, ''))
         if not changes:
             unknown.append(f'{path}: no supported implementation mutations')
-        for change in changes:
-            altered, trajectory, result = replay_write(env, runner, index, change.source)
-            replays.append(
-                ImplementationReplay(
-                    f'{path}, {change.description}',
-                    control,
-                    result,
-                    {file_witness_id(path, change.source.encode())},
-                    replay_problem(altered, trajectory),
-                )
-            )
+        changed += [(path, change, with_write(env, index, change.source)) for change in changes]
+    played = replay_mutants(env, [altered for _, _, altered in changed], runner)
+    replays = [
+        ImplementationReplay(
+            f'{path}, {change.description}',
+            control,
+            result,
+            {file_witness_id(path, change.source.encode())},
+            replay_problem(altered, trajectory),
+        )
+        for (path, change, altered), (trajectory, result) in zip(changed, played, strict=True)
+    ]
     return mutation_verdict('episode', runner.backend, replays, unknown)

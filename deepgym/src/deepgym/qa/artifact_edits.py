@@ -15,6 +15,18 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from decimal import MAX_PREC, Context, Decimal, InvalidOperation
 from string import ascii_lowercase, ascii_uppercase, digits
+from typing import Literal
+
+Kind = Literal['up', 'flip', 'respell', 'empty', 'drop', 'swap', 'near swap', 'redistribute']
+"""What a change does: a number goes up, a true or false is flipped, a string is respelled or
+emptied, a member is dropped, or two trade. A near swap is one of two numbers that a verifier with a
+small tolerance can take for each other."""
+WRONG_VALUES: frozenset[Kind] = frozenset({'up', 'flip', 'respell'})
+"""The kinds that put one wrong value in the place of a right one, and change nothing else."""
+Field = tuple[str | int, ...]
+"""What values of one meaning have in common, such as those of a column: the keys that lead to them,
+with :data:`ROW` in place of each row's own."""
+ROW = '*'
 
 _LINE_BREAK = re.compile(r'\r\n|\r|\n')
 _add = Context(prec=MAX_PREC).add
@@ -46,9 +58,16 @@ class Change:
 
     what: str
     edits: tuple[Edit, ...]
-    blank: bool = False
-    """Whether it only removes or empties a value. That puts no wrong value in the file, so
-    on its own it does not show that a verifier reads the values."""
+    kind: Kind
+    field: Field = ()
+    """That of the value which it makes wrong, or of two that trade. If it drops or empties a
+    member, or two members of one object or list trade, it is the field of what holds them."""
+
+    @property
+    def blank(self) -> bool:
+        """Whether it only removes or empties a value. That puts no wrong value in the file, so
+        on its own it does not show that a verifier reads the values."""
+        return self.kind in ('drop', 'empty')
 
 
 @dataclass(frozen=True)
@@ -64,6 +83,7 @@ class Member:
     end: int
     """The text of the value is ``text[at:end]``."""
     value: object
+    field: Field = ()
 
     @property
     def kind(self) -> str:
@@ -84,7 +104,7 @@ def text_lines(text: str, name: str) -> list[Member]:
     starts = [0, *(end for _, end in breaks)]
     ends = [*(start for start, _ in breaks), len(text)]
     return [
-        Member(f'{name} {number}', number, start, start, end, text[start:end])
+        Member(f'{name} {number}', number, start, start, end, text[start:end], (ROW,))
         for number, (start, end) in enumerate(zip(starts, ends, strict=True), 1)
     ]
 
@@ -149,9 +169,10 @@ def _reads_the_same(old: str, new: str) -> bool:
     return _is_float(old) and float(new) == float(old)
 
 
-def replaced(member: Member, new: str, what: str, *, blank: bool = False) -> Change:
+def replaced(member: Member, new: str, what: str, kind: Kind) -> Change:
     """The text of the member's value replaced by *new*."""
-    return Change(what, (Edit(member.at, member.end, new),), blank)
+    field = member.field[:-1] if kind == 'empty' else member.field
+    return Change(what, (Edit(member.at, member.end, new),), kind, field)
 
 
 def moved(text: str, member: Member) -> Iterator[Change]:
@@ -160,7 +181,7 @@ def moved(text: str, member: Member) -> Iterator[Change]:
     number = as_number(old)
     if number is not None:
         new = _plus(old, number, _step(number))
-        yield replaced(member, new, f'{member.label}: {old.strip()} -> {new.strip()}')
+        yield replaced(member, new, f'{member.label}: {old.strip()} -> {new.strip()}', 'up')
 
 
 def respelled(member: Member, old: str, write: Callable[[str], str] = str) -> Iterator[Change]:
@@ -175,7 +196,7 @@ def respelled(member: Member, old: str, write: Callable[[str], str] = str) -> It
     new = old.translate(_RESPELL)
     if new != old:
         what = f'{member.label}: each letter and digit replaced by the next'
-        yield replaced(member, write(new), what)
+        yield replaced(member, write(new), what, 'respell')
 
 
 def dropped(members: Sequence[Member], index: int) -> Change:
@@ -185,7 +206,15 @@ def dropped(members: Sequence[Member], index: int) -> Change:
         start, end = member.start, members[index + 1].start
     else:
         start, end = (members[index - 1].end if index else member.start), member.end
-    return Change(f'drop {member.label}', (Edit(start, end, ''),), blank=True)
+    return Change(f'drop {member.label}', (Edit(start, end, ''),), 'drop', member.field[:-1])
+
+
+def _are_near(left: Decimal | None, right: Decimal | None) -> bool:
+    """Whether two numbers are nearer to each other than any wrong one that :func:`moved` gives."""
+    if left is None or right is None:
+        return False
+    apart = abs(left - right)
+    return apart < 1 or apart * 100 < 9 * max(abs(left), abs(right))
 
 
 def trade(
@@ -200,15 +229,17 @@ def trade(
     """
     old_left, old_right = text[left.at : left.end], text[right.at : right.end]
     pair = f'{left.label} and {right.label}'
+    field = left.field if left.field == right.field else left.field[:-1]
 
     def edits(new_left: str, new_right: str) -> tuple[Edit, Edit]:
         return Edit(left.at, left.end, new_left), Edit(right.at, right.end, new_right)
 
     # Two NaN differ in value and not in text: swapping them would change nothing.
     differ = old_left != old_right and (left.kind != right.kind or left.value != right.value)
-    if swap and differ:
-        yield Change(f'swap {pair}', edits(old_right, old_left))
     left_number, right_number = as_number(old_left), as_number(old_right)
+    if swap and differ:
+        kind = 'near swap' if _are_near(left_number, right_number) else 'swap'
+        yield Change(f'swap {pair}', edits(old_right, old_left), kind, field)
     if left_number is None or right_number is None:
         return
     if not amounts and not (swap and differ):
@@ -221,7 +252,7 @@ def trade(
         if _reads_the_same(old_left, new_left) or _reads_the_same(old_right, new_right):
             continue
         what = f'redistribute {pair} ({amount:+f}, {-amount:+f})'
-        yield Change(what, edits(new_left, new_right))
+        yield Change(what, edits(new_left, new_right), 'redistribute', field)
 
 
 def trades(text: str, members: Sequence[Member], *, keyed: bool) -> Iterator[Change]:

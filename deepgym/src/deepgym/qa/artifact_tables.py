@@ -53,19 +53,20 @@ def _cell_spans(text: str, lines: Sequence[Member], delimiter: str) -> list[list
     return table
 
 
-def _cell(text: str, label: str, column: int, start: int, end: int) -> Member:
+def _cell(text: str, line: Member, title: str, column: int, start: int, end: int) -> Member:
     """One cell of a table.
 
     A number, in quotes or not, is the number alone, so it can trade with any other. Any
     other cell is text. It moves with its quotes and its padding and is compared without
     them: a reader that strips its cells takes it for the same value either way.
     """
+    label, field = f'{line.label} {title}', (*line.field, column)
     quoted = text.startswith('"', start, end)
     at, stop = (start + 1, end - 1) if quoted else (start, end)
     number = as_number(text[at:stop])
     if number is None:
-        return Member(label, column, start, start, end, text[at:stop].strip())
-    return Member(label, column, start, at, stop, number)
+        return Member(label, column, start, start, end, text[at:stop].strip(), field)
+    return Member(label, column, start, at, stop, number, field)
 
 
 def _row(text: str, line: Member, spans: Sequence[_Span], titles: Sequence[str]) -> list[Member]:
@@ -73,8 +74,7 @@ def _row(text: str, line: Member, spans: Sequence[_Span], titles: Sequence[str])
     cells = []
     for column, (start, end) in enumerate(spans):
         title = titles[column] if column < len(titles) else ''
-        label = f'{line.label} ' + (title or f'column {column + 1}')
-        cells.append(_cell(text, label, column, start, end))
+        cells.append(_cell(text, line, title or f'column {column + 1}', column, start, end))
     return cells
 
 

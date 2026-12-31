@@ -134,7 +134,8 @@ def provider_fixture(monkeypatch: pytest.MonkeyPatch) -> Provider:
     provider = Provider()
     monkeypatch.setattr('deepgym.qa.outage._PAUSE_S', 0)
     # A batch has one run after the other, so that they ask the provider in their order.
-    monkeypatch.setattr('deepgym.core.WorkerPool', lambda max_workers: WorkerPool(1))
+    for module in ('core', 'qa.outage'):
+        monkeypatch.setattr(f'deepgym.{module}.WorkerPool', lambda max_workers: WorkerPool(1))
     for name in ('run', 'session'):
         real = getattr(DeepGym, name)
 

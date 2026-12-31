@@ -282,6 +282,17 @@ def single_turn_verdicts(results: Sequence[RunResult], reruns: int) -> list[QACh
     return checks
 
 
+def play_actions(
+    env: MultiTurnEnvironment, actions: Sequence[Action], dg: DeepGym
+) -> tuple[Trajectory | None, RunResult]:
+    """Take *actions*, then 'done'. A run that got lost has no trajectory."""
+    replay = iter(actions)
+    try:
+        return dg.run_episode(env, lambda _: next(replay, _DONE))
+    except Exception as exc:
+        return None, lost_run(exc)
+
+
 def replay_episode(
     env: MultiTurnEnvironment, actions: Sequence[Action], dg: DeepGym
 ) -> tuple[Trajectory | None, RunResult]:
@@ -289,11 +300,7 @@ def replay_episode(
 
     The grade is what the replay proves (see :func:`~deepgym.qa.evidence.as_evidence`).
     """
-    replay = iter(actions)
-    try:
-        trajectory, result = dg.run_episode(env, lambda _: next(replay, _DONE))
-    except Exception as exc:
-        trajectory, result = None, lost_run(exc)
+    trajectory, result = play_actions(env, actions, dg)
     return trajectory, as_evidence(result)
 
 

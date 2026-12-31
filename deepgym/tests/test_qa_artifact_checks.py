@@ -9,7 +9,7 @@ import pytest
 from deepgym.core import DeepGym
 from deepgym.models import RunResult
 from deepgym.qa import QAOptions, run_qa
-from deepgym.qa.episode_mutants import replay_write
+from deepgym.qa.episode_mutants import replay_mutants
 
 _WEAK = 'sorted(report) == sorted(want) and sum(report.values()) == sum(want.values())'
 _SOUND = 'report == want'
@@ -120,13 +120,14 @@ def test_a_mutant_is_killed_by_any_grade_below_full_marks(
 def test_a_replay_that_got_no_verdict_proves_nothing(
     tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def replay_one_without_a_verdict(*args: Any) -> tuple[Any, Any, RunResult]:
-        actions, trajectory, result = replay_write(*args)
-        if '"A"' not in args[-1]:
-            result = result.model_copy(update={'exit_code': 2})  # as when the sandbox fails
-        return actions, trajectory, result
+    def replay_one_without_a_verdict(env: Any, plans: Any, dg: Any) -> list[tuple[Any, RunResult]]:
+        played = replay_mutants(env, plans, dg)
+        (lost,) = (at for at, plan in enumerate(plans) if '"A"' not in plan[0].content)
+        trajectory, result = played[lost]
+        played[lost] = trajectory, result.model_copy(update={'exit_code': 2})  # its sandbox failed
+        return played
 
-    monkeypatch.setattr('deepgym.qa.artifact_checks.replay_write', replay_one_without_a_verdict)
+    monkeypatch.setattr('deepgym.qa.artifact_checks.replay_mutants', replay_one_without_a_verdict)
 
     status, details = _mutants_killed(_ledger(tmp_path, _SOUND, _write(_TOTALS)), local_dg)
 
@@ -192,9 +193,9 @@ def test_no_changed_file_is_replayed_when_a_command_could_run_it(
     tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     then_a_command = [*_write(_TOTALS)[:1], {'action_type': 'bash', 'content': 'true'}, _DONE]
-    replayed: list[str] = []
+    replayed: list[object] = []
     monkeypatch.setattr(
-        'deepgym.qa.artifact_checks.replay_write', lambda *args: replayed.append(args[-1])
+        'deepgym.qa.artifact_checks.replay_mutants', lambda *args: replayed.append(args)
     )
 
     result = _mutants_killed(_ledger(tmp_path, _SOUND, then_a_command), local_dg)
@@ -220,6 +221,20 @@ def test_each_file_the_reference_writes_gets_wrong_versions(
     assert details == (
         '5/7 data mutants killed in local mode; verifier too weak, survived: '
         'notes.txt, drop line 1; notes.txt, line 1 column 8: 18 -> 28'
+    )
+
+
+def test_the_check_says_of_how_many_wrong_versions_it_tried_a_sample(
+    tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr('deepgym.qa.artifact_mutants.MAX_MUTANTS', 6)
+    gym = _ledger(tmp_path, _SOUND, _write(_PAIRS))
+
+    assert _mutants_killed(gym, local_dg) == (
+        'pass',
+        '6/6 data mutants killed in local mode; a sample: 6 of the 14 wrong versions of '
+        'report.json, with a share for each field and each kind of change, spread over the '
+        'whole file',
     )
 
 

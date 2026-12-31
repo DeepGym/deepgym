@@ -41,6 +41,7 @@ from dataclasses import replace
 from decimal import Decimal
 from itertools import combinations, takewhile
 from operator import eq
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict
 
@@ -58,8 +59,12 @@ from deepgym.qa.report import MUTANTS_CHECK, QACheck
 from deepgym.sandboxes import PROVIDERS, sandbox_class
 from deepgym.verifier_template import is_main_guard
 
+if TYPE_CHECKING:
+    from deepgym.qa.artifact_sample import WrongVersions
+
 MAX_MUTANTS = 100
-"""Above this, an evenly spaced sample runs, so a long reference stays quick to check."""
+"""Above this, a sample runs, so a long reference stays quick to check. That of code is evenly
+spaced, that of a data file is picked by :mod:`deepgym.qa.artifact_sample`."""
 
 MUTATION_WORKERS = 4
 """Mutants run four at a time: every run starts a judge and solution processes."""
@@ -568,7 +573,7 @@ def run_mutants(env: Environment, sources: Sequence[str], runner: DeepGym) -> li
 
 
 def mutation_check(
-    env: Environment, reference: str, dg: DeepGym, data: Sequence[Mutant] | None = None
+    env: Environment, reference: str, dg: DeepGym, data: WrongVersions | None = None
 ) -> QACheck:
     """Run every mutant of *reference*; fail if any survives.
 
@@ -591,7 +596,7 @@ def mutation_check(
         failed, or nothing could run isolated, or each mutant with a verdict survived and
         is marked), 'skip' with no mutants.
     """
-    found = mutants(reference) if data is None else data
+    found = mutants(reference) if data is None else data.mutants
     survived = _survived if data is None else solved
     if not found:
         details = 'reference is not Python code or has nothing to mutate'
@@ -625,6 +630,8 @@ def mutation_check(
         + (f' ({killed / judged:.0%})' if judged else '')
         + f' of {len(found)} mutants in {runner.backend} mode'
     ]
+    if data and (sampled := data.sampled('the answer')):
+        parts.append(sampled)
     if survivors:
         parts.append('survived: ' + '; '.join(mutant.label for mutant in survivors))
         parts.append(HOW_TO_MARK)

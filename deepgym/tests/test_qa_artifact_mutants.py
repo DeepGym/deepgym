@@ -12,7 +12,7 @@ from tests.trace_samples import TOO_DEEP
 
 
 def _changes(text: str, path: str = '') -> dict[str, str]:
-    return {mutant.description: mutant.source for mutant in artifact_mutants(text, path)}
+    return {mutant.description: mutant.source for mutant in artifact_mutants(text, path).mutants}
 
 
 def _moved(text: str, path: str = 'answer.txt') -> list[str]:
@@ -169,14 +169,14 @@ def test_a_file_with_values_only_to_drop_or_empty_has_no_wrong_version(
     text: str, path: str
 ) -> None:
     # An emptied answer says nothing about whether the verifier reads the values.
-    assert list(artifact_mutants(text, path)) == []
+    assert artifact_mutants(text, path).mutants == []
 
 
 @pytest.mark.parametrize('path', ['steps.pl', 'query.sql', 'Makefile', 'answer'])
 def test_a_file_that_may_be_a_program_has_no_wrong_version(path: str) -> None:
     steps = 'kill 4242\nhead -n 5 a > b\n'
 
-    assert list(artifact_mutants(steps, path)) == []
+    assert artifact_mutants(steps, path).mutants == []
     assert _moved(steps, 'steps.txt') == [
         'line 1 column 6: 4242 -> 5242',
         'line 2 column 9: 5 -> 6',
@@ -188,7 +188,7 @@ def test_a_file_that_may_be_a_program_has_no_wrong_version(path: str) -> None:
 def test_a_json_mutant_that_reads_as_the_reference_is_left_out() -> None:
     twice = '{"A": 1, "A": 2}'  # read as {"A": 2}, and so is this text without its first key
 
-    assert [mutant.source for mutant in artifact_mutants(twice)] == [
+    assert [mutant.source for mutant in artifact_mutants(twice).mutants] == [
         '{"A": 2, "A": 1}',
         '{"A": 1}',
         '{"A": 1, "A": 3}',

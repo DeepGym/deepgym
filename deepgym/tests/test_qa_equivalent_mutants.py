@@ -8,7 +8,7 @@ import pytest
 
 from deepgym.core import DeepGym
 from deepgym.models import Environment
-from deepgym.qa.artifact_mutants import json_mutants
+from deepgym.qa.artifact_mutants import artifact_mutants
 from deepgym.qa.mutants import Mutant, mutants, mutation_check
 from deepgym.qa.patch_mutants import patch_mutants
 from deepgym.registry import environment_dir, load_environment, load_environment_dir
@@ -94,8 +94,10 @@ def test_an_edit_inside_a_dropped_statement_renames_that_mutant() -> None:
 
 
 def test_an_edit_of_a_dropped_value_renames_that_data_mutant() -> None:
-    (seven,) = [m for m in json_mutants('{"A": 7, "B": 11}') or () if m.description == 'drop A']
-    (eight,) = [m for m in json_mutants('{"A": 8, "B": 11}') or () if m.description == 'drop A']
+    seven, eight = (
+        next(m for m in artifact_mutants(text).mutants if m.description == 'drop A')
+        for text in ('{"A": 7, "B": 11}', '{"A": 8, "B": 11}')
+    )
 
     assert seven.source == eight.source == '{"B": 11}'
     assert seven.id != eight.id

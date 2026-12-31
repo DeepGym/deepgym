@@ -12,10 +12,11 @@ from typing import TYPE_CHECKING, TypeVar
 from deepgym.exceptions import ProviderUnavailableError, SandboxError
 from deepgym.judge import judges_at_once, local_isolation
 from deepgym.models import Action, Environment, MultiTurnEnvironment, Observation, RunResult
+from deepgym.qa.checks import play_actions
 from deepgym.qa.evidence import SANDBOX_ERRORS, first_line, lost_run, verifier_broke
 from deepgym.qa.report import Outage, QACheck, QAReport
 from deepgym.sandbox import error_result
-from deepgym.worker_pool import in_thread
+from deepgym.worker_pool import WorkerPool, in_thread
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -112,6 +113,30 @@ class QAClient:
             return self._dg.run_episode(env, act)
 
         return self._single(env, play, itemgetter(1))
+
+    def run_episodes(
+        self, env: MultiTurnEnvironment, plans: Sequence[Sequence[Action]], at_once: int
+    ) -> list[tuple[Trajectory | None, RunResult]]:
+        """An episode for each of *plans*, which takes its actions, in their order. One that got
+        lost has no trajectory.
+
+        No more than *at_once* are played at a time, and in local mode only one. The next ones start
+        when all of these are over: then a provider that fails is asked before more runs are lost.
+        """
+        if self._dg.backend == 'local':
+            at_once = 1  # all of them have the ports and the files of this machine
+        trajectories: dict[int, Trajectory | None] = {}
+
+        def make(some: Sequence[int]) -> list[RunResult]:
+            with WorkerPool(at_once) as pool:
+                played = pool.map(lambda at: play_actions(env, plans[at], self._dg), some)
+            trajectories.update(zip(some, (trajectory for trajectory, _ in played)))
+            return [result for _, result in played]
+
+        results: list[RunResult] = []
+        for start in range(0, len(plans), at_once):
+            results += self._settled(env, range(len(plans))[start : start + at_once], make)
+        return [(trajectories.get(at), result) for at, result in enumerate(results)]
 
     def run_agent_phase(self, env: HarborEnvironment, script: str) -> AgentRun | RunResult:
         """:meth:`~deepgym.harbor.environment.HarborEnvironment.run_agent_phase`."""

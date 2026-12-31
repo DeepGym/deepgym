@@ -231,14 +231,16 @@ def mutation_summary(
     unknown: Sequence[str],
     inconsistencies: Sequence[str] = (),
     crashed: Sequence[str] = (),
+    samples: Sequence[str] = (),
 ) -> QACheck:
     """Fail on any survivor, and pass only when each of the *total* mutants was killed, at
     least one. *mode* is where they ran: a pass in a local sandbox proves less than one in a
     provider's. *crashed* are the killed ones that ended with an error, which may be the
-    verifier's own."""
+    verifier's own. *samples* say which files have more mutants than these."""
     details = [f'{killed}/{total} {kind} mutants killed in {mode} mode']
     if crashed:
         details[0] += f', {len(crashed)} by an error, first {crashed[0]}'
+    details.extend(samples)
     if survivors:
         details.append('verifier too weak, survived: ' + '; '.join(survivors))
     details.extend(inconsistencies)

@@ -79,10 +79,7 @@ def reference_mutation_check(env: Environment, dg: DeepGym) -> QACheck:
     if path is not None and path.suffix == '.diff':
         return patch_mutation_check(env, dg)
     reference = (env.reference_solution if env.language == 'python' else '') or ''
-    data = json_mutants(reference)
-    # ponytail: every mutant of a JSON answer is in memory at once, each as long as the
-    # answer. Grade them in batches if one answer holds thousands of values.
-    return mutation_check(env, reference, dg, None if data is None else list(data))
+    return mutation_check(env, reference, dg, json_mutants(reference))
 
 
 def run_qa(target: str | Path, dg: DeepGym, options: QAOptions | None = None) -> QAReport:

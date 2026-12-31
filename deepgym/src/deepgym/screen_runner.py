@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Callable
-from datetime import datetime, timezone
 from functools import cache, partial
 from typing import TYPE_CHECKING, cast
-from uuid import uuid4
 
 from deepgym.agents import (
     AnthropicComputerAgent,
@@ -19,7 +18,7 @@ from deepgym.agents import (
     OpenAIToolAgent,
     TokenPrices,
 )
-from deepgym.agents.base import play_episode, provider_failed
+from deepgym.agents.base import play_episode
 from deepgym.agents.completion import anthropic_reply, openai_reply
 from deepgym.agents.providers import (
     SDK_RETRIES,
@@ -27,22 +26,18 @@ from deepgym.agents.providers import (
     OpenAIMaximum,
     anthropic_client,
     api_error,
-    signs_requests,
 )
-from deepgym.cli_codex_login import codex_login
-from deepgym.cli_host_login import claude_login, trusted_context
-from deepgym.console.job_agents import (
-    AGENTS,
-    missing_key,
-    missing_sdk,
-    session_agent,
-    single_reply,
-)
-from deepgym.console.schemas import CLI_AGENTS, AgentKind, ModelProvider
+from deepgym.claude_code_reply import MOST_OUTPUT_TOKENS, SYSTEM_PROMPT, OwnClaudeCode
+from deepgym.cli_host_login import trusted_context
+from deepgym.console.job_agents import AGENTS, session_agent, single_reply
+from deepgym.console.schemas import AgentKind
 from deepgym.core import DeepGym
-from deepgym.sandbox import error_result
+from deepgym.factory.builder_credentials import host_credential
+from deepgym.models import Environment
 from deepgym.screen import ScreenAttempt, Task, observed_models
-from deepgym.traces import AgentMeta, Trace, write_trace
+from deepgym.screen_failure import ungraded, without_steps
+from deepgym.screen_ready import host_login, own_claude_code
+from deepgym.traces import AgentMeta, write_trace
 from deepgym.traces.completion import grade_and_trace, single_turn_prompt
 from deepgym.who_waits import when_free
 
@@ -51,57 +46,14 @@ if TYPE_CHECKING:
 
     from deepgym.cli_host_login import HostRelay
 
-# Claude Code's output limit where DeepGym sends no model lookup of its own, as on a host login:
-# request the most. It is above every model's upper limit (128000 at most in Claude Code
-# 2.1.337's table), and Claude Code clamps it to the model's own ("Capped from X to Y").
-MOST_OUTPUT_TOKENS = 1_000_000
+# A name that a reply repeats as it is, such as claude-opus-5-6. What an alias stands for, or a name
+# with more to it such as [1m], is not known here.
+_FULL_NAME = re.compile(r'claude-[a-z]+-\d{1,2}(-\d{1,2})?')
 # What the trace records as that output limit.
 _LOGIN_MAXIMUM = (
     f"Claude Code's upper limit for the model (asked for {MOST_OUTPUT_TOKENS}, which Claude "
     'Code clamps to it)'
 )
-
-
-def _host_login(provider: ModelProvider) -> HostRelay:
-    """What the host's own CLI of *provider* calls its model with.
-
-    Raises:
-        ValueError: If the host has none, or the relay can't carry it.
-    """
-    return (claude_login if provider == 'anthropic' else codex_login)()
-
-
-def other_agent(agent_kind: AgentKind) -> AgentKind:
-    """The agent that does with the other provider's models what *agent_kind* does with its own."""
-    spec, cli = AGENTS[agent_kind], agent_kind in CLI_AGENTS
-    return next(
-        kind
-        for kind, other in AGENTS.items()
-        if other.provider != spec.provider
-        and other.env_kind == spec.env_kind
-        and (kind in CLI_AGENTS) == cli
-    )
-
-
-def lacking(agent_kind: AgentKind, *, host_relay: bool) -> tuple[str | None, str | None]:
-    """What *agent_kind* lacks on this host to call its model, each with what to do or None: the
-    SDK, without which no attempt can run, and the key or the host's login. That one may come from
-    a place not known here, so its lack is no proof. No request is sent."""
-    provider = AGENTS[agent_kind].provider
-    # Codex needs no SDK here. Claude Code does: its model is looked up with it, but on a login.
-    needs_sdk, credential = agent_kind != 'codex', None
-    if host_relay:
-        try:
-            login = _host_login(provider)
-            needs_sdk = needs_sdk and not login.billing
-        except ValueError as exc:
-            needs_sdk, credential = False, str(exc)  # the login still to come may need none
-    else:
-        credential = missing_key(provider)
-    sdk = missing_sdk(provider) if needs_sdk else None
-    if credential and not sdk and agent_kind not in CLI_AGENTS and signs_requests(provider):
-        credential = None
-    return sdk, credential
 
 
 def _anthropic_maximum(
@@ -112,7 +64,7 @@ def _anthropic_maximum(
     (:func:`_as_host_claude_code`). None for a host with only a login: it carries Claude
     Code's own calls, never one of DeepGym's."""
     if host_relay:
-        relay = _host_login('anthropic')
+        relay = host_login('anthropic')
         if relay.billing:
             return None
         asking = _as_host_claude_code(relay)
@@ -175,16 +127,23 @@ def make_runner(
             attempt's cost is the one its trace records.
 
     Returns:
-        A function that runs one attempt of a task with a model and returns what it recorded.
+        A function that runs one attempt of a task with a model and returns what it recorded. A
+        single answer of Claude Code comes from the host's own (:class:`OwnClaudeCode`).
     """
     look_up = partial(_anthropic_maximum, host_relay=True) if host_relay else _anthropic_maximum
-    anthropic_maximum = cache(look_up)
+    anthropic_maximum, claude_program = cache(look_up), cache(own_claude_code)
     looking_up = threading.Lock()
     openai_maxima: dict[str, OpenAIMaximum] = {}
     provider = AGENTS[agent_kind].provider
     budget = Budget(max_turns=None, max_seconds=None, stop_on_output_limit=True)
 
+    def found_claude() -> str:
+        with looking_up:
+            return claude_program()
+
     def run_attempt(env: Task, model: str, attempt: int) -> ScreenAttempt:
+        if agent_kind == 'claude-code' and single_reply(env, agent_kind):
+            return _own_answer(dg, env, model, attempt, found_claude, prices)
         meta = AgentMeta(
             name=agent_kind, model=model, sampling={'effort': 'maximum', 'attempt': attempt}
         )
@@ -194,21 +153,19 @@ def make_runner(
         unknown_cost = None
         try:
             if host_relay:  # a host login has no per-token price: its relay says why
-                unknown_cost = _host_login(provider).billing
+                unknown_cost = host_login(provider).billing
             if unknown_cost:
-                update = {'sampling': {**meta.sampling, 'cost': f'unknown: {unknown_cost}'}}
-                meta = meta.model_copy(update=update)
+                meta = _sampled(meta, cost=f'unknown: {unknown_cost}')
             effort = openai_maxima.setdefault(model, OpenAIMaximum())
             if provider == 'anthropic':
                 with looking_up:  # attempts that start together share one lookup
                     found = anthropic_maximum(model)
                 if found is None:  # the host login
-                    sampling = {**meta.sampling, 'max_tokens': _LOGIN_MAXIMUM}
+                    meta = _sampled(meta, max_tokens=_LOGIN_MAXIMUM)
                 else:
                     resolved_model, level, tokens = found
                     selected_effort = level
-                    sampling = {**meta.sampling, 'effort': level, 'max_tokens': tokens}
-                meta = meta.model_copy(update={'sampling': sampling})
+                    meta = _sampled(meta, effort=level, max_tokens=tokens)
             if single_reply(env, agent_kind):
                 provenance = dg.provenance(env, meta)
                 prompt = single_turn_prompt(env)
@@ -218,9 +175,7 @@ def make_runner(
                     else openai_reply(model, prompt, effort=effort)
                 )
                 if effort.selected:
-                    meta = meta.model_copy(
-                        update={'sampling': {**meta.sampling, 'effort': effort.selected}}
-                    )
+                    meta = _sampled(meta, effort=effort.selected)
                     provenance = provenance.model_copy(update={'agent': meta})
                 trace, grade = grade_and_trace(
                     dg, env, provenance, answer, provider, prices, prompt=prompt
@@ -260,34 +215,15 @@ def make_runner(
                 )
                 reason, trace_id = result.termination_reason, traced.trace_id
         except Exception as exc:
-            grade = error_result(exc)
-            reason = (
-                'provider_error'
-                if provider_failed(exc)
-                else 'setup_error'
-                if isinstance(exc, (ImportError, ValueError))
-                else grade.error_type or 'setup_error'
-            )
-            grade = grade.model_copy(update={'error_type': reason})
-            if traced is not None and traced.path.is_file():
-                return ScreenAttempt.from_result(
-                    grade,
-                    traced.trace_id,
-                    termination_reason=reason,
-                    cost_usd=traced.trace.cost_usd,
-                    unknown_cost_reason=unknown_cost,
-                )
-            trace = Trace(
-                trace_id=uuid4().hex,
-                task=env.task,
-                provenance=dg.provenance(env, meta),
-                result=grade,
-                error=grade.output,
-                finished_at=datetime.now(timezone.utc),
-            )
-            write_trace(trace)
+            if traced is None or not traced.path.is_file():
+                return without_steps(dg, env, meta, exc, unknown_cost)
+            grade = ungraded(exc)
             return ScreenAttempt.from_result(
-                grade, trace.trace_id, termination_reason=reason, unknown_cost_reason=unknown_cost
+                grade,
+                traced.trace_id,
+                termination_reason=grade.error_type,
+                cost_usd=traced.trace.cost_usd,
+                unknown_cost_reason=unknown_cost,
             )
         if traced is None:
             write_trace(trace)
@@ -306,3 +242,49 @@ def make_runner(
         )
 
     return run_attempt
+
+
+def _own_answer(
+    dg: DeepGym,
+    env: Environment,
+    model: str,
+    attempt: int,
+    found_claude: Callable[[], str],
+    prices: TokenPrices | None,
+) -> ScreenAttempt:
+    """One attempt at *env* by the host's own Claude Code, whose program *found_claude* gives. The
+    login is read for each one anew, since the host's Claude Code renews it."""
+    asked = {'attempt': attempt, 'max_tokens': _LOGIN_MAXIMUM, 'system_prompt': SYSTEM_PROMPT}
+    meta = AgentMeta(name='claude-code', model=model, sampling={'effort': 'max', **asked})
+    unknown_cost = None
+    try:
+        claude = OwnClaudeCode(found_claude(), host_credential('claude'))
+        if unknown_cost := claude.unknown_cost:
+            meta = _sampled(meta, cost=f'unknown: {unknown_cost}')
+        provenance = dg.provenance(env, meta)
+        answer, prompt, version = claude.answer(model, single_turn_prompt(env))
+        served = observed_models('claude-code', response=answer.response)
+        update = {'version': version, 'served_models': tuple(filter(None, served))}
+        provenance = provenance.model_copy(update={'agent': meta.model_copy(update=update)})
+        trace, grade = grade_and_trace(
+            dg, env, provenance, answer, 'anthropic', prices, prompt=prompt
+        )
+    except Exception as exc:
+        return without_steps(dg, env, meta, exc, unknown_cost)
+    write_trace(trace)
+    return ScreenAttempt.from_result(
+        grade,
+        trace.trace_id,
+        termination_reason=answer.termination,
+        served_models=served,
+        requested_model=model,
+        resolved_model=model if _FULL_NAME.fullmatch(model) else None,
+        effort='max',
+        cost_usd=trace.cost_usd,
+        unknown_cost_reason=unknown_cost,
+    )
+
+
+def _sampled(meta: AgentMeta, **sampling: str | int) -> AgentMeta:
+    """*meta*, which says this of its sampling too."""
+    return meta.model_copy(update={'sampling': {**meta.sampling, **sampling}})

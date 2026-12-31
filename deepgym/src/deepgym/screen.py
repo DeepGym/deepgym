@@ -24,6 +24,8 @@ GATE_THRESHOLD = 0.90
 """Rule 17 retires a task when either model earns at least this reward."""
 NOT_RUN = 'not run (spend limit)'
 """Why a planned attempt has no record: the screen's spend limit kept it from starting."""
+NOT_RUN_AT_LOGIN_LIMIT = 'not run (login limit)'
+"""The same for the limit of the login that the model is asked with."""
 
 
 def observed_models(
@@ -170,7 +172,7 @@ def check_unchanged(task_id: str, env: Task, fingerprint: str) -> None:
 def screen_task(
     task_id: str,
     env: Task,
-    run_attempt: Callable[[Task, str, int], ScreenAttempt | None],
+    run_attempt: Callable[[Task, str, int], ScreenAttempt | str | None],
     *,
     model: str,
     attempts: int | None = None,
@@ -185,8 +187,8 @@ def screen_task(
     A gate is provisional. Below-threshold observations invite review of the misses
     and grader; scores alone cannot establish frontier difficulty.
 
-    When *run_attempt* returns None the attempt did not start. The record lists it under
-    ``not_run`` and counts it nowhere else; a gated task stops there, unresolved.
+    When *run_attempt* returns None or a reason, the attempt did not start. The record lists it
+    under ``not_run`` and counts it nowhere else; a gated task stops there, unresolved.
 
     The record keeps *start_state*, the grade of the task's untouched start state. When it
     stops the task, no attempt runs, and a gated task is unresolved.
@@ -211,8 +213,8 @@ def screen_task(
             check_unchanged(task_id, env, fingerprint)
             attempt = run_attempt(env, name, number)
             check_unchanged(task_id, env, fingerprint)
-            if attempt is None:
-                not_run.append({'model': name, 'number': number, 'reason': NOT_RUN})
+            if attempt is None or isinstance(attempt, str):
+                not_run.append({'model': name, 'number': number, 'reason': attempt or NOT_RUN})
                 if gate:
                     decision = 'unresolved'
                     break

@@ -34,10 +34,10 @@ _AT_WORK = """def verify(path, test_cases_path=None):
     time.sleep(600)
 """
 _SCREEN = f"""
-from deepgym import cli_interrupt, screen_runner
+from deepgym import cli_interrupt, screen_ready, screen_runner
 from deepgym.agents.completion import Reply
 cli_interrupt._OWN_S = {_LONG_S}
-screen_runner.lacking = lambda *_, **__: (None, None)
+screen_ready.lacking = lambda *_, **__: (None, None)
 screen_runner._anthropic_maximum = lambda *_, **__: ('model', 'high', 1000)
 screen_runner.anthropic_reply = lambda *_, **__: Reply(
     response={{'model': 'model'}}, text={_ANSWER!r}, stop_reason='end_turn', termination='completed'

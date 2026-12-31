@@ -51,7 +51,9 @@ Tasks are paired by their name, or by their content if only the name differs.
 - It refuses the report of a [gate](screen.md#stage-a-difficulty-gate). That one stops a task at
   its first high reward, so its pass rates are too high.
 - **Run both alike:** with the same agent, sandbox and DeepGym version. If one of them differs, a
-  line says so, since the difference can come from there and not from the model. Some releases
+  line says so, since the difference can come from there and not from the model. `claude-code` and
+  `anthropic-completion` are two agents: the same model gets more than the task from
+  [Claude Code](screen.md#the-claude-code-you-already-have). Some releases
   changed the prompt or what counts as a verdict, as the [changelog](../CHANGELOG.md) says.
 - `--json` prints the whole report, which the rest of this page explains.
 

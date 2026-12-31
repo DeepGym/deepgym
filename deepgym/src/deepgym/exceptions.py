@@ -175,6 +175,11 @@ class TimeoutError(DeepGymError):
     """Raise when execution exceeds the configured timeout."""
 
 
+class LoginLimitError(DeepGymError):
+    """Raise when the login that a model is asked with has reached its limit: until that is over,
+    each further request would end the same way."""
+
+
 class SessionClosedError(DeepGymError):
     """Raise when a session is used after close(): its sandbox may already be deleted."""
 
@@ -222,6 +227,8 @@ def error_type_for(exc: BaseException) -> str:
         return 'sandbox_error'
     if isinstance(exc, IncompatibleTaskError):
         return 'incompatible_task'
+    if isinstance(exc, LoginLimitError):
+        return 'login_limit'
     if isinstance(exc, DeepGymError):
         return 'verifier_error'
     return 'unknown_error'

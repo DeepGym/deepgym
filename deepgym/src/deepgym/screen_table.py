@@ -70,7 +70,7 @@ def cost_lines(summary: dict, *, priced: bool, max_spend: float | None) -> list[
     else:
         total = f'unknown (attempts: {ran}, no --prices file)'
     lines = [f'Total cost: {total}']
-    if summary['not_run']:
+    if summary['not_run'] and max_spend is not None:  # else the login's limit kept them
         limit = f'the limit of {_usd(max_spend)}'
         reached = _usd(summary['limit_reached_at_usd'])
         if unknown:

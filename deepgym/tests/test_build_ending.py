@@ -1,18 +1,23 @@
 """A build ends with its verdict, why, and the one command that comes next."""
 
+import argparse
+import shlex
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
+from deepgym import cli_screen
 from deepgym.factory.build_ending import ending
 from deepgym.factory.build_record import BuildRecord
 from deepgym.factory.builder_gate import MISSING_OLD_CODE
+from deepgym.factory.builder_steps import _unspoilt
 from deepgym.factory.scaffold import scaffold
 from deepgym.qa.report import QACheck, QAReport
 from tests.test_qa_artifact_checks import _SOUND, _TOTALS, _ledger, _write
 
 _QA = 'deepgym qa /work/ws-gym-1/envs/cents --mutants --mode'
+_OWN = 'the Claude Code you already have'
 
 
 def _record(mode: str = 'local', **changes: object) -> BuildRecord:
@@ -34,12 +39,13 @@ def _gated(mode: str, *checks: QACheck, **changes: object) -> BuildRecord:
 
 
 def test_a_pass_names_the_count_and_the_approval_that_is_still_to_come() -> None:
-    verdict, following = ending(_gated('local')).splitlines()
+    verdict, following, shown = ending(_gated('local')).splitlines()
     assert verdict.startswith('Gate passed: cents, 2 checks passed. That is no approval yet: ')
     assert following == (
         'Next: read /work/ws-gym-1/envs/cents/verifier.py, and approve the gym: '
         f'{_QA} local --approve --by "YOUR NAME"'
     )
+    assert shown == 'To see it in the DeepGym UI: deepgym register /work/ws-gym-1/envs/cents'
 
 
 def test_a_pass_sends_the_reader_to_the_agents_reasons_too(tmp_path: Path) -> None:
@@ -47,7 +53,7 @@ def test_a_pass_sends_the_reader_to_the_agents_reasons_too(tmp_path: Path) -> No
     reasons = tmp_path / 'my gym' / 'equivalent_mutants.json'
     reasons.parent.mkdir()
     reasons.touch()
-    following = ending(_gated('local', gym_path=str(reasons.parent))).splitlines()[-1]
+    following = ending(_gated('local', gym_path=str(reasons.parent))).splitlines()[1]
     assert following.startswith(
         f"Next: read '{reasons.parent}/verifier.py', and the reasons in '{reasons}', and approve "
     )
@@ -197,11 +203,15 @@ def test_a_pass_names_what_to_try_before_the_grader_is_read(
     (tmp_path / reference).touch()
     monkeypatch.setattr('deepgym.factory.build_ending.shutil.which', lambda _: claude)
 
-    _, *steps, last = ending(_gated('docker', gym_path=str(tmp_path))).splitlines()
+    _, *steps, read, _ = ending(_gated('docker', gym_path=str(tmp_path))).splitlines()
 
     command = f'deepgym qa {tmp_path} --mutants --mode docker'
-    assert [step.rpartition(': ')[2] for step in steps] == [f'{command} {o}' for o in options]
-    assert last.startswith(f'{"Then" if options else "Next:"} read {tmp_path}/verifier.py, and ')
+    commands = [step.rpartition(': ')[2] for step in steps]
+    assert commands[: len(options)] == [f'{command} {o}' for o in options]
+    assert [c.startswith(f'deepgym screen {tmp_path} ') for c in commands[len(options) :]] == (
+        [True] if options else []
+    )
+    assert read.startswith(f'{"Then" if options else "Next:"} read {tmp_path}/verifier.py, and ')
 
 
 @pytest.mark.parametrize('claude', ['/bin/claude', None])
@@ -212,7 +222,7 @@ def test_a_grader_that_runs_here_is_read_before_it_scores_answers(
     (tmp_path / 'equivalent_mutants.json').touch()
     monkeypatch.setattr('deepgym.factory.build_ending.shutil.which', lambda _: claude)
 
-    _, write, read, score, *second, approve = ending(
+    _, write, read, score, *second, tries, approve, _ = ending(
         _gated('local', gym_path=str(tmp_path))
     ).splitlines()
 
@@ -226,4 +236,54 @@ def test_a_grader_that_runs_here_is_read_before_it_scores_answers(
     assert [line.rpartition(': ')[2] for line in second] == (
         [f'{command} --second-ai claude'] if claude else []
     )
+    assert f': deepgym screen {tmp_path} ' in tries
     assert approve == f'Then approve the gym: {command} --approve --by "YOUR NAME"'
+
+
+@pytest.mark.parametrize(
+    ('claude', 'key', 'whom', 'agent', 'model'),
+    [
+        ('/bin/claude', '', _OWN, 'claude-code', 'opus'),
+        ('/bin/claude', 'k', f'{_OWN}, billed to your ANTHROPIC_API_KEY,', 'claude-code', 'opus'),
+        (None, 'k', 'a model, asked with your OPENAI_API_KEY,', 'openai-completion', 'MODEL'),
+    ],
+)
+@pytest.mark.parametrize('mode', ['docker', 'local'])
+def test_a_pass_tells_how_to_see_whether_the_gym_is_too_easy(
+    mode: str,
+    claude: str | None,
+    key: str,
+    whom: str,
+    agent: str,
+    model: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With what is there, and as a command that ``deepgym screen`` takes."""
+    (tmp_path / 'reference_solution.py').touch()
+    monkeypatch.setattr('deepgym.factory.build_ending.shutil.which', lambda _: claude)
+    monkeypatch.setenv('ANTHROPIC_API_KEY', key)
+
+    lines = ending(_gated(mode, gym_path=str(tmp_path))).splitlines()
+
+    (line,) = [line for line in lines if 'too easy' in line]
+    said, _, command = line.rpartition(': ')
+    assert said == f'Then let {whom} try it three times, to see if it is too easy'
+    parser = argparse.ArgumentParser()
+    cli_screen.add_arguments(parser)
+    asked = parser.parse_args(shlex.split(command)[2:])
+    assert (asked.tasks, asked.agent, asked.model) == ([str(tmp_path)], agent, model)
+    assert (asked.attempts, asked.mode, asked.allow_local_exec) == (3, mode, mode == 'local')
+
+
+@pytest.mark.parametrize('status', ['pass', 'fail'])
+def test_a_build_prints_of_the_agents_answers_only_how_many_hold(status: str) -> None:
+    """Its person is asked next to write answers of their own. One that fails is named."""
+    counted = '1 must_pass and 2 must_fail controls, 3 runs each (10 for a must_zero control)'
+    named = f'{counted}: every run as stated (sums_lines scored 0.00; keeps_cents scored 0.00)'
+    controls = QACheck(name='controls', status=status, details=f'{named}; 1 answer is left: odd')
+    other = QACheck(name='mutants_killed', status='pass', details='every run as stated (all)')
+
+    assert _unspoilt(other) == other
+    shown = _unspoilt(controls).details
+    assert shown == (f'{counted}: every run as stated' if status == 'pass' else controls.details)

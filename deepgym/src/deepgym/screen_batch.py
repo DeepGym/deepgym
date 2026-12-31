@@ -12,6 +12,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from deepgym.screen import (
+    NOT_RUN_AT_LOGIN_LIMIT,
     ScreenAttempt,
     Task,
     check_unchanged,
@@ -30,7 +31,8 @@ GradeStart = Callable[[Task], 'StartState']
 
 
 class Spend:
-    """Count what a screen's attempts cost and decide whether another one may start.
+    """Count what a screen's attempts cost and decide whether another one may start. None does
+    once one of them has found the login at its limit.
 
     Args:
         max_usd: The spend at which no further attempt starts; None sets no limit.
@@ -49,12 +51,13 @@ class Spend:
         self._why_unknown: set[str] = set()
         self._not_run = 0
         self._reached_at: float | None = None
+        self._login_ended = False
         self._closed = False
         self._lock = threading.Lock()
 
     def run(
         self, run_attempt: RunAttempt, env: Task, model: str, number: int
-    ) -> ScreenAttempt | None:
+    ) -> ScreenAttempt | str | None:
         """Run one attempt and count what it cost: an unknown amount if it raises.
 
         Args:
@@ -65,7 +68,7 @@ class Spend:
 
         Returns:
             What the attempt recorded, or None when it did not start: the limit is reached,
-            or the screen is closed.
+            or the screen is closed. If the login's limit kept it, that reason.
         """
         with self._lock:
             if self._closed:
@@ -75,15 +78,21 @@ class Spend:
                 if self._reached_at is None and not self._unknown:
                     self._reached_at = math.fsum(self._known)
                 return None
+            if self._login_ended:
+                self._not_run += 1
+                return NOT_RUN_AT_LOGIN_LIMIT
             self._running += 1
         cost = why = None  # unknown until the attempt reports one: one that fails spent too
+        login_ended = False
         try:
             attempt = run_attempt(env, model, number)
             cost, why = attempt.cost_usd, attempt.unknown_cost_reason
+            login_ended = attempt.reason == 'login_limit'
             return attempt
         finally:
             with self._lock:
                 self._running -= 1
+                self._login_ended |= login_ended
                 if cost is None:
                     self._unknown += 1
                     if why:
@@ -127,7 +136,7 @@ class Spend:
             }
 
 
-def _as_tasks_finish(started: Mapping[str, list[Future[ScreenAttempt | None]]]) -> Iterator[str]:
+def _as_tasks_finish(started: Mapping[str, list[Future]]) -> Iterator[str]:
     """Yield each task's name as soon as the last of its attempts has finished.
 
     Raises:
@@ -196,7 +205,7 @@ def screen_batch(
     start = partial(spend.run, run_attempt)
     states: dict[str, StartState | None] = dict.fromkeys(tasks)
 
-    def screen(name: str, attempt: Callable[[Task, str, int], ScreenAttempt | None]) -> dict:
+    def screen(name: str, attempt: Callable[[Task, str, int], ScreenAttempt | str | None]) -> dict:
         return screen_task(
             name,
             tasks[name],
@@ -213,7 +222,7 @@ def screen_batch(
         check_unchanged(name, tasks[name], manifest[name])
         return graded
 
-    def start_unchanged(name: str, number: int) -> ScreenAttempt | None:
+    def start_unchanged(name: str, number: int) -> ScreenAttempt | str | None:
         """Start one attempt of a task that is not gated, checking the task is as planned
         before it starts and after it ends, as ``screen_task`` does around a gated one."""
         check_unchanged(name, tasks[name], manifest[name])

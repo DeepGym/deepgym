@@ -45,8 +45,10 @@ On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there.
    start it before step 3: it does not start while an answer of yours still waits for you.
 3. **See whether one gets through:** `deepgym qa ./my_gym --mode docker --answers ./mine`\
    Needs Docker.
-4. **See how hard it is:** `deepgym screen ./my_gym --mode docker --agent anthropic-completion --model MODEL`\
-   Needs an API key, `deepgym[anthropic]` and Docker. MODEL is a model's ID, such as `claude-opus-5-6`.
+4. **See how hard it is:** `deepgym screen ./my_gym --mode docker --agent claude-code --model opus --attempts 3`\
+   Needs Claude Code and Docker. Without Claude Code it needs an API key: `--agent openai-completion`
+   with `deepgym[openai]`, or `--agent anthropic-completion` with `deepgym[anthropic]`. It works for a
+   gym that takes a single answer, as a built one usually does.
 5. **Read `verifier.py` and the end of `SOURCE.md`, and approve:** `deepgym qa ./my_gym --mode docker --mutants --approve --by NAME`\
    Needs Docker, and your judgement. The build shows that end above its verdict, with the file's path.
 
@@ -61,11 +63,10 @@ marks, repair `verifier.py` and repeat step 3 ([more on such answers][answers]),
 and each `qa` goes without `--mode docker`. The grader then runs on your own machine as you, so read
 `verifier.py` once your answers are written, and before your first `qa`.
 
-**You build with the Claude Code or Codex that you already have** (`--agent codex`). If an API key is set
-in your terminal, the build takes it, and the provider bills it.
-
-**You measure with an API key.** A gym from a repository usually takes a single answer, and step 4 asks
-the model's API for it; the provider bills each attempt.
+**You build with the Claude Code or Codex that you already have** (`--agent codex`), and step 4 measures
+with that Claude Code too: it is asked once per attempt, without tools
+([how][measure]). If an API key is set in your terminal, both take it, and the provider bills it. Codex
+can't run without its shell, so with Codex alone step 4 needs an API key.
 
 Later: `deepgym register ./my_gym --as NAME` collects gyms under one name, which `check`, `qa` and
 `screen` take in place of a folder. See [each run in your browser](console.md),
@@ -82,3 +83,4 @@ Later: `deepgym register ./my_gym --as NAME` collects gyms under one name, which
 [answers]: authoring/qa-gate.md#answers-of-somebody-who-has-not-seen-the-verifier
 [second]: authoring/second-ai.md
 [repair]: authoring/second-ai.md#let-an-agent-repair-the-verifier
+[measure]: screen.md#the-claude-code-you-already-have

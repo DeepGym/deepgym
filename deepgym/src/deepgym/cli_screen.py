@@ -34,13 +34,16 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--agent',
         default='openai-completion',
-        help='What calls the model: openai-completion (default) or anthropic-completion for a '
-        'single answer, openai-tool or anthropic-tool for a session, openai-computer or '
-        'anthropic-computer for a desktop, codex or claude-code',
+        help='What calls the model: openai-completion (default), anthropic-completion or '
+        'claude-code for a single answer, openai-tool, anthropic-tool, codex or claude-code for '
+        'a session, openai-computer or anthropic-computer for a desktop',
     )
     parser.add_argument('--model', required=True, help='Model ID, preferably a pinned revision')
     parser.add_argument(
-        '--mode', '--provider', required=True, choices=('local', 'daytona', *PROVIDERS)
+        '--mode',
+        '--provider',
+        choices=('local', 'daytona', *PROVIDERS),
+        help='Where the answers are graded (required)',
     )
     parser.add_argument(
         '--attempts', type=int, help='Attempts per model and task (8, or 3 with --gate)'
@@ -111,9 +114,8 @@ def _list_prices(path: Path, models: Collection[str]) -> dict[str, TokenPrices]:
 
 def run(args: argparse.Namespace) -> None:
     from deepgym import DeepGym, __version__
-    from deepgym.cli import _guard_local_model_code
     from deepgym.computer_use import desktop_requirement
-    from deepgym.console.job_agents import AGENTS, check_harbor_job, misfit
+    from deepgym.console.job_agents import AGENTS, check_harbor_job
     from deepgym.console.schemas import CLI_AGENTS
     from deepgym.core import harbor_strict
     from deepgym.harbor import HarborEnvironment
@@ -122,7 +124,8 @@ def run(args: argparse.Namespace) -> None:
     from deepgym.sandboxes.protocol import LIFETIMES_S
     from deepgym.screen import policy_outcomes, validate_screen_config
     from deepgym.screen_batch import Spend, screen_batch
-    from deepgym.screen_runner import lacking, make_runner, other_agent
+    from deepgym.screen_ready import check_fit, check_machine, check_options
+    from deepgym.screen_runner import make_runner
     from deepgym.screen_start import grade_start_state
     from deepgym.screen_tasks import resolve_screen_tasks
     from deepgym.traces.checkout import deepgym_checkout
@@ -145,12 +148,6 @@ def run(args: argparse.Namespace) -> None:
     for kind in models.values():
         if kind not in AGENTS:
             raise ValueError(f'Unknown agent {kind!r}; choose from {", ".join(AGENTS)}')
-    chosen = (args.allow_model_credentials, args.host_relay)
-    if chosen.count(True) != (1 if set(models.values()) & CLI_AGENTS else 0):
-        raise ValueError(
-            'CLI agents require --allow-model-credentials or --host-relay, one of them; other '
-            'agents use neither'
-        )
     if args.concurrency < 1:
         raise ValueError(f'--concurrency must be at least 1, got {args.concurrency}')
     if args.max_spend is not None and args.prices is None:
@@ -158,22 +155,9 @@ def run(args: argparse.Namespace) -> None:
     prices = _list_prices(args.prices, models) if args.prices else None
     priced = prices is not None
     spend = Spend(args.max_spend)
-    if args.mode == 'local':
-        _guard_local_model_code(args.mode, args.allow_local_exec)
     tasks = resolve_screen_tasks(args.tasks, suite=args.suite, harbor=args.harbor)
-    for model, kind in models.items():  # after the tasks: a task's Python file may load the key
-        first = model == args.model  # without its second model, a gate still measures the first
-        option = '--agent' if first else '--second-agent'
-        sdk, credential = lacking(kind, host_relay=kind in CLI_AGENTS and args.host_relay)
-        if sdk or credential:
-            whose = 'an OpenAI' if AGENTS[kind].provider == 'anthropic' else 'a Claude'
-            other = f'For {whose} model, use {option} {other_agent(kind)}'
-            lacks = '. '.join(filter(None, (sdk, credential, other)))
-            what = 'Error' if sdk and first else 'Warning'
-            can = "can't" if sdk else 'may fail to'  # a key can come from a place not known here
-            print(f'{what}: {option} {kind} {can} call {model}: {lacks}', file=sys.stderr)
-            if what == 'Error':
-                sys.exit(2)
+    check_fit(tasks, models)
+    check_options(args, tasks, models)
     for kind in models.values():
         check_harbor_job(
             tasks.values(),
@@ -183,11 +167,6 @@ def run(args: argparse.Namespace) -> None:
             allow_model_credentials=args.allow_model_credentials,
         )
     for task_id, env in tasks.items():
-        for kind in models.values():
-            if problem := misfit(task_id, env, kind):
-                raise ValueError(problem)
-            if kind in CLI_AGENTS and args.mode == 'local':
-                raise ValueError('CLI agents require an isolated sandbox provider')
         if isinstance(env, MultiTurnEnvironment) and (flags := desktop_requirement(env, args.mode)):
             raise ValueError(f'{task_id}: desktop sessions require {flags}')
         if isinstance(env, HarborEnvironment):
@@ -195,6 +174,7 @@ def run(args: argparse.Namespace) -> None:
                 not env.image and args.mode not in ('apple', 'docker', 'e2b')
             ):
                 raise ValueError(f'{task_id}: Harbor needs a sandbox image this provider can boot')
+    check_machine(args, tasks, models)  # after the tasks: a task's Python file may load the key
     outputs = [args.out] if args.keep is None else [args.out, args.keep]
     if len({path.resolve() for path in outputs}) != len(outputs):
         raise ValueError('--out and --keep must name different files')

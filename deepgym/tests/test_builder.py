@@ -336,6 +336,7 @@ def test_build(
     assert ('Set aside: first_try: It has [REDACTED].\n' in out) == (kind == 'set_aside')
     if kind == 'good':
         assert checks['controls']['passed'] and '1 must_zero' in checks['controls']['details']
+        assert 'single_draw' in checks['controls']['details'] and 'single_draw' not in out
     if kind == 'bad':
         assert 'must_zero/single_draw.diff' in checks['controls']['details']
         assert 'score 0.50' in checks['controls']['details']

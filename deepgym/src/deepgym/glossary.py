@@ -64,6 +64,10 @@ NO_VERDICT_REASONS: dict[str, str] = {
         'request to the model failed (for a bad model name or header, for example), so there '
         'was nothing to grade.'
     ),
+    'login_limit': (
+        'The login that the model was asked with had reached its limit, so there was no answer '
+        'to grade.'
+    ),
     'model_mismatch': (
         'Another model than the one requested answered, so the verifier never ran and the '
         'episode was not graded.'

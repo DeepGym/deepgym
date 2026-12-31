@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shlex
 import shutil
 from pathlib import Path
@@ -108,11 +109,13 @@ def _up_to_approval(gym: str, mode: str, command: str, excused: str) -> str:
     mutants that do not count."""
     verifier = shlex.quote(f'{gym}/verifier.py')
     approve = f'approve the gym: {command} --approve --by "YOUR NAME"'
+    approve += f'\nTo see it in the DeepGym UI: {shlex.join(["deepgym", "register", gym])}'
     if not any(Path(gym).glob('reference_solution.*')):
         return f'Next: read {verifier}{excused}, and {approve}'
     own, score = 'answers of your own, right and wrong ones', f'{command} --answers FOLDER\n'
     if _second_ai_can_try(gym):
         score += f'Or let Claude Code write them, {SECOND_AI}: {command} --second-ai claude\n'
+    score += _try_it(gym, mode)
     if mode == 'local':
         return (
             f'Next, before you open the grader: write {own}, into a folder.\n'
@@ -123,6 +126,25 @@ def _up_to_approval(gym: str, mode: str, command: str, excused: str) -> str:
     return (
         f'Next, before you open the grader: try it with {own}: {score}'
         f'Then read {verifier}{excused}, and {approve}'
+    )
+
+
+def _try_it(gym: str, mode: str) -> str:
+    """How to see whether the gym in *gym* is too easy: with the Claude Code that is here, or else
+    with an API key."""
+    whom, asked = 'the Claude Code you already have', ['claude-code', '--model', 'opus']
+    if shutil.which('claude') is None:
+        whom, asked = (
+            'a model, asked with your OPENAI_API_KEY,',
+            ['openai-completion', '--model', 'MODEL'],
+        )
+    elif os.environ.get('ANTHROPIC_API_KEY'):  # Claude Code takes it before its login.
+        whom += ', billed to your ANTHROPIC_API_KEY,'
+    command = ['deepgym', 'screen', gym, '--agent', *asked, '--attempts', '3', '--mode', mode]
+    allowed = ['--allow-local-exec'] if mode == 'local' else []
+    return (
+        f'Then let {whom} try it three times, to see if it is too easy: '
+        f'{shlex.join([*command, *allowed])}\n'
     )
 
 

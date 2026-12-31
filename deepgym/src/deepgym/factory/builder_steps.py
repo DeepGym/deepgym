@@ -33,7 +33,8 @@ from deepgym.factory.builder_session import Session
 from deepgym.factory.builder_temp import claude_temp
 from deepgym.factory.builder_workspace import new_workspace
 from deepgym.process_groups import INTERRUPTED_EXITS
-from deepgym.qa import QAReport, format_table, write_report
+from deepgym.qa import QACheck, QAReport, format_table, write_report
+from deepgym.qa.report import CONTROLS_CHECK
 from deepgym.redaction import Scrub
 from deepgym.registry import load_environment_dir
 from deepgym.traces.schema import environment_sha256
@@ -206,8 +207,19 @@ def check_delivered(build: Opened, name: str, gate: Callable[[Path], QAReport]) 
     log.gated(report, _environment_hash(delivered))
     # Saved as `deepgym qa FOLDER` saves a folder's report: by the folder that was tested.
     write_report(report.model_copy(update={'folder': str(delivered.resolve())}))
-    print(format_table([report]))
+    shown = report.checks if log.record.repair else [*map(_unspoilt, report.checks)]
+    print(format_table([report.model_copy(update={'checks': shown})]))
     return report
+
+
+def _unspoilt(check: QACheck) -> QACheck:
+    """*check* as a first build prints it. Its person is to write answers of their own next, before
+    they know the grader, so of the agent's own answers it says how many held, and not what they
+    are. After a repair they know both, and look for the answers that they settled."""
+    if check.name != CONTROLS_CHECK or not check.passed:
+        return check
+    held, as_stated, _ = check.details.partition('every run as stated')
+    return check.model_copy(update={'details': held + as_stated})
 
 
 def _environment_hash(gym: Path) -> str | None:

@@ -46,9 +46,9 @@ They are listed in `deepgym.models.MODEL_FAULT_ERRORS`:
 | `capture_provider_failure` | On a Windows desktop, the provider failed once the agent had acted, while its work directory was captured, which the administrator agent can break, or while the grader took or unpacked the archive of it, which is the agent's. The difficulty gate counts it as unknown too. |
 
 Everything else that carries an `error_type`, such as `sandbox_error`, `sandbox_full`,
-`runtime_error`, `verifier_error`, `incompatible_task`, `timeout` or `invalid_score`, has
-no verdict. A NaN, infinite or out-of-range score, or a whole number too large for a float,
-is never reward. Printed or returned before the verifier read the solution, it is
+`runtime_error`, `verifier_error`, `incompatible_task`, `login_limit`, `timeout` or
+`invalid_score`, has no verdict. A NaN, infinite or out-of-range score, or a whole number too
+large for a float, is never reward. Printed or returned before the verifier read the solution, it is
 `invalid_score`, with no verdict.
 After, it came from the solution's output, so it is the solution's judged 0
 (`solution_error`), in every verifier shape. A verifier that reports `invalid_score` itself

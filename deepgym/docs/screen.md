@@ -11,10 +11,17 @@ deepgym screen oss_python_fixes/range_equality oss_python_fixes/inexact_range \
   --out screen.jsonl --keep keep.txt
 ```
 
-Set the model provider's API key and install the corresponding DeepGym extra:
-`deepgym[openai]` for the `openai-*` harnesses, and `deepgym[anthropic]` for the
-`anthropic-*` harnesses and `claude-code`. Without the SDK the command says so and exits 2
-before any attempt starts. If it finds no key and no other credential that the provider's SDK
+If a task takes a single answer, [the Claude Code you already have](#the-claude-code-you-already-have)
+will do, without an API key:
+
+```bash
+deepgym screen ./my_gym --agent claude-code --model opus --attempts 3 --mode docker
+```
+
+For every other harness, set the model provider's API key and install the corresponding DeepGym
+extra: `deepgym[openai]` for the `openai-*` harnesses, and `deepgym[anthropic]` for the
+`anthropic-*` harnesses and the sessions of `claude-code`. Without the SDK the command says so and
+exits 2 before any attempt starts. If it finds no key and no other credential that the provider's SDK
 takes, such as `ANTHROPIC_AUTH_TOKEN`, it warns and goes on. For the second model of a gate, a
 missing SDK is a warning too. Without `--agent`, the command calls OpenAI: for a Claude model,
 name an `anthropic-*` harness or `claude-code`.
@@ -61,11 +68,13 @@ deepgym screen ~/private/envs.py:MY_TASK --agent claude-code --model "$CLAUDE_MO
   --mode e2b --allow-model-credentials --attempts 8 --concurrency 4
 ```
 
-The command checks the fit of every selected task and harness before sampling.
+The command checks the fit of every selected task and harness first, then your options, and then
+what the harness needs on your machine. No attempt starts before that.
 
 | Task | Harness |
 |---|---|
-| Single answer, including a Harbor solution script | `openai-completion` (default) or `anthropic-completion` |
+| Single answer | `openai-completion` (default), `anthropic-completion` or `claude-code` |
+| Harbor solution script | `openai-completion` (default) or `anthropic-completion` |
 | Session with API tools | `openai-tool` or `anthropic-tool` |
 | Session with a desktop | `openai-computer` or `anthropic-computer` |
 | CLI-enabled session | `codex` or `claude-code` |
@@ -79,8 +88,8 @@ fenced code block can be graded on another block. A task row keeps the same
 `environment_sha256` across the change.
 
 Specify the sandbox with `--mode` or `--provider`. Local model-generated code
-requires `--allow-local-exec`. CLI agents require a configured sandbox and one
-credential choice. `--allow-model-credentials` puts the provider key in the
+requires `--allow-local-exec`. In a session, a CLI agent requires a configured sandbox
+and one credential choice. `--allow-model-credentials` puts the provider key in the
 sandbox, where the commands the model runs can read it. `--host-relay` keeps the
 credential on the host, which forwards the CLI's model calls with the key or the
 login the host's own `claude` or `codex` uses. See the
@@ -93,11 +102,11 @@ the host's `claude` in use so it refreshes its stored login. A login has no USD
 cost per call, so its attempts record an unknown cost, and `--max-spend` stops
 the screen after its first attempts. Leave `--max-spend` off on a login.
 
-Anthropic harnesses, including Claude Code, use the host Anthropic SDK to look
-up the selected model's effort levels and maximum output. With `--host-relay`,
+Anthropic harnesses, including Claude Code in a session, use the host Anthropic SDK
+to look up the selected model's effort levels and maximum output. With `--host-relay`,
 Claude Code's lookup uses the host's key. A host with only a login gets no
-lookup: DeepGym sends no request of its own on a login. Claude Code then gets
-`CLAUDE_CODE_MAX_OUTPUT_TOKENS` above every model's upper limit, which it clamps
+lookup: DeepGym sends no request of its own on a login. Claude Code then gets, as for
+a single answer, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` above every model's upper limit, which it clamps
 to its upper limit for the model, and effort `max`; each trace records that
 Claude Code's upper limit applies. Codex uses the sandbox CLI's bundled model catalog.
 OpenAI API harnesses try effort levels in descending order when the provider
@@ -112,6 +121,38 @@ Each attempt has its own trace. The task fingerprint covers the effective enviro
 used for screening, including its session step setting. It is checked before each
 attempt starts and after it ends, and the screen stops when a task changed since it
 was planned, such as a verifier file edited on disk.
+
+## The Claude Code you already have
+
+With `--agent claude-code`, a task that takes a single answer needs no API key, no SDK and no
+credential choice. Each attempt starts the `claude` of your machine once, in an empty folder, with
+no tools and none of your settings, hooks and MCP servers. What your organization manages for Claude
+Code still applies: its settings and what its hooks add reach the model.
+
+Claude Code signs in as you do. If `ANTHROPIC_API_KEY` is set in your terminal, it uses that instead,
+and the provider bills each attempt. It gets the prompt that the other harnesses send, at effort `max`
+and the model's upper output limit. The answer is then graded where `--mode` says, and no sandbox sees
+the login.
+
+- **It isn't quite the bare API.** Claude Code adds a line on what the model is, and after the prompt
+  its notes on the folder, the system, the model and the date. So don't mix pass rates of
+  `claude-code` with those of `anthropic-completion`, and screen two models that you want to
+  [compare](compare.md) with the same one. Each trace names the harness, its version, the model that
+  answered, the effort it was asked for and the system prompt.
+- **If you name the model in full,** such as `claude-opus-5-6`, an answer from another model has no
+  verdict (`model_mismatch`). With an alias such as `opus` that can't be checked.
+- **When the login's limit is reached,** that attempt has no verdict (`login_limit`), no further one
+  starts, and the command repeats what Claude Code said, such as when the limit ends. The attempts
+  left out are in `not_run`.
+- **A refused login or a lost connection** is no verdict either. A refusal by the model and an answer
+  that was cut off at its output limit are a judged 0, as with the API. Claude Code would ask the
+  model to go on after some of these. The screen ends it at the first answer.
+- **Each attempt is a program of its own on your machine.** Lower `--concurrency` if that is too much
+  for it. With `--mode local` on a Mac, an answer that is graded can read the login of an attempt
+  that still runs, as it can read [an API key](sandboxes.md#isolation).
+
+Codex can't run without its shell, so it gives no single answers. Use `openai-completion` with an API
+key for them.
 
 ## Grade the start state first
 
@@ -256,7 +297,7 @@ a verifier grade for the workspace the agent left behind. Use the screen row for
 the attempt's reward under the screening protocol.
 
 A setup, provider or verifier failure can leave the attempt without a verdict.
-So does a Claude Code run the model refused before its first output: the task itself
+So does a Claude Code session the model refused before its first output: the task itself
 set that off, and the attempt counts as a `provider_error` (see
 [Which model answered](agent-harnesses.md#which-model-answered)).
 Its `score` and `passed` are null, its reason is counted in `no_verdict_reasons`, and its
@@ -274,13 +315,14 @@ with a refused key, a wrong model name or no credit, or when the start state sto
 ([exit codes](cli.md#exit-codes)).
 
 Each attempt has a `cost_usd`, null when its cost is unknown, and an
-`unknown_cost_reason` when the screen knows why: with `--host-relay`, the reason the
-host's credential gives when it has no per-token price (a Claude Code login, or a
-Codex provider that signs its own calls). Its trace's sampling says the same under
+`unknown_cost_reason` when the screen knows why: with `--host-relay` or your own Claude
+Code, the reason the host's credential gives when it has no per-token price (a Claude Code
+login, or a Codex provider that signs its own calls). Its trace's sampling says the same under
 `cost`, failed attempts included. An attempt the spend
-limit kept from starting has no attempt record and counts toward no statistic. The
-task's `not_run` lists it with its model, its number and the reason
-`not run (spend limit)`. The last record of a finished screen is a summary:
+limit or the login's limit kept from starting has no attempt record and counts toward no
+statistic. The task's `not_run` lists it with its model, its number and the reason,
+`not run (spend limit)` or `not run (login limit)`. The last record of a finished screen is a
+summary:
 
 ```json
 {"type": "summary", "attempts": 14, "cost_usd": null, "known_cost_usd": 3.52,
@@ -350,7 +392,7 @@ default, including the first. `--attempts` sets the target per model.
 | Gate decision | When the screen stops for this task |
 |---|---|
 | `retired` | Either model earns at least 0.90 on any attempt. |
-| `unresolved` | The start state stopped the task, an attempt has no verdict, or the spend limit kept the next one from starting. |
+| `unresolved` | The start state stopped the task, an attempt has no verdict, or a limit kept the next one from starting. |
 | `below_threshold` | Every planned attempt has a verdict below 0.90. |
 
 The task row lists attempts in dispatch order. Its top-level statistics describe

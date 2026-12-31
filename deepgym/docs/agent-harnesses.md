@@ -795,8 +795,9 @@ result = agent.run(session, session.start(), task=task, budget=budget)
 ```
 
 `deepgym screen` requires `--mode e2b --host-relay` for a Harbor task with a
-CLI agent. For other CLI screens, choose exactly one of `--host-relay` and
-`--allow-model-credentials`.
+CLI agent. For other sessions of a CLI agent, choose exactly one of `--host-relay` and
+`--allow-model-credentials`. A task that takes a single answer needs neither: `claude-code` then
+runs [on your own machine](screen.md#the-claude-code-you-already-have), without tools.
 
 ```bash
 deepgym screen my_task --agent claude-code --model claude-opus-5-5 --mode e2b --host-relay

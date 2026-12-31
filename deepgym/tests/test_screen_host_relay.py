@@ -13,30 +13,11 @@ from deepgym import cli_screen, screen_runner
 from deepgym.console.job_agents import build_agent
 from deepgym.console.schemas import JobCreate
 
-_FLAG = 'require --allow-model-credentials or --host-relay'
-
 
 def _screen(agent: str, *flags: str) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     cli_screen.add_arguments(parser)
     return parser.parse_args(['--agent', agent, '--model', 'm', '--mode', 'e2b', *flags])
-
-
-@pytest.mark.parametrize(
-    ('agent', 'flags', 'taken'),
-    [
-        ('claude-code', ('--host-relay',), True),
-        ('codex', ('--allow-model-credentials',), True),
-        ('claude-code', (), False),
-        ('claude-code', ('--host-relay', '--allow-model-credentials'), False),
-        ('openai-completion', ('--host-relay',), False),
-    ],
-    ids=['relay', 'key', 'neither', 'both', 'not-a-cli-agent'],
-)
-def test_a_screen_takes_one_credential_choice_for_cli_agents(keys, agent, flags, taken) -> None:
-    with pytest.raises(ValueError) as refused:  # no tasks: past the choice, the next check
-        cli_screen.run(_screen(agent, *flags))
-    assert (_FLAG not in str(refused.value)) is taken
 
 
 @pytest.mark.parametrize(('host_relay', 'kind'), [(True, 'claude-code'), (False, 'codex')])

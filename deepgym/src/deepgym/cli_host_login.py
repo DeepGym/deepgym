@@ -35,6 +35,9 @@ ENDPOINT = f'http://127.0.0.1:{RELAY_PORT}'
 """The sandbox CLI's base URL. The sandbox fills in the port its endpoint bound; the host adds
 the path of its own base URL to each request it forwards."""
 
+LOGIN_BILLING = 'A Claude Code login is not billed per token, so the USD cost is unknown'
+"""Why the cost of what a Claude Code login paid for is unknown."""
+
 # The header each of Claude Code's credential variables goes in, with its prefix.
 _HEADERS = {
     'ANTHROPIC_AUTH_TOKEN': ('authorization', 'Bearer '),
@@ -206,7 +209,6 @@ def _claude_login(api_key: str | None, environ: Mapping[str, str], home: Path | 
     )
     headers = {_HEADERS[name][0]: _HEADERS[name][1] + value for name, value in found.items()}
     sandbox = {'ANTHROPIC_BASE_URL': ENDPOINT, **dict.fromkeys(found, DUMMY)}
-    login = 'A Claude Code login is not billed per token, so the USD cost is unknown'
-    billing = login if 'CLAUDE_CODE_OAUTH_TOKEN' in found else None
+    billing = LOGIN_BILLING if 'CLAUDE_CODE_OAUTH_TOKEN' in found else None
     relay = relay_for('anthropic', env, upstream, headers, sandbox, (), billing)
     return replace(relay, expires=expires)

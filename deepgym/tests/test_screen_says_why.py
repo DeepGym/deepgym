@@ -11,7 +11,7 @@ import pytest
 
 from deepgym.console.job_agents import AGENTS
 from deepgym.console.schemas import AgentKind
-from deepgym.screen_runner import lacking, other_agent
+from deepgym.screen_ready import lacking, other_agent
 from deepgym.screen_table import no_verdict_lines
 from tests.agents.test_api import _install
 from tests.conftest import ENVS_DIR
@@ -21,7 +21,10 @@ from tests.test_factory import _cli
 NO_OPENAI_SDK = 'the openai SDK is not installed: pip install "deepgym[openai]"'
 NO_ANTHROPIC_SDK = 'the anthropic SDK is not installed: pip install "deepgym[anthropic]"'
 CANNOT = "--agent openai-completion can't call some-model"
-CLAUDE = 'For a Claude model, use --agent'
+OTHERS = (
+    'For a Claude model, use --agent anthropic-completion, or claude-code for the Claude Code you '
+    'already have'
+)
 KEY = 'sk-proj-' + 'A1b2C3d4E5' * 4
 
 
@@ -51,7 +54,7 @@ def test_a_missing_sdk_is_one_line_and_starts_nothing(
 
     assert screen('fizzbuzz') == 2
 
-    said = f'{CANNOT}: {NO_OPENAI_SDK}. OPENAI_API_KEY is not set. {CLAUDE} anthropic-completion'
+    said = f'{CANNOT}: {NO_OPENAI_SDK}. OPENAI_API_KEY is not set. {OTHERS}'
     assert capsys.readouterr() == ('', f'Error: {said}\n')
     assert not Path('screen.jsonl').exists() and not Path('traces').exists()
 
@@ -65,7 +68,7 @@ def test_a_missing_key_is_told_first_and_the_screen_goes_on(
 
     first, last = capsys.readouterr().err.splitlines()
     may_fail = CANNOT.replace("can't", 'may fail to')  # the key can come from elsewhere
-    said = f'{may_fail}: OPENAI_API_KEY is not set. {CLAUDE} anthropic-completion'
+    said = f'{may_fail}: OPENAI_API_KEY is not set. {OTHERS}'
     assert first == f'Warning: {said}'
     assert last.startswith('No verdict in 2 of 2 attempts: ')
 
@@ -190,17 +193,6 @@ def test_the_host_relay_needs_the_login_of_the_hosts_cli(
     assert lacking('claude-code', host_relay=True) == (NO_ANTHROPIC_SDK, None)
 
 
-def test_the_check_before_the_start_knows_of_the_host_relay(
-    no_sdk: None, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # Without the relay, the missing SDK ends the screen here, and no warning is needed.
-    assert screen('fizzbuzz', '--agent', 'claude-code', '--host-relay') == 2
-
-    told, _ = capsys.readouterr().err.splitlines()  # the second line is about the gym
-    assert told.startswith('Warning: --agent claude-code may fail to call some-model: ')
-    assert 'CLAUDE_CODE_OAUTH_TOKEN' in told
-
-
 def test_a_refused_key_is_told_once_below_the_table(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -307,7 +299,10 @@ def test_a_gate_goes_on_without_the_key_or_the_sdk_of_its_second_model(
 
     told = f'Warning: --second-agent anthropic-completion {lacks}ANTHROPIC_API_KEY is not set'
     first, last = capsys.readouterr().err.splitlines()
-    assert first == f'{told}. For an OpenAI model, use --second-agent openai-completion'
+    assert first == (
+        f'{told}. For the Claude Code you already have, use --second-agent claude-code. '
+        'For an OpenAI model, use --second-agent openai-completion'
+    )
     assert last.startswith('No verdict in 1 of 3 attempts: ')
 
 

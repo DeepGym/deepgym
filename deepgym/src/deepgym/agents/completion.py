@@ -108,6 +108,12 @@ def anthropic_reply(
         return _unanswered(exc, f'Anthropic {api_error(exc)}')
     finally:
         client.close()
+    return anthropic_answer(response)
+
+
+def anthropic_answer(response: dict[str, Any]) -> Reply:
+    """The reply that *response* is, a message of Anthropic's: whole, or marked incomplete as
+    :func:`~deepgym.agents.providers.anthropic_message` marks one."""
     text = ''.join(part['text'] for part in response.get('content', []) if part['type'] == 'text')
     stop = response.get('stop_reason')
     if incomplete := anthropic_incomplete(response):

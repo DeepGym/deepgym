@@ -32,8 +32,8 @@ from pathlib import Path
 Path({started!r}, str(os.getpid())).touch()
 time.sleep(600)
 """
-_MODEL_HANGS = """from deepgym import screen_runner
-screen_runner.lacking = lambda *args, **options: (None, None)
+_MODEL_HANGS = """from deepgym import screen_ready, screen_runner
+screen_ready.lacking = lambda *args, **options: (None, None)
 screen_runner.make_runner = lambda *args, **options: lambda *task: exec({hangs!r})
 """
 

@@ -95,13 +95,15 @@ def test_output_held_until_the_sdk_gives_up_at_its_deadline_is_the_commands_time
 ) -> None:
     """What the command started keeps its output (``server &``), so its script runs on until
     the SDK gives up, 0.3 s past the deadline here. E2B's daemon kills the script there and
-    holds -1, before exec could ask or just after: either way it is the command's timeout."""
+    holds -1, before exec could ask or just after: either way it is the command's timeout, with
+    what its stream had brought."""
     box, client = e2b
     client.kills_first = kills_first
     grace(box, monkeypatch, 0.3)
     started = time.monotonic()
-    with pytest.raises(SandboxTimeoutError):
+    with pytest.raises(SandboxTimeoutError) as stopped:
         box.exec('sleep 2 &', timeout=0.3)
+    assert stopped.value.output == 'part of on_stdout\npart of on_stderr\n'
     assert time.monotonic() - started < 2
 
 

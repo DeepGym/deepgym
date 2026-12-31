@@ -6,12 +6,13 @@ import subprocess
 from collections.abc import Callable
 from itertools import pairwise, takewhile
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
-from deepgym import Environment
-from deepgym.sandboxes import TRUSTED_PATH, Sandbox, open_sandbox
-from deepgym.session import SandboxBackend
+from deepgym import Action, Environment, MultiTurnEnvironment, exceptions
+from deepgym.sandboxes import TRUSTED_PATH, Sandbox, SandboxTimeoutError, open_sandbox
+from deepgym.session import SandboxBackend, Session
 from tests.local_box import DAYTONA, E2B, IMAGE, LocalBox, local_box_backend
 from tests.test_sandboxes import _STAGE, FakeDaytona, provider_box
 
@@ -122,3 +123,54 @@ def _noting_variables(
 
     client.exec = noted
     return box, given
+
+
+_LENGTH = "import os; print(len(open(os.environ['STEP_OUTPUT_PATH']).read()) / 1e6)"
+_WHOLE = 'a' * 50_000 + 'b' * 50_000 + '\n'
+_LOOP = f'{"a" * 50_000}\n[1 characters are left out here]\n{"b" * 50_000}\n'
+_LINES = '3 pass\n' * 7_142  # The most that go into 50,000 characters.
+
+
+@pytest.mark.parametrize(
+    ('stopped', 'before'),
+    [
+        (SandboxTimeoutError('command exceeded 30s', '3 tests pass\n'), '3 tests pass\n'),
+        (SandboxTimeoutError('command exceeded 30s', 'no end of line'), 'no end of line\n'),
+        (SandboxTimeoutError('command exceeded 30s', 'built\nDONE\n'), 'built\nDONE\n'),
+        (SandboxTimeoutError('command exceeded 30s', '{"done": true}'), '{"done": true}\n'),
+        (SandboxTimeoutError('command exceeded 30s', 'a' * 50_000 + 'b' * 50_000), _WHOLE),
+        (SandboxTimeoutError('command exceeded 30s', 'a' * 50_000 + 'x' + 'b' * 50_000), _LOOP),
+        (
+            SandboxTimeoutError('command exceeded 30s', '3 pass\n' * 14_300),
+            f'{_LINES}[112 characters are left out here]\n{_LINES}',
+        ),
+        (SandboxTimeoutError('command exceeded 30s'), ''),  # Its output was lost.
+        (exceptions.TimeoutError('late'), ''),  # From a backend of somebody's own.
+    ],
+    ids=[
+        'lines', 'half a line', 'DONE', 'JSON', 'much', 'too much', 'too many lines', 'lost',
+        'other backend',
+    ],
+)  # fmt: skip
+@pytest.mark.parametrize('kind', ['bash', 'code'])
+def test_a_command_at_its_limit_gives_what_it_had_printed(
+    opened: tuple[SandboxBackend, LocalBox],
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    stopped: exceptions.TimeoutError,
+    before: str,
+) -> None:
+    """A line of its own says that it was stopped, and it has no exit code. Of a loop that prints
+    without an end, a model could not take all. Nothing in it ends the episode: a DONE may be the
+    word of a build, before the server that it starts. The step verifier reads the same."""
+    env = MultiTurnEnvironment(task='t', step_verifier_code=_LENGTH, final_verifier_code='print(1)')
+    with Session(env, opened[0]) as session:
+        session.start()
+        monkeypatch.setattr(session._backend, 'exec', Mock(side_effect=stopped))
+        step = session.step(Action(action_type=kind, content='pytest'))
+
+    seen = step.observation
+    assert seen.content == f'{before}[timed out after 30s]'
+    assert step.reward == len(seen.content) / 1e6
+    assert 'exit_code' not in (seen.metadata or {})
+    assert not seen.done

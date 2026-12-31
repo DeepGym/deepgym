@@ -166,15 +166,18 @@ def test_all_that_a_command_prints_comes_back(model: Model) -> None:
 
 
 def test_a_command_that_takes_too_long_says_so_and_the_run_goes_on(model: Model) -> None:
+    """The model gets what it printed until then, as of tests that hang after the first few."""
+    slow = 'echo 3 tests pass; echo waits >&2; sleep 30'
     done, _ = model.plays(
-        ('', [('bash', {'command': 'sleep 30'}), ('bash', {'command': 'echo next'})]),
+        ('', [('bash', {'command': slow}), ('bash', {'command': 'echo next'})]),
         ('', [('done', {})]),
         env=gym(timeout_per_step=1),
     )
 
     does, _ = model.tools['bash']
     assert 'is stopped after 1 seconds' in does
-    assert model.got(1) == ['[timed out after 1s]', 'Exit code 0\nnext\n']
+    stopped = '3 tests pass\n\nwaits\n[timed out after 1s]'
+    assert model.got(1) == [stopped, 'Exit code 0\nnext\n']
     assert done.termination_reason == 'completed'
 
 

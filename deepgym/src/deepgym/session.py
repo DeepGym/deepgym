@@ -154,6 +154,10 @@ _MAX_COMMAND_LINE = 32 << 10
 _COMMAND_ON_STDIN = '_command=$(/bin/cat) || exit; exec < /dev/null; eval "$_command"'
 # The exit code of a command that was killed.
 _KILLED = 137
+# The most characters that a step gives of what a stopped command had printed: half from its start,
+# half from its end. A loop without an end prints millions in a second, and no model takes so much:
+# its run would end there, though it could mend the loop.
+_MOST_OF_A_STOPPED = 100_000
 # Verifier scripts: readable by the verifier user only.
 _VERIFIER_DIR = '/opt/deepgym-verifier'
 # What deepgym_solution notes of the code that it has at work, and the crash guard of what a
@@ -428,7 +432,7 @@ class LocalBackend:
         stdout and stderr apart.
 
         Raises:
-            SandboxTimeoutError: If the command exceeds *timeout* seconds, with its stdout.
+            SandboxTimeoutError: If the command exceeds *timeout* seconds, with what it printed.
         """
         proc_env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin', **(env or {})}
         self._forget_ended()  # What was stopped just before, say: this one may run for long.
@@ -456,8 +460,10 @@ class LocalBackend:
                     stdout, stderr = proc.communicate(data, timeout=timeout)
             except subprocess.TimeoutExpired as exc:
                 kill_group_of(proc)
-                stdout, _ = output_of(proc, math.inf)
-                raise SandboxTimeoutError(f'Command exceeded {timeout}s timeout', stdout) from exc
+                printed = VerifierOutput(proc.returncode, *output_of(proc, math.inf))
+                raise SandboxTimeoutError(
+                    f'Command exceeded {timeout}s timeout', _joined(printed).output
+                ) from exc
             finally:
                 self._forget_ended()
         return VerifierOutput(proc.returncode, stdout, stderr)
@@ -1967,7 +1973,8 @@ class Session:
         as a step. Only an explicit ``done`` ends an episode of tool actions: their output
         is the app's, so a DONE line in it never does. With ``only_done_ends`` the same goes
         for every action, for an agent that says itself when it is done: a file that it
-        reads may hold such a line.
+        reads may hold such a line. What a command stopped at its limit had printed ends
+        nothing either.
 
         An environment's ``max_steps``, when set, ends the episode after that step. If the
         agent did not end it there itself, :meth:`score` still grades the state reached,
@@ -2019,8 +2026,13 @@ class Session:
                 failed = self._charged(exc) if self._sent(action) else exc
                 self._end(action, None, failed)
                 raise failed
+            # A command stopped at its limit has no exit code, and what it had printed ends nothing:
+            # a DONE there may be a build's, before the server that it starts.
             finished = action.action_type == 'done' or (
-                action.action_type != 'tool' and not only_done_ends and _signals_done(output)
+                action.action_type != 'tool'
+                and exit_code is not None
+                and not only_done_ends
+                and _signals_done(output)
             )
             at_limit = self._env.max_steps is not None and self._step >= self._env.max_steps
             done = finished or at_limit
@@ -2484,8 +2496,9 @@ class Session:
                         return '', None
                     case 'done' | 'screenshot':
                         return '', None
-            except TimeoutError:
-                return f'[timed out after {timeout}s]', None
+            except TimeoutError as exc:
+                printed = exc.output if isinstance(exc, SandboxTimeoutError) else ''
+                return f'{_until_stopped(printed)}[timed out after {timeout}s]', None
             if remaining is not None and self._desktop_deadlines:
                 # The desktop bounds it by its own step deadline, which a long type extends.
                 self._backend.act(action, timeout=remaining)
@@ -2918,6 +2931,24 @@ def _joined(output: VerifierOutput) -> ExecResult:
     """Return a command's *output* as one text: stdout, then stderr."""
     exit_code, stdout, stderr = output
     return ExecResult(exit_code, stdout + ('\n' + stderr if stderr else ''))
+
+
+def _until_stopped(printed: str) -> str:
+    """Return what a stopped command had *printed*, up to the end of a line: it may be all that the
+    agent learns of it. Of more than :data:`_MOST_OF_A_STOPPED` the middle is left out, cut between
+    two lines if it has any."""
+
+    def line(text: str) -> str:
+        return text if not text or text.endswith('\n') else f'{text}\n'
+
+    if len(printed) > _MOST_OF_A_STOPPED:
+        half = _MOST_OF_A_STOPPED // 2
+        start, end = printed[:half], printed[-half:]
+        start = start[: start.rfind('\n') + 1] or start
+        end = end[end.find('\n') + 1 :] or end
+        left_out = len(printed) - len(start) - len(end)
+        printed = f'{line(start)}[{left_out} characters are left out here]\n{end}'
+    return line(printed)
 
 
 def _check_alive(exit_code: int, run: Callable[[str, int], object]) -> None:

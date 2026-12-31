@@ -461,10 +461,10 @@ session. So does [the Claude Code on your machine](screen.md#the-claude-code-you
 | `python`, if `bash` is not allowed | `code` | The exit code and the whole output |
 
 Each command starts in the work directory, in a new process, and is stopped after
-`timeout_per_step` seconds. The model is told so. Several calls in one reply run one after the
-other. A command that fails is a result like any other. A call that the tools do not take, such as
-a path outside the work directory, comes back with the reason, and the calls after it in the same
-reply do not run.
+`timeout_per_step` seconds. The model is told so, and gets what a stopped command had printed.
+Several calls in one reply run one after the other. A command that fails is a result like any
+other. A call that the tools do not take, such as a path outside the work directory, comes back
+with the reason, and the calls after it in the same reply do not run.
 
 Only the `done` tool ends the episode here too, so a line `DONE` in one of your files does not.
 The final verifier can read what the model said beside that call, or in its last reply without a

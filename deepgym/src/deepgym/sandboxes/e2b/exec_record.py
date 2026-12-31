@@ -107,14 +107,17 @@ def run(
         end = reported_end(client, handle.pid, record)
         return end is not None
 
+    out: list[str] = []
+    err: list[str] = []
     try:
-        result = watch(handle, ended)
+        result = watch(handle, ended, out, err)
     except CommandExitException as exc:  # E2B raises on any non-zero exit
         result = exc
     except Exception as exc:
         if (lost := contact.lost(exc)) is None:
             raise
-        return _recover(contact, handle.pid, record, lost, timeout, wait_s, start, last, end)
+        heard = ''.join(out + err)
+        return _recover(contact, handle.pid, record, lost, timeout, wait_s, start, last, end, heard)
     printed = result.stdout + result.stderr
     # A slow line can bring the end long after E2B reported it.
     ended_at = time.monotonic() if end is None else end.at
@@ -157,6 +160,7 @@ def _recover(
     start: float,
     last: float,
     end: End | None = None,
+    heard: str = '',
 ) -> ExecResult:
     """Return how the command whose stream E2B lost (*lost*) ended, asking E2B about its
     process *pid*: the one E2B reports running its script if None (E2B lost its start).
@@ -173,8 +177,9 @@ def _recover(
     Raises:
         SandboxTimeoutError: If it has a *timeout* and E2B says it ran on to the stream's
             deadline, before the lifetime ends (*last*): E2B reports it running then or, where
-            the SDK gave up there, killed. Also if coreutils ``timeout`` ended it after its
-            own deadline.
+            the SDK gave up there, killed. With what the stream had brought (*heard*), since the
+            record of such a command may never finish. Also if coreutils ``timeout`` ended it
+            after its own deadline.
         SandboxError: Chained to *lost*, so no verdict, if E2B does not find it after losing
             its start, gives no news of it for
             :data:`~deepgym.sandboxes.e2b.contact.UNREACHABLE_S` seconds, no longer holds its
@@ -198,14 +203,14 @@ def _recover(
             while (code := contact.ask(lambda: state(client, found, record))) is None:
                 if asked >= until:  # a slow line can bring an answer E2B gave before then
                     if timed_out:
-                        raise SandboxTimeoutError(f'command exceeded {timeout}s') from lost
+                        raise SandboxTimeoutError(f'command exceeded {timeout}s', heard) from lost
                     raise UnknownEndError("it ran on to the end of the sandbox's lifetime")
                 time.sleep(POLL_S)
                 asked = time.monotonic()
             end = End(code, time.monotonic())
         if timed_out and gave_up and end.code == _KILLED and end.at >= until:
             # E2B killed it at the stream's deadline, so its record may never finish.
-            raise SandboxTimeoutError(f'command exceeded {timeout}s') from lost
+            raise SandboxTimeoutError(f'command exceeded {timeout}s', heard) from lost
         output = contact.ask(lambda: read_output(client, record))
         if output is None:
             raise UnknownEndError('its record is incomplete, so its output is not known')

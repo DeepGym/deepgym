@@ -13,6 +13,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, wait
+from functools import partial
 from typing import TYPE_CHECKING, TypeVar
 
 if TYPE_CHECKING:
@@ -25,9 +26,12 @@ ended process's exit code, and how long its stream may bring nothing once it is 
 _T = TypeVar('_T')
 
 
-def watch(handle: CommandHandle, ended: Callable[[], bool]) -> CommandResult:
+def watch(
+    handle: CommandHandle, ended: Callable[[], bool], out: list[str], err: list[str]
+) -> CommandResult:
     """Return the end *handle*'s stream brings, asking *ended* every :data:`WATCH_S` seconds
-    until it says that the command ended.
+    until it says that the command ended. What the command prints also goes to *out* and *err*
+    as it arrives, for the caller of a stream that brings no end.
 
     *ended* raises ConnectionAbortedError if E2B gives no answer.
 
@@ -41,10 +45,13 @@ def watch(handle: CommandHandle, ended: Callable[[], bool]) -> CommandResult:
     """
     output = threading.Event()  # set by whatever the command printed as it arrives
 
-    def heard(_: str) -> None:
+    def heard(to: list[str], text: str) -> None:
+        to.append(text)
         output.set()
 
-    stream = later(lambda: handle.wait(on_stdout=heard, on_stderr=heard))
+    stream = later(
+        lambda: handle.wait(on_stdout=partial(heard, out), on_stderr=partial(heard, err))
+    )
     over = False
     while not wait((stream,), WATCH_S).done:
         if not over:

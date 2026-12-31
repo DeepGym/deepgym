@@ -43,7 +43,11 @@ print(result.score, result.has_verdict)
   many steps; by default there is no step limit. An episode the limit ended is still
   graded on the state it reached, with `truncated` set on the result and its trace. Each
   action has `timeout_per_step` seconds (default 30); setup has `setup_timeout`
-  (default 120).
+  (default 120). A command that takes longer is stopped: the observation is what it had printed,
+  then `[timed out after 30s]`, and a line `DONE` in it does not end the episode. Python holds
+  back what it prints, so a script shows it only under `python -u`. Of more than 100,000
+  characters, as a loop without an end prints them, the observation has the first and the last
+  50,000, cut between lines, and says how many are left out.
 - `trajectory` holds every (observation, action) pair and the step rewards. Without a
   step verifier each step's reward is a placeholder 0.0, and `trajectory.step_verified`
   is False to say so.

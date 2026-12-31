@@ -85,12 +85,12 @@ class Handle:
         if self._kind in ('run', 'connect'):  # E2B gives what it printed only to its own stream
             if not self._process.wait(self._timeout):
                 if self._kind == 'run':
+                    self._brings_a_part(heard)
                     self._client.deadline(self._process)
                 raise SlowError('context deadline exceeded')
             return self._process.result(printed=self._kind == 'run')
         if self._kind == 'stall':  # nothing more comes until the SDK gives up at the deadline
-            for bring in heard.values():
-                bring('part of its output')
+            self._brings_a_part(heard)
             self._client.clock.sleep(self._timeout)
             raise SlowError('context deadline exceeded')
         self._client.clock.sleep(self._seconds)
@@ -107,6 +107,11 @@ class Handle:
         if self._kind == 'paged':
             raise page()
         raise dropped()
+
+    def _brings_a_part(self, heard: Mapping[str, Callable[[str], None]]) -> None:
+        """Bring part of its output, that on stderr first."""
+        for name in sorted(heard):
+            heard[name](f'part of {name}\n')
 
 
 class Client:

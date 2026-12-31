@@ -200,6 +200,7 @@ def _rows(*bands: str, **stopped: int) -> list[dict]:
     """A finished task in each of the *bands*, with three verdicts. *stopped* says how many of these
     are zeros because the model stopped before an answer, and why it did."""
     row = {'task_id': 'cut-off', 'valid': 3, 'policy_failures': stopped}
+    row |= {'attempts': [{'effort': 'max'}] * 3}
     return [row | {'band': band} for band in bands]
 
 

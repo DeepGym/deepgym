@@ -1,16 +1,22 @@
-"""What ``deepgym screen`` says at a terminal while its attempts run, and of those that a limit cut
-off at its end. A task's own line comes once all of them have ended, which can take many minutes."""
+"""What ``deepgym screen`` says at a terminal while its attempts run, and at its end: of those that
+a limit cut off, and how hard its tasks are. A task's own line comes once all of its attempts have
+ended, which can take many minutes."""
 
 from __future__ import annotations
 
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from deepgym.screen_table import cut_off_line
+from deepgym import screen_runner
+from deepgym.screen import ScreenAttempt
+from deepgym.screen_table import cut_off_line, difficulty_line
 from tests.claude_answers import Event, answer, failed, given, own_claude, started
+from tests.sdk_stubs import FAKE_KEY
+from tests.test_factory import _cli
 from tests.test_screen_own_claude import SOLVES, screen
 from tests.test_screen_own_claude import host as host_fixture  # noqa: F401
 
@@ -143,3 +149,71 @@ def test_only_attempts_with_a_failed_verdict_count_as_cut_off() -> None:
     ended = [(True, None), (True, True), (True, False), (False, False)]
     attempts = [{'truncated': truncated, 'passed': passed} for truncated, passed in ended]
     assert cut_off_line([{'attempts': attempts}]).endswith(': 1 of 4 attempts')
+
+
+def _row(name: str, effort: str | None = 'max', **stopped: int) -> dict:
+    """A task that was solved, or whose attempts the model *stopped* before an answer."""
+    band = 'out_of_reach' if stopped else 'solved'
+    attempts = [{'effort': effort}] * 3
+    return {
+        **{'task_id': name, 'band': band, 'valid': 3},
+        **{'policy_failures': stopped, 'attempts': attempts},
+    }
+
+
+CUT_OFF, SOLVED = _row('cut', output_limit=3), _row('solved')
+NO_LEVEL = _row('cut', None, output_limit=3)
+REFUSED = _row('refused', refusal=3)
+
+
+@pytest.mark.parametrize(
+    ('rows', 'asked', 'end'),
+    [
+        ([CUT_OFF], {}, 'finished no answer. Try --effort high.'),
+        ([CUT_OFF], {'agent': 'codex'}, 'finished no answer.'),
+        ([CUT_OFF], {'effort': 'high'}, 'finished no answer.'),
+        ([_row('cut', 'high', output_limit=3)], {}, 'finished no answer.'),
+        ([NO_LEVEL], {'agent': 'openai-tool'}, 'finished no answer.'),
+        ([NO_LEVEL], {'agent': 'claude-code'}, 'finished no answer. Try --effort high.'),
+        ([CUT_OFF], {'agent': 'openai-tool'}, 'finished no answer. Try --effort high.'),
+        ([REFUSED], {}, 'finished no answer.'),
+        ([REFUSED, CUT_OFF], {}, 'finished no answer. Try --effort high.'),
+        ([_row('both', refusal=2, output_limit=1)], {}, 'finished no answer. Try --effort high.'),
+        ([SOLVED], {}, 'easy.'),
+        ([SOLVED, CUT_OFF], {}, 'finished no answer: cut. Try --effort high.'),
+    ],
+    ids=[
+        *('cut-off', 'codex', 'asked-already', 'its-highest', 'has-none', 'not-known', 'openai'),
+        *('refused', 'one-refused', 'refused-too', 'solved', 'one-of-two'),
+    ],
+)
+def test_a_task_whose_answers_were_cut_off_gets_the_advice_to_ask_for_less(
+    rows: list[dict], asked: dict[str, str], end: str
+) -> None:
+    line = difficulty_line(rows, 'opus', harbor=True, **asked)
+    assert line.startswith(
+        'Difficulty, going by opus' + (' at effort high: ' if 'effort' in asked else ': ')
+    )
+    assert line.endswith(f' {end}') and line.count('--effort') == end.count('--effort')
+
+
+def test_codex_gets_no_such_advice(
+    host: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Its CLI takes no level."""
+
+    def cut_off(_: object, __: str, number: int) -> ScreenAttempt:
+        return ScreenAttempt(trace_id=f't{number}', score=0.0, passed=False, reason='output_limit')
+
+    monkeypatch.setattr(screen_runner, 'make_runner', lambda *_, **__: cut_off)
+    monkeypatch.setattr('deepgym.DeepGym', lambda **_: SimpleNamespace(backend='e2b'))
+    monkeypatch.setenv('CODEX_API_KEY', FAKE_KEY)
+    Path('gyms.py').write_text('from tests.test_screen_host_login import ENV\n')
+    where = ('--mode', 'e2b', '--host-relay', '--skip-start-state')
+
+    code = _cli('screen', 'gyms.py:ENV', '--agent', 'codex', '--model', 'gpt-x', *where)
+
+    (line,) = [text for text in capsys.readouterr().out.splitlines() if 'Difficulty' in text]
+    assert code == 0 and line.endswith(' the model finished no answer.')

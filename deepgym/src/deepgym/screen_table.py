@@ -127,7 +127,7 @@ def difficulty_line(
     """Say which word for its difficulty each of the finished tasks *rows* earned with *model*, None
     if none ran often enough. A person puts it into a gym's metadata: no program writes it there.
     With *harbor* some of them are tasks of Harbor's, which have none. *effort* is the level that
-    was asked for, if one was. The *agent* codex takes none."""
+    was asked for, if one was, and *agent* the one that asked."""
     unanswered = [row for row in rows if _unanswered(row)]
     bands = Counter(row['band'] for row in rows if not _unanswered(row))
     found = {band: word for band, word in _DIFFICULTY.items() if bands[band]}
@@ -144,10 +144,19 @@ def difficulty_line(
     by = f'{model} at effort {effort}' if effort else model
     said = f'Difficulty, going by {by}: {", ".join(words)}.'
     cut_off = any('output_limit' in row['policy_failures'] for row in unanswered)
-    if cut_off and not effort and agent != 'codex':
+    if cut_off and not effort and _high_is_less(unanswered, agent):
         said += ' Try --effort high.'
     how = 'To let a gym say so, put the word into its metadata.json before you approve it.'
     return f'{said} {how}' if found and not harbor else said
+
+
+def _high_is_less(rows: Sequence[dict], agent: str | None) -> bool:
+    """Whether the effort high is less than *rows* were asked for. The agent codex takes no level,
+    and a model of OpenAI's has none if it was asked without one. Of the Claude Code on this machine
+    a None says only that its level is not known."""
+    asked = {attempt['effort'] for row in rows for attempt in row['attempts']}
+    without = agent == 'codex' or ((agent or '').startswith('openai') and asked == {None})
+    return not without and 'high' not in asked
 
 
 def cut_off_line(rows: Sequence[dict]) -> str | None:

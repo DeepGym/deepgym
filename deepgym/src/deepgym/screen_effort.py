@@ -22,6 +22,11 @@ if TYPE_CHECKING:
     from deepgym.screen import Task
 
 
+_LOOK_S = 10
+"""How long a screen waits for a word of Anthropic's before its first attempt. Then it goes on
+without the answer: each attempt asks again, with the patience that it has for its model."""
+
+
 class NoEffortLevelsError(ValueError):
     """``--effort`` names a level for a model that has none."""
 
@@ -55,7 +60,8 @@ def check_effort(
             continue
         own = kind == 'claude-code' and all(single_reply(env, kind) for env in tasks.values())
         try:
-            found = anthropic_limits(model, own or (kind in CLI_AGENTS and args.host_relay))
+            relayed = own or (kind in CLI_AGENTS and args.host_relay)
+            found = anthropic_limits(model, relayed, within_s=_LOOK_S)
         except Exception:  # Each attempt will say what is wrong, as without a level.
             continue
         if found and args.effort not in (levels := found[1]):
@@ -63,13 +69,14 @@ def check_effort(
 
 
 def anthropic_limits(
-    model: str, host_relay: bool = False
+    model: str, host_relay: bool = False, *, within_s: float | None = None
 ) -> tuple[str, list[AnthropicEffort], int] | None:
     """The own name of *model*, its effort levels from the highest on, and its most output:
     Anthropic requires max_tokens even when the caller sets no output limit. With
     *host_relay*, ask with the key the host's Claude Code calls the model API with
     (:func:`_as_host_claude_code`). None for a host with only a login: it carries Claude
-    Code's own calls, never one of DeepGym's."""
+    Code's own calls, never one of DeepGym's. With *within_s* it asks once, and gives up after so
+    many seconds without a word."""
     if host_relay:
         relay = host_login('anthropic')
         if relay.billing:
@@ -80,6 +87,8 @@ def anthropic_limits(
     from anthropic import APIError
 
     with asking as client:
+        if within_s is not None:
+            client = client.with_options(timeout=within_s, max_retries=0)
         try:
             info = client.models.retrieve(model)
         except APIError as exc:

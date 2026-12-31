@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import socketserver
+import threading
 from argparse import Namespace
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,8 +16,8 @@ import pytest
 
 from deepgym import DeepGym, load_environment, screen_effort, screen_runner
 from deepgym.agents import AgentResult
+from deepgym.agents.providers import OpenAIMaximum
 from deepgym.models import Action, MultiTurnEnvironment
-from deepgym.screen_table import difficulty_line
 from deepgym.traces import load_trace
 from tests.agents.test_cli_relay_agent import CLAUDE, _finished
 from tests.claude_answers import answer, given, own_claude, started
@@ -81,11 +82,12 @@ def test_a_provider_is_asked_once_and_at_that_level(
     assert attempt.effort == trace.provenance.agent.sampling['effort'] == 'low'
 
 
+@pytest.mark.parametrize('effort', ['medium', None], ids=['given', 'not-given'])
 @pytest.mark.parametrize(
     'kind', ['anthropic-tool', 'openai-tool', 'anthropic-computer', 'openai-computer']
 )
 def test_an_agent_of_a_session_works_at_that_level(
-    kind: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    kind: str, effort: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path))
     monkeypatch.setattr(screen_runner, '_anthropic_maximum', lambda _: ('test', 'max', 333333))
@@ -96,7 +98,7 @@ def test_an_agent_of_a_session_works_at_that_level(
         agent = make(*args, **kwargs)
 
         def run(session, *_, **__) -> AgentResult:
-            levels.append(getattr(agent.effort, 'only', agent.effort))
+            levels.append(agent.effort)
             session.step(Action(action_type='done'))
             return AgentResult(trajectory=session.trajectory, termination_reason='completed')
 
@@ -108,21 +110,29 @@ def test_an_agent_of_a_session_works_at_that_level(
         task='Finish', final_verifier_code='print(\'{"score":1.0,"passed":true}\')'
     )
 
-    attempt = screen_runner.make_runner(DeepGym(mode='local'), kind, effort='medium')(
-        env, 'test', 1
-    )
+    attempt = screen_runner.make_runner(DeepGym(mode='local'), kind, effort=effort)(env, 'test', 1)
 
     trace = load_trace(tmp_path / f'{attempt.trace_id}.jsonl')
-    assert levels == [attempt.effort] == [trace.provenance.agent.sampling['effort']] == ['medium']
+    (asked,) = levels
+    recorded = [attempt.effort, trace.provenance.agent.sampling['effort']]
+    if kind.startswith('openai'):  # Without the option it finds the highest one as it asks.
+        assert isinstance(asked, OpenAIMaximum) and asked.only == effort
+        assert recorded == [effort, effort or 'maximum']
+    else:
+        assert [asked, *recorded] == [effort or 'max'] * 3
 
 
+@pytest.mark.parametrize('looked_up', [None, ('claude-opus-5-5', 'max', 128000)])
 @pytest.mark.parametrize(('effort', 'asked'), [('high', 'high'), (None, 'max')])
 def test_claude_code_in_a_sandbox_works_at_that_level_on_a_login_too(
     effort: str | None,
     asked: str,
+    looked_up: tuple[str, str, int] | None,
     relayed_host: SimpleNamespace,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """To a key, Anthropic says which levels its model has."""
+    monkeypatch.setattr(screen_runner, '_anthropic_maximum', lambda *_, **__: looked_up)
     monkeypatch.setattr('deepgym.cli_runtime._poll', _finished(CLAUDE))
     runner = screen_runner.make_runner(
         relayed_host.dg, 'claude-code', host_relay=True, effort=effort
@@ -134,7 +144,8 @@ def test_claude_code_in_a_sandbox_works_at_that_level_on_a_login_too(
     (config,) = [json.loads(data) for path, data in files if path.endswith('/request.json')]
     assert config['argv'][config['argv'].index('--effort') + 1] == asked
     sampling = _sampling(relayed_host, attempt.trace_id)
-    assert (attempt.effort, sampling['effort']) == (effort, effort or 'maximum')
+    known = asked if looked_up else effort
+    assert (attempt.effort, sampling['effort']) == (known, known or 'maximum')
 
 
 @pytest.mark.parametrize('agent', ['anthropic-completion', 'claude-code'])
@@ -186,7 +197,39 @@ def test_what_anthropic_does_not_tell_is_left_to_the_attempts(
 
     screen_effort.check_effort(args, {'t': ENV}, {'claude-x': 'anthropic-tool', 'x': 'openai-tool'})
 
-    lookup.assert_called_once_with('claude-x', False)
+    lookup.assert_called_once_with('claude-x', False, within_s=10)
+
+
+def test_any_level_that_the_model_has_will_do(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the option it is the highest, and nobody is asked beforehand."""
+    lookup = Mock(return_value=('claude-x', ['max', 'high', 'low'], 128000))
+    for module in (screen_effort, screen_runner):
+        monkeypatch.setattr(module, 'anthropic_limits', lookup)
+
+    for effort in ('low', None):
+        args = Namespace(effort=effort, host_relay=False)
+        screen_effort.check_effort(args, {'t': ENV}, {'claude-x': 'anthropic-tool'})
+
+    lookup.assert_called_once()
+    assert screen_runner._anthropic_maximum('claude-x') == ('claude-x', 'max', 128000)
+
+
+def test_a_screen_goes_on_without_an_answer_that_takes_long(
+    serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip('anthropic')
+    over, waited = threading.Event(), []
+    models = serve(lambda _: waited.append(over.wait(20)))
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'k-123')
+    monkeypatch.setenv('ANTHROPIC_BASE_URL', models.url)
+    monkeypatch.setattr(screen_effort, '_LOOK_S', 0.2)
+    args = Namespace(effort='high', host_relay=False)
+
+    screen_effort.check_effort(args, {'t': ENV}, {'claude-x': 'anthropic-tool'})
+
+    assert waited == []  # Nobody has answered it yet.
+    over.set()
+    assert len(models.requests) == 1
 
 
 def test_a_level_that_openai_refuses_is_no_verdict_and_the_end_says_why(
@@ -203,35 +246,3 @@ def test_a_level_that_openai_refuses_is_no_verdict_and_the_end_says_why(
     said = capsys.readouterr().err.splitlines()[-1]
     assert (code, said.startswith('No verdict in ')) == (2, True)
     assert said.endswith(f' attempts: OpenAI BadRequestError 400: {why}')
-
-
-def _row(name: str, **stopped: int) -> dict:
-    """A task that was solved, or whose attempts the model *stopped* before an answer."""
-    band = 'out_of_reach' if stopped else 'solved'
-    return {'task_id': name, 'band': band, 'valid': 3, 'policy_failures': stopped}
-
-
-CUT_OFF, SOLVED = _row('cut', output_limit=3), _row('solved')
-
-
-@pytest.mark.parametrize(
-    ('rows', 'asked', 'end'),
-    [
-        ([CUT_OFF], {}, 'finished no answer. Try --effort high.'),
-        ([CUT_OFF], {'agent': 'codex'}, 'finished no answer.'),
-        ([CUT_OFF], {'effort': 'high'}, 'finished no answer.'),
-        ([_row('refused', refusal=3)], {}, 'finished no answer.'),
-        ([_row('both', refusal=2, output_limit=1)], {}, 'finished no answer. Try --effort high.'),
-        ([SOLVED], {}, 'easy.'),
-        ([SOLVED, CUT_OFF], {}, 'finished no answer: cut. Try --effort high.'),
-    ],
-    ids=['cut-off', 'codex', 'asked-already', 'refused', 'refused-too', 'solved', 'one-of-two'],
-)
-def test_a_task_whose_answers_were_cut_off_gets_the_advice_to_ask_for_less(
-    rows: list[dict], asked: dict[str, str], end: str
-) -> None:
-    line = difficulty_line(rows, 'opus', harbor=True, **asked)
-    assert line.startswith(
-        'Difficulty, going by opus' + (' at effort high: ' if 'effort' in asked else ': ')
-    )
-    assert line.endswith(f' {end}') and line.count('--effort') == end.count('--effort')

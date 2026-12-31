@@ -78,23 +78,29 @@ keyword-only ones included, over each protocol the function accepts: lists, tupl
 iterators, generators, strings and objects iterable only through `__getitem__`; empty
 inputs and the items `None`, `False`, `0`, `''`, `[]` and `()`; predicates that return
 non-bool truthy and falsy values, including objects with `__bool__` or `__len__`;
-`scalar_types` and `strict` for `zip_broadcast`; multi-value and negative-step ranges of
-int, bool, float, `Fraction`, `Decimal` and `datetime` with a `timedelta` step;
-comparisons with values that are not ranges; values between range items; and an
-endless counter read through `islice`. The generator also calls the functions that sit
-next to the target and that a repair must leave alone: `split_at`, `split_before` and
-`split_when` beside `split_after`, and `zip_equal`, whose length check the
-`zip_broadcast` fix moved into a shared helper. Each call runs on the fixed upstream
-code, which supplies the expected value. The task shows none of these inputs, and the
-report text is unchanged. Each task's provenance records the seed, how many calls were
-tried and how many were kept.
+`scalar_types` and `strict` for `zip_broadcast`; items that cannot be compared, also two of
+the same type; multi-value and negative-step ranges of int, bool, float, `Fraction`,
+`Decimal` and `datetime` with a `timedelta` step, and of floats whose start or step is a whole
+number; pairs of ranges in each of these types, or in two of them, that agree in the start, in
+both ends, in the step or in the last value, but not in the rest; comparisons of a range with a
+list or tuple of its values; values between range items, whole numbers that equal one,
+infinity and NaN; and an endless counter read through `islice`. The generator also calls the
+functions that sit next to the target and that a repair must leave alone: `split_at`,
+`split_before` and `split_when` beside `split_after`, and `zip_equal`, whose length check the
+`zip_broadcast` fix moved into a shared helper. A few calls are not left to chance: in every
+type, growing and falling, pairs of ranges with one, two and three values each that differ in
+the step alone. Each call runs on the fixed upstream code, which supplies the expected value.
+The task shows none of these inputs, and the report text is unchanged. Each task's provenance
+records the seed, how many calls were tried and how many were kept.
 
 A hidden case asks only for what the task says, or for what the old code did and the
 upstream repair still does. A case that fails a right repair is a bug of the pack, however
 upstream's own repair answers it. So equal ranges must have equal hashes, and unequal ranges
 may share one. Where upstream's own repair fails for inputs close by, as at the ends of the
-calendar, no case asks: it would tell good repairs apart by chance. Each task's `controls/must_pass/` holds a right repair that is written another
-way than upstream's and must get full marks.
+calendar, no case asks: it would tell good repairs apart by chance. For no items and
+`maxsplit=0`, `split_after` gave `[[]]` at this fix and gives `[]` in later versions, so no
+case asks for that either. Each task's `controls/must_pass/` holds a right repair that is
+written another way than upstream's and must get full marks.
 
 One case comes from a later upstream commit. The upstream `test_eq` at the fix revision means
 to compare a range with itself but only asserts that the range is true, and a
@@ -104,8 +110,17 @@ put the comparison in. `range_equality` takes it from there.
 The endless counter raises an error after 100,000 items, so an answer that tries to
 read all of it fails that case quickly; a correct answer reads a few dozen. In the same
 way the judge stops reading a `distinct_permutations` answer after 10,000 permutations; a
-correct answer yields at most 4,340 in any case. Each call
-also runs with a 10 second limit, and a whole run with 90 seconds; both are in
+correct answer yields at most 4,340 in any case.
+
+What was fast has to stay so in two tasks. The report of `inexact_range` wants the
+performance for exact types kept, so the judge asks ranges with a million of them for their
+length, and for the index of their last value. Whole numbers are also asked for where floats
+can't tell one from the next, with 2**60 values. The docstring of `distinct_permutations` says
+that duplicates "are not generated and thrown away". In one case, nine items count how often
+they are hashed or compared, and stop the answer with an error after 100,000 times; a correct
+answer needs about a hundred.
+
+Each call also runs with a 10 second limit, and a whole run with 90 seconds; both are in
 `metadata.json`. A correct answer finishes almost every case in milliseconds. In E2B
 sandboxes with one to eight CPUs, on Python 3.10 to 3.14, its slowest case took 0.5
 seconds and a whole run 3. So both limits hold on a machine that is fifteen times slower,
@@ -138,16 +153,37 @@ everything else as it was. `constant.diff` returns one fixed value. In `zip_broa
 `reject_all_strict.diff` raises for every strict call, `strict_len_only.diff`
 replaces the strict check with a `len()` comparison of the sized inputs,
 `none_sentinel.diff` pads with `zip_longest` and reads any `None` as an exhausted
-input, `zip_wrong_scalar_types.diff` treats only `str` and `bytes` as scalars in
-strict mode, `zip_iterable_abc.diff` detects iterables with the `Iterable` ABC, and
-`zip_equal_plain.diff` adds to the upstream repair a `zip_equal` that stops checking
+input, `builtin_strict.diff` raises a plain `ValueError` where the report expects
+`UnequalIterablesError`, `zip_wrong_scalar_types.diff` treats only `str` and `bytes` as
+scalars in strict mode, `zip_iterable_abc.diff` detects iterables with the `Iterable` ABC,
+and `zip_equal_plain.diff` adds to the upstream repair a `zip_equal` that stops checking
 lengths. In `split_after`, `drop_trailing_empty.diff` builds the whole result and drops
 a final empty piece, `none_sentinel.diff` peeks past the last split with `None` as the
 end marker, `strict_boolean_predicate.diff` splits only when the predicate returns
-`True`, and `split_at_copy.diff` copies the upstream change into `split_at`. In
+`True`, `split_at_copy.diff` copies the upstream change into `split_at`, and
+`renamed_keyword.diff` gives `maxsplit` another name. In
 `range_equality`, `eq_ignores_step.diff` compares the first value and the length,
-ignoring the step, and `missing_type_guard.diff` is the upstream repair without its
-check that the other operand is a range.
+ignoring the step, `two_values_as_one.diff` ignores it for ranges of two values,
+`both_ends_only.diff` compares the first and the last value, `last_value_only.diff` the length
+and the last value, `new_step_in_init.diff` gives each range of one value the step 1, which
+`repr()` shows, and
+`missing_type_guard.diff` is the upstream repair without its check that the other operand is
+a range. In `inexact_range`, `reads_every_value.diff` counts the values one by one, whatever
+their type, `floats_looked_for_only.diff` finds no whole number in a range of floats,
+`index_is_a_float.diff` gives 5.0 as an index, `divides_as_floats.diff` loses large whole
+numbers, and `nan_raises.diff` and `infinity_raises.diff` end with an error when they look for
+NaN or infinity. In `distinct_permutations`, `all_orders.diff` makes every order and throws the
+duplicates away, and `sorts_the_callers_list.diff` sorts the list that it was given.
+
+The repairs in `controls/must_fail/` leave out a part of what the report asks for, and none
+may get full marks. In `range_equality`, `whole_numbers_only.diff` and
+`hash_of_whole_numbers_only.diff` leave out `Fraction` and `Decimal`. In `inexact_range`,
+`float_starts_only.diff` leaves out ranges such as `numeric_range(0, 1, 0.1)`, whose start is
+a whole number, and `float_steps_only.diff` those such as `numeric_range(0.1, 5, 1)`, whose
+step is one. In `empty_range`, `gives_a_list.diff` returns a list where `reversed()` has to
+give an iterator. In `distinct_permutations`, `by_type_and_value.diff` fails for two items of
+the same type that cannot be compared, and `by_text_if_unhashable.diff` takes 1 and `True` for
+two different items if an item beside them has no hash.
 
 `deepgym qa oss_python_fixes/NAME --mutants` breaks the upstream repair in one small way
 at a time, 5 to 68 versions for each task, and all six tasks pass it in local mode. 17 of

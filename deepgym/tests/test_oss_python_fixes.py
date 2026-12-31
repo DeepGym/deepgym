@@ -53,12 +53,29 @@ def test_a_right_repair_unlike_upstreams_gets_full_marks(
 ) -> None:
     folder = environment_dir(f'oss_python_fixes/{env.name}')
     assert folder is not None
-    (repair,) = (folder / 'controls/must_pass').iterdir()
+    repairs = sorted((folder / 'controls/must_pass').iterdir())
+    assert repairs
 
-    result = local_dg.run(env, repair.read_text(encoding='utf-8'))
+    for repair in repairs:
+        result = local_dg.run(env, repair.read_text(encoding='utf-8'))
 
-    assert [case.id for case in result.cases or () if not case.passed] == []
-    assert result.passed and result.score == 1.0
+        assert [case.id for case in result.cases or () if not case.passed] == [], repair.name
+        assert result.passed and result.score == 1.0
+
+
+@pytest.mark.parametrize('named', ['Fraction', 'Decimal'])
+def test_a_repair_without_a_type_that_the_report_names_gets_a_part(
+    named: str, local_dg: DeepGym
+) -> None:
+    # The report names ints too. They are in its own example, so without them the score is 0.
+    env = load_environment('oss_python_fixes/range_equality')
+    right = 'if len_self == 1:\n+            return True'
+    assert env.reference_solution is not None and env.reference_solution.count(right) == 1
+    without = right.replace('1:', f'1 and type(self._start).__name__ != {named!r}:')
+
+    result = local_dg.run(env, env.reference_solution.replace(right, without))
+
+    assert 0 < result.score < 1 and result.metrics['required_failed'] == 0
 
 
 def test_a_range_that_does_not_equal_itself_scores_zero(local_dg: DeepGym) -> None:
@@ -71,8 +88,8 @@ def test_a_range_that_does_not_equal_itself_scores_zero(local_dg: DeepGym) -> No
     )
 
     # Every other case passes, so without this one the answer would score 1.
-    assert [case.id for case in result.cases or () if not case.passed] == ['test_eq-itself-989']
-    assert result.score == 0.0
+    (failed,) = [case.id for case in result.cases or () if not case.passed]
+    assert failed.startswith('test_eq-itself-') and result.score == 0.0
 
 
 def test_permutations_without_end_fail_long_before_the_time_limit(local_dg: DeepGym) -> None:

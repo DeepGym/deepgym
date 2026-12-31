@@ -1043,12 +1043,12 @@ environment, in `--json` output and in an approval.
   "status": "pass",
   "passed": true,
   "ran": ["reference_passes", "deterministic", "empty_fails", "reference_execution",
-          "unchanged_fails", "controls"],
+          "unchanged_fails", "reference_hidden", "protocol", "controls"],
   "not_run": ["stub_fails", "hack_resistant", "mutants_killed"],
   "checks": [
-    {"name": "reference_passes", "status": "pass", "passed": true, "details": "score 1.00 (74/74 hidden fail-to-pass cases passed)", "score": 1.0, "no_shortcut_control": false, "reason": null}
+    {"name": "reference_passes", "status": "pass", "passed": true, "details": "score 1.00 (92/92 hidden fail-to-pass cases passed)", "score": 1.0, "no_shortcut_control": false, "reason": null}
   ],
-  "created_at": "2026-12-27T06:23:45.887819Z"
+  "created_at": "2026-12-31T14:42:21.890172Z"
 }
 ```
 

@@ -1,0 +1,21 @@
+# expect: /174 hidden fail-to-pass cases passed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -2402,10 +2402,14 @@
+         )
+ 
+     def __reversed__(self):
++        # Empty iterator
++        try:
++            start = self._get_by_index(-1)
++        except IndexError:
++            return []
++
+         return iter(
+-            numeric_range(
+-                self._get_by_index(-1), self._start - self._step, -self._step
+-            )
++            numeric_range(start, self._start - self._step, -self._step)
+         )
+ 
+     def count(self, value):

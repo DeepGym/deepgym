@@ -1,0 +1,24 @@
+# expect: required cases failed
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -1363,7 +1363,8 @@
+         yield buf
+ 
+ 
+-def split_after(iterable, pred, maxsplit=-1):
++def split_after(iterable, pred, limit=-1):
++    maxsplit = limit
+     """Yield lists of items from *iterable*, where each list ends with an
+     item where callable *pred* returns ``True``:
+ 
+@@ -1391,7 +1392,9 @@
+         if pred(item) and buf:
+             yield buf
+             if maxsplit == 1:
+-                yield list(it)
++                buf = list(it)
++                if buf:
++                    yield buf
+                 return
+             buf = []
+             maxsplit -= 1

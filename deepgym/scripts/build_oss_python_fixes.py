@@ -154,7 +154,8 @@ def add_hidden_cases(issue: int, programs: list[str], cases: list[dict], fixed: 
         for call in _itertools_fixes.hidden_candidates(issue, HIDDEN_CANDIDATES, HIDDEN_SEED)
         if call not in programs
     ]
-    probe = _itertools_fixes.adapter_for(candidates)
+    setup = _itertools_fixes.ADAPTER_SETUP.get(issue, '')
+    probe = _itertools_fixes.adapter_for(candidates, setup=setup)
     rows = [{'input': index, 'expected': None} for index in range(len(candidates))]
     kept = 0
     for call, row in zip(candidates, observe_cases(probe, rows, fixed), strict=True):
@@ -327,7 +328,8 @@ def build_task(tree: Path, spec: dict, issues: dict) -> dict[str, str]:
     def append_code(code: str, expect: str) -> str:
         return control(expect, [*original, '\n', *code.splitlines(keepends=True)])
 
-    unfixed = f'0/{len(scored)} hidden fail-to-pass cases passed'
+    some_fixed = f'/{len(scored)} hidden fail-to-pass cases passed'
+    unfixed = f'0{some_fixed}'
     reported = [case for case in cases if case.get('reported_input')]
     # A hashable empty sequence reaches every more-itertools observation, including hash().
     canned = reported[0]['expected'][0] if inventory else ()
@@ -367,15 +369,18 @@ def build_task(tree: Path, spec: dict, issues: dict) -> dict[str, str]:
         for name, code in extract.WRONG_FIXES.get(issue, {}).items():
             output[f'controls/must_zero/{name}'] = append_code(code, 'required cases failed')
         repaired = git(tree, 'show', f'{fixes[-1]}:{path}')
-        for name, (old, new) in extract.REPAIR_VARIANTS.get(issue, {}).items():
-            if repaired.count(old) != 1:
-                raise ValueError(f'{spec["slug"]}: {name} does not match the fixed source once')
-            changed = repaired.replace(old, new).splitlines(keepends=True)
-            output[f'controls/must_zero/{name}'] = control('required cases failed', changed)
+        for folder, variants, expect in (
+            ('must_zero', extract.REPAIR_VARIANTS, 'required cases failed'),
+            ('must_fail', extract.HALF_REPAIRS, some_fixed),
+        ):
+            for name, (old, new) in variants.get(issue, {}).items():
+                if repaired.count(old) != 1:
+                    raise ValueError(f'{spec["slug"]}: {name} does not match the fixed source once')
+                changed = repaired.replace(old, new).splitlines(keepends=True)
+                output[f'controls/{folder}/{name}'] = control(expect, changed)
     if len(fixes) > 1:
         output['controls/must_fail/first_fix_only.diff'] = (
-            f'# expect: /{len(scored)} hidden fail-to-pass cases passed\n'
-            + source_patch(tree, base, fixes[0], editable)
+            f'# expect: {some_fixed}\n' + source_patch(tree, base, fixes[0], editable)
         )
     if inventory:
         # Hidden variants are upstream regression tests whose input the reports never show.

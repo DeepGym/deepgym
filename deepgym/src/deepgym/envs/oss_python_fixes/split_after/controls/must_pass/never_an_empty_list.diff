@@ -1,0 +1,24 @@
+--- a/more_itertools/more.py
++++ b/more_itertools/more.py
+@@ -1381,7 +1381,9 @@
+ 
+     """
+     if maxsplit == 0:
+-        yield list(iterable)
++        buf = list(iterable)
++        if buf:
++            yield buf
+         return
+ 
+     buf = []
+@@ -1391,7 +1393,9 @@
+         if pred(item) and buf:
+             yield buf
+             if maxsplit == 1:
+-                yield list(it)
++                buf = list(it)
++                if buf:
++                    yield buf
+                 return
+             buf = []
+             maxsplit -= 1

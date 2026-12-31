@@ -107,7 +107,7 @@ def _range_oracles(methods: list[str]) -> list[dict]:
     return list(groups.values())
 
 
-def _nonmember_observations(r: object, probes: list[float]) -> list:
+def _looked_up(r: object, probes: list) -> list:
     results = []
     for value in probes:
         results.append(value in r)
@@ -196,16 +196,55 @@ class _LegacySequence:
         return f'_LegacySequence({self._items!r})'
 
 
+def _counted(items: list[int], most: int) -> list[int]:
+    # The same numbers, but all of them raise an error once they have been hashed or compared by
+    # == or < more than *most* times together. The orders of nine of them need millions of that,
+    # a repair that makes only the distinct ones some hundred.
+    looks = 0
+
+    def counting(name: str) -> Callable[..., object]:
+        def method(self: int, *other: object) -> object:
+            nonlocal looks
+            looks += 1
+            if looks > most:
+                raise RuntimeError(f'hashed or compared the items more than {most} times')
+            return getattr(int, name)(self, *other)
+
+        return method
+
+    names = ('__eq__', '__lt__', '__hash__')
+    return list(map(type('Counted', (int,), {name: counting(name) for name in names}), items))
+
+
+def _long_ranges(start: object, step: object, shortest: int) -> list:
+    # What len(), `in`, index() and count() say about the last value of 100 ranges, each with
+    # *shortest* values of an exact type or a few more. An answer that reads the values one by one
+    # stops here with an error, or at the time limit.
+    class LongRange(mi.numeric_range):  # noqa: F821
+        __iter__ = _stopped(mi.numeric_range.__iter__, 1_000)  # noqa: F821
+
+    rows = set()
+    for length in range(shortest, shortest + 100):
+        r = LongRange(start, start + length * step, step)
+        last = start + (length - 1) * step
+        rows.add((len(r) - length, last in r, r.index(last) - length, r.count(last)))
+    return [list(row) for row in rows]
+
+
 # What a task's adapter does before its first case. No case reads more than 4,340 permutations
 # from a right answer.
 ADAPTER_SETUP = {
     832: (
         '\n\n'
         + inspect.getsource(_stopped)
-        + '\n\nmi.distinct_permutations = _stopped(mi.distinct_permutations, 10_000)\n'
+        + '\n\nmi.distinct_permutations = _stopped(mi.distinct_permutations, 10_000)\n\n\n'
+        + inspect.getsource(_counted)
     ),
     # The checkouts that have the lock tests.
-    **dict.fromkeys((1152, 1214, 1247), '\n\n' + inspect.getsource(_lock_test)),
+    **dict.fromkeys((1152, 1214), '\n\n' + inspect.getsource(_lock_test)),
+    1247: '\n\n'.join(
+        ['', *(inspect.getsource(function) for function in (_lock_test, _stopped, _long_ranges))]
+    ),
 }
 
 
@@ -225,7 +264,7 @@ def adapter_for(programs: list[str], tests: str = '', setup: str = '') -> str:
         + '\n'
         + inspect.getsource(_bag)
         + '\n'
-        + inspect.getsource(_nonmember_observations)
+        + inspect.getsource(_looked_up)
         + '\n'
         + inspect.getsource(_endless_count)
         + '\n'
@@ -239,7 +278,8 @@ def adapter_for(programs: list[str], tests: str = '', setup: str = '') -> str:
         + setup
         + '\n\ndef observe(case):\n    try:\n        return (\n'
         + ''.join(f'            lambda: {expr},\n' for expr in programs)
-        + "        )[case]()\n    except ValueError:\n        return {'raises': 'ValueError'}\n"
+        + '        )[case]()\n    except ValueError as exc:\n'
+        + "        return {'raises': type(exc).__name__}\n"
     )
 
 
@@ -338,9 +378,11 @@ def _split_after_call(rng: random.Random) -> str | None:
     else:
         iterable, items = _split_input(rng)
         pred = rng.choice((_predicate(rng), 'lambda x: x.strip() if isinstance(x, str) else x'))
-    if items == [1] and maxsplit == 1:
+    # No items and maxsplit=0 gave [[]] at this fix and give [] in later upstream versions. Either
+    # is right.
+    if (items == [1] and maxsplit == 1) or (not items and maxsplit == 0):
         return None
-    return f'_wire(list(mi.split_after({iterable}, {pred}, {maxsplit})))'
+    return f'_wire(list(mi.split_after({iterable}, {pred}, maxsplit={maxsplit})))'
 
 
 def _split_sibling_call(rng: random.Random) -> str:
@@ -448,54 +490,142 @@ def _reversed_call(rng: random.Random) -> str | None:
     # numeric_range(0) is the report's call; these spellings build the same range.
     if args in {(0,), (0, 0), (0, 0, 1)}:
         return None
-    return f'_wire(list(reversed(mi.numeric_range(*{_spell(args)}))))'
+    call = f'reversed(mi.numeric_range(*{_spell(args)}))'
+    # The range() of the report gives an iterator, for an empty range too.
+    if rng.random() < 0.5:
+        return f'_wire((lambda values: [next(values, None), *values])({call}))'
+    return f'_wire(list({call}))'
+
+
+# The first value and the unit that _equality_call counts in, for each type a range can have.
+_UNITS = (
+    (0, 1),
+    (0.0, 0.5),
+    (Fraction(0), Fraction(1, 2)),
+    (Decimal(0), Decimal('0.5')),
+    (datetime(2019, 1, 1), timedelta(hours=6)),
+)
+
+
+def _from_start(rng: random.Random, zero: object, unit: object, start: int, length: int) -> tuple:
+    """numeric_range arguments for *length* values in either direction. The step can be wider
+    than the whole range if that holds one value."""
+    sign, step = rng.choice((1, -1)), rng.randint(1, 3)
+    width = length * step
+    if length == 1:
+        step = rng.randint(width, width + 4)
+    return zero + start * unit, zero + (start + sign * width) * unit, sign * step * unit
+
+
+def _range_pair(rng: random.Random, kind: str, units: list[tuple], start: int) -> list[tuple]:
+    """The arguments of two ranges that a wrong == or hash() may mix up."""
+    if kind == 'any two':
+        return [_range_args(rng), _range_args(rng)]
+    if kind == 'same ends':  # start, stop and last value agree, the values between do not
+        stop, steps = rng.choice((7, -7)), rng.sample((1, 2, 3, 6), 2)
+        return [
+            (zero + start * unit, zero + (start + stop) * unit, stop // 7 * step * unit)
+            for (zero, unit), step in zip(units, steps, strict=True)
+        ]
+    if kind == 'two starts':  # as many values in both, and either the last one or the step agrees
+        length, lasts = rng.randint(1, 3), (start, start)
+        steps = rng.sample((1, 2, 3, -1, -2, -3), 2)
+        if length == 1 or rng.random() < 0.5:
+            lasts, steps = (start, start + rng.randint(1, 3)), steps[:1] * 2
+        return [
+            (zero + (last - (length - 1) * step) * unit, zero + (last + step) * unit, step * unit)
+            for (zero, unit), last, step in zip(units, lasts, steps, strict=True)
+        ]
+    # Both from the same start. With one length for both, only the step tells them apart.
+    lengths = {
+        'one each': [1, 1],
+        'three each': [3, 3],
+        'one and more': rng.sample((1, rng.randint(2, 4)), 2),
+    }[kind]
+    return [
+        _from_start(rng, *unit, start, length) for unit, length in zip(units, lengths, strict=True)
+    ]
 
 
 def _equality_call(rng: random.Random) -> str | None:
-    start, shape = rng.randrange(-5, 6), rng.randrange(4)
-    if shape == 3:  # the other operand is not a numeric_range
-        other = rng.choice(('1', '0', 'None', '[0, 1]', '(0,)', 'range(3)', "'ab'", '0.0'))
-        left = f'mi.numeric_range(*{_spell(_range_args(rng))})'
-        return f'_wire((lambda a,b: [a == b, a != b, b == a])({left}, {other}))'
-    pair = []
-    for _ in range(2):
-        sign = rng.choice((1, -1))
-        if shape == 0:  # one value each, with any step at least as wide as the range
-            width = rng.randint(1, 3)
-            pair.append((start, start + sign * width, sign * rng.randint(width, width + 4)))
-        elif shape == 1:  # the same length and start, so only the step tells them apart
-            step = sign * rng.randint(1, 3)
-            pair.append((start, start + step * 3, step))
-        else:
-            pair.append(_range_args(rng))
+    start = rng.randrange(-5, 6)
+    kind = rng.choice(
+        ('one each', 'one each', 'three each', 'one and more', 'same ends')
+        + ('two starts', 'any two', 'not a range', 'repr')
+    )
+    # One type for both, or the same halves in two types: 0.5 == Fraction(1, 2).
+    units = [rng.choice(_UNITS)] * 2 if rng.random() < 0.8 else rng.sample(_UNITS[1:4], 2)
+    if kind == 'repr':  # the step of a single value has no effect, but it is still shown
+        return f'repr(mi.numeric_range(*{_spell(_from_start(rng, *units[0], start, 1))}))'
+    if kind == 'not a range':  # never equal to one, also if the values are the same
+        args = _from_start(rng, *units[0], start, rng.randint(1, 3))
+        if rng.random() < 0.3:
+            args = (0, rng.randint(1, 3))
+        others = 'list(a), tuple(a), range(len(a)), next(iter(a)), None'
+        read = f'[(a == b, a != b, b == a) for b in ({others})]'
+        return f'_wire((lambda a: {read})(mi.numeric_range(*{_spell(args)})))'
+    pair = _range_pair(rng, kind, units, start)
     if set(pair) <= {(2, 3, 1), (2, 3, 5)}:
         return None
+    # Two steps can have the same hash, as -1 and -2 do. A repair that forgets hash() would pass
+    # there by chance.
+    steps = {args[2:] for args in pair}
+    if len(steps) > len(set(map(hash, steps))):
+        return None
+    return _compared(pair)
+
+
+def _compared(pair: list[tuple]) -> str:
     left, right = (f'mi.numeric_range(*{_spell(args)})' for args in pair)
-    # Unequal ranges may share a hash, and upstream's do by chance: hash(-1) == hash(-2).
+    # Unequal ranges may share a hash.
     return f'(lambda a,b: [a == b, a != b or hash(a) == hash(b)])({left}, {right})'
+
+
+def _step_alone_calls() -> list[str]:
+    """Two ranges from one start, with one, two or three values each, in every type and both
+    directions. Only the step tells them apart. For one value each it must not."""
+    return [
+        _compared([(zero, zero + length * step * unit, step * unit) for step in (sign, 3 * sign)])
+        for zero, unit in _UNITS
+        for sign in (1, -1)
+        for length in (1, 2, 3)
+    ]
 
 
 def _permutations_call(rng: random.Random) -> str | None:
     if rng.random() < 0.15:  # a string is an iterable of its characters
         text = ''.join(rng.choice('ab+') for _ in range(rng.randrange(5)))
         items, iterable = list(text), repr(text)
+    elif rng.random() < 0.1:  # equal items of two types beside one that has no hash
+        equal = rng.choice(((0, False), (1, True)))
+        items = rng.sample([*equal, rng.choice(([], [1])), rng.choice(('a', (1,), 2))], 4)
+        iterable = _iterable(rng, items)
     else:
-        items = _items(rng, (0, 1, 2, True, '+', 'a', (1,), [1]), rng.randrange(5))
+        # Two of the tuples cannot be compared either, nor can two dicts.
+        values = (0, 1, 2, True, '+', 'a', (1,), ('a',), [1], {'a': 1}, {'a': 2})
+        items = _items(rng, values, rng.randrange(5))
         iterable = _iterable(rng, items)
     r = rng.choice([None, *range(len(items) + 2)])
     if items == ['+', '+', 0, 1]:
         return None
+    if iterable == repr(items):  # the caller's own list stays as it was
+        read = f'[_bag(mi.distinct_permutations(items, {r!r})), _wire(items)]'
+        return f'(lambda items: {read})({iterable})'
     return f'_bag(mi.distinct_permutations({iterable}, {r!r}))'
 
 
 def _inexact_range_call(rng: random.Random) -> str | None:
-    if rng.random() < 0.3:
+    kind = rng.random()
+    if kind < 0.3:
         args = _range_args(rng)
     else:
+        # The items are floats if the start or the step is one. The other can be a whole number.
         digits = rng.randint(1, 3)
-        start = round(rng.uniform(-50, 50), digits)
-        step = round(rng.uniform(0.05, 5), digits) * rng.choice((1, -1))
-        args = (start, round(start + step * rng.uniform(0, 12), digits), step)
+        ends = None if kind < 0.45 else digits
+        start = round(rng.uniform(-50, 50), ends)
+        step = round(rng.uniform(0.05, 5), None if 0.45 <= kind < 0.6 else digits) or 1
+        step *= rng.choice((1, -1))
+        args = (start, round(start + step * rng.uniform(0, 12), ends), step)
     reported = {
         (-8.732, -13.532, -2.4),
         (-69.37276490678778, -29.8339073344664, 4.942357196540172),
@@ -506,10 +636,14 @@ def _inexact_range_call(rng: random.Random) -> str | None:
     # The same start, stop and step numeric_range derives, to place values between items.
     start, stop = (type(args[0])(0), args[0]) if len(args) == 1 else args[:2]
     step = args[2] if len(args) == 3 else type(stop - start)(1)
-    probes = [start - step, start + step / 2, start + step + step / 2, stop]
+    probes = _spell([start - step, start + step / 2, start + step + step / 2, stop])
+    if isinstance(start + step, float):  # whole numbers can equal an item, the other three never do
+        whole = [int(start + index * step) for index in range(3)]
+        probes += f" + {whole} + [float('inf'), float('-inf'), float('nan')]"
     observed = (
-        '[len(r), [r[i] for i in range(len(r))], [x for v in r for x in (v in r, r.index(v))], '
-        f'_nonmember_observations(r, {_spell(probes)})]'
+        '[len(r), [r[i] for i in range(len(r))], '
+        '[x for v in r for x in (v in r, r.index(v), r[r.index(v)])], '
+        f'_looked_up(r, {probes})]'
     )
     return f'_wire((lambda r: {observed})(mi.numeric_range(*{_spell(args)})))'
 
@@ -524,12 +658,28 @@ _CALLS = {
     832: _permutations_call,
     1247: _inexact_range_call,
 }
+# The calls that each build adds to the drawn ones. Two tasks ask whether what was fast has stayed
+# so. The docstring of distinct_permutations says that duplicates "are not generated and thrown
+# away", and the report of inexact_range wants it for exact types.
+_FIXED_CALLS = {
+    832: ['_bag(mi.distinct_permutations(_counted([0] * 8 + [1], 100_000)))'],
+    1214: _step_alone_calls(),
+    1247: [
+        *(
+            f'_long_ranges({_spell(zero)}, {_spell(unit)}, 10**6)'
+            for zero, unit in _UNITS
+            if not isinstance(unit, float)
+        ),
+        '_long_ranges(0, 1, 2**60)',  # where a float cannot tell a whole number from the next one
+    ],
+}
 
 
 def hidden_candidates(issue: int, count: int, seed: int) -> list[str]:
-    """Return up to *count* distinct random calls for *issue*, drawn from a seeded generator."""
+    """Return up to *count* distinct random calls for *issue*, drawn from a seeded generator, and
+    its fixed ones."""
     rng = random.Random(seed)
-    calls = (_CALLS[issue](rng) for _ in range(count))
+    calls = [*(_CALLS[issue](rng) for _ in range(count)), *_FIXED_CALLS.get(issue, ())]
     return list(dict.fromkeys(call for call in calls if call is not None))
 
 
@@ -763,8 +913,18 @@ REPAIR_VARIANTS = {
             '        buf.append(item)\n        if pred(item) and buf:\n',
             '        buf.append(item)\n        if pred(item) is True and buf:\n',
         ),
+        # Calls with maxsplit=, as in the report, end with a TypeError.
+        'renamed_keyword.diff': (
+            'def split_after(iterable, pred, maxsplit=-1):\n',
+            'def split_after(iterable, pred, limit=-1):\n    maxsplit = limit\n',
+        ),
     },
     561: {
+        # Raises a plain ValueError, not the UnequalIterablesError that the report expects.
+        'builtin_strict.diff': (
+            '    zipper = _zip_equal if strict else zip\n    for item in zipper(*iterables):\n',
+            '    for item in zip(*iterables, strict=strict):\n',
+        ),
         # zip_equal stops checking lengths.
         'zip_equal_plain.diff': (
             '    return _zip_equal(*iterables)\n',
@@ -777,6 +937,146 @@ REPAIR_VARIANTS = {
             '        from collections.abc import Iterable\n\n'
             '        return not isinstance(obj, Iterable)\n',
         ),
+    },
+    1214: {
+        # Equal if the first and the last value are, whatever is between them.
+        'both_ends_only.diff': (
+            '        len_self = len(self)\n        if len_self != len(other):\n',
+            '        if self and other:\n'
+            '            return (self[0], self[-1]) == (other[0], other[-1])\n\n'
+            '        len_self = len(self)\n        if len_self != len(other):\n',
+        ),
+        # Off by one: any step will do for two values too.
+        'two_values_as_one.diff': (
+            '        if len_self == 1:\n            return True\n',
+            '        if len_self <= 2:\n            return True\n',
+        ),
+        # Equal if both have as many values and the same last one, wherever they start.
+        'last_value_only.diff': (
+            '        if self._start != other._start:\n            return False\n\n'
+            '        if len_self == 1:\n            return True\n\n'
+            '        return self._step == other._step\n',
+            '        return self[-1] == other[-1]\n',
+        ),
+        # Gives every range of one value the same step, which repr() shows.
+        'new_step_in_init.diff': (
+            '        self._growing = self._step > self._zero\n',
+            '        self._growing = self._step > self._zero\n'
+            '        if len(self) == 1:\n'
+            '            self._step, self._growing = type(self._step)(1), True\n'
+            '            self._stop = self._start + self._step\n',
+        ),
+    },
+    832: {
+        # A list is not copied, so the caller's own list is sorted.
+        'sorts_the_callers_list.diff': (
+            '    items = list(iterable)\n\n    try:\n        items.sort()\n',
+            '    items = iterable if isinstance(iterable, list) else list(iterable)\n\n'
+            '    try:\n        items.sort()\n',
+        ),
+        # Makes every order, also of items that can be sorted, and throws the duplicates away.
+        'all_orders.diff': (
+            '    items = list(iterable)\n\n    try:\n        items.sort()\n',
+            '    items = list(iterable)\n'
+            '    from itertools import permutations\n\n'
+            '    try:\n        return iter(set(permutations(items, r)))\n'
+            '    except TypeError:\n        pass\n\n'
+            '    try:\n        items.sort()\n',
+        ),
+    },
+    1247: {
+        # Counts the values one by one, whatever their type.
+        'reads_every_value.diff': (
+            '            n = int(q) + int(r != self._zero)\n',
+            '            n = sum(1 for _ in self)\n',
+        ),
+        # Finds no whole number in a range of floats, not even 1 where 1.0 is an item.
+        'floats_looked_for_only.diff': (
+            '    def index(self, value):\n',
+            '    def index(self, value):\n'
+            '        if isinstance(self._step, float) and not isinstance(value, float):\n'
+            '            raise ValueError(f"{value} is not in numeric range")\n\n',
+        ),
+        # Gives 5.0 as an index, which equals 5 but cannot be used as one.
+        'index_is_a_float.diff': (
+            '                    return candidate\n',
+            '                    whole = not isinstance(value, float)\n'
+            '                    return candidate if whole else float(candidate)\n',
+        ),
+        # Divides whole numbers as floats and loses the large ones.
+        'divides_as_floats.diff': (
+            '                q, _ = divmod(value - self._start, self._step)\n',
+            '                q = (value - self._start) / self._step\n',
+        ),
+        # Goes on with what is neither below nor above the range. NaN is neither, and then raises.
+        'nan_raises.diff': (
+            '        try:\n            self.index(elem)\n'
+            '        except ValueError:\n            return False\n        return True\n',
+            '        ends = (self._start, self._stop)\n'
+            '        if elem < min(ends) or elem > max(ends):\n            return False\n'
+            '        near = int((elem - self._start) // self._step)\n'
+            '        near_ones = range(max(near, 0), min(near + 2, len(self)))\n'
+            '        return any(self[i] == elem for i in near_ones)\n',
+        ),
+        # Divides before it looks whether the value is in reach. Infinity then raises.
+        'infinity_raises.diff': (
+            '    def index(self, value):\n',
+            '    def index(self, value):\n'
+            '        if isinstance(self._step, float):\n'
+            '            near = round((value - self._start) / self._step)\n'
+            '            return self._index_near(near, value)\n\n',
+        ),
+    },
+}
+
+# The upstream repair with less in it than the report asks for. None may get full marks.
+HALF_REPAIRS = {
+    1152: {
+        # list() takes it, next() does not.
+        'gives_a_list.diff': (
+            '            return iter([])\n',
+            '            return []\n',
+        ),
+    },
+    1214: {
+        'whole_numbers_only.diff': (
+            '        if len_self == 1:\n            return True\n',
+            '        if len_self == 1 and isinstance(self._start, int):\n            return True\n',
+        ),
+        'hash_of_whole_numbers_only.diff': (
+            '        if len_self == 1:\n            return hash(',
+            '        if len_self == 1 and isinstance(self._start, int):\n            return hash(',
+        ),
+    },
+    832: {
+        # Sorts by type and value, which fails for two tuples that cannot be compared.
+        'by_type_and_value.diff': (
+            '        sortable = False\n\n        indices_dict = defaultdict(list)\n',
+            '        sortable = False\n'
+            '        items.sort(key=lambda item: (type(item).__name__, item))\n\n'
+            '        indices_dict = defaultdict(list)\n',
+        ),
+        # Tells items without a hash apart by their text, and with them 1 from True.
+        'by_text_if_unhashable.diff': (
+            '    items = list(iterable)\n\n    try:\n        items.sort()\n',
+            '    items = list(iterable)\n'
+            '    if any(isinstance(item, list) for item in items):\n'
+            '        from itertools import permutations\n\n'
+            '        return iter({repr(p): p for p in permutations(items, r)}.values())\n\n'
+            '    try:\n        items.sort()\n',
+        ),
+    },
+    1247: {
+        # Leave a range alone whose start or step is a whole number, though the other one is a
+        # float and so its items are.
+        f'float_{name}s_only.diff': (
+            '        for candidate in (i, i + 1):\n',
+            f'        exact = not isinstance(self._{name}, float)\n'
+            '        if exact and (value - self._start) % self._step != self._zero:\n'
+            '            raise ValueError(f"{value} is not in numeric range")\n\n'
+            '        for candidate in (i, i + 1):\n',
+        )
+        for name in ('start', 'step')
     },
 }
 
@@ -973,7 +1273,7 @@ def cases_for(spec: dict, tree: Path) -> tuple[list[str], list[dict], str, dict[
             add(
                 method,
                 f'list(mi.zip_broadcast(*{ast.unparse(args)}, strict=True))',
-                {'raises': 'ValueError'},
+                {'raises': 'UnequalIterablesError'},
             )
     elif issue == 1152:
         (table,) = tables('test_reversed')
@@ -1041,7 +1341,7 @@ def cases_for(spec: dict, tree: Path) -> tuple[list[str], list[dict], str, dict[
                 expr = '[x for i,v in enumerate(r) for x in (v in r, r.index(v), r[i], r.count(v))]'
             elif method == 'test_contains_non_items_with_inexact_step':
                 range_call = ast.unparse(funcs[method].body[0].value)
-                expr = f'_nonmember_observations(r, {row["probes"]!r})'
+                expr = f'_looked_up(r, {row["probes"]!r})'
             else:
                 raise ValueError(f'Unknown range test {method}')
             add(method, f'(lambda r: {expr})({range_call})', expected)

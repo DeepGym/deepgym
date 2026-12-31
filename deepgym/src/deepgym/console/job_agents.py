@@ -25,6 +25,7 @@ from deepgym.agents import (
     TokenPrices,
 )
 from deepgym.agents.completion import Reply, anthropic_reply, openai_reply
+from deepgym.agents.tool_episode import tool_specs
 from deepgym.console.schemas import (
     AGENT_LIMITS,
     CLI_AGENTS,
@@ -38,6 +39,7 @@ from deepgym.console.schemas import (
 from deepgym.exceptions import IncompatibleTaskError
 from deepgym.harbor import HarborEnvironment
 from deepgym.models import Environment, MultiTurnEnvironment
+from deepgym.sandboxes import PROVIDERS
 
 
 class AgentSpec(BaseModel):
@@ -166,11 +168,29 @@ def misfit(name: str, env: Environment | MultiTurnEnvironment, kind: AgentKind) 
         return f'{name} is {actual}; {spec.label} runs {spec.env_kind} environments'
     if not isinstance(env, MultiTurnEnvironment):
         return None
-    if kind in _TOOL_AGENTS and not env.tools:
-        return f'{name} declares no API tools for {spec.label}'
+    if kind in _TOOL_AGENTS:
+        try:
+            tool_specs(env)
+        except ValueError as exc:
+            return f'{name} has {exc}'
     if kind in CLI_AGENTS and not env.cli_provider_egress:
         return f'{name} does not allow CLI provider egress, which {spec.label} needs'
     return None
+
+
+def unisolated(
+    name: str, env: Environment | MultiTurnEnvironment, kind: AgentKind, provider: str
+) -> str | None:
+    """Why *kind* must not work in the shell of environment *name* on *provider*: a local session
+    has no sandbox around the commands of a model. None when it may."""
+    if provider != 'local' or kind not in _TOOL_AGENTS:
+        return None
+    if not isinstance(env, MultiTurnEnvironment) or env.tools:
+        return None
+    return (
+        f'{name} lets a model run commands, and a session has no sandbox in local mode. Run it in '
+        f'mode {", ".join(PROVIDERS)} or daytona'
+    )
 
 
 def build_agent(spec: JobCreate) -> Agent:

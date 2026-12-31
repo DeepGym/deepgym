@@ -1949,7 +1949,9 @@ class Session:
             self._obs = self._observe(output, done=False)
             return self._obs
 
-    def step(self, action: Action, *, timeout: float | None = None) -> StepResult:
+    def step(
+        self, action: Action, *, timeout: float | None = None, only_done_ends: bool = False
+    ) -> StepResult:
         """Apply one action and return the new observation, step reward, and done flag.
 
         The new observation (with its screenshot) is taken before the step verifier runs,
@@ -1963,7 +1965,9 @@ class Session:
 
         A tool action's arguments are checked against its declared tool before it counts
         as a step. Only an explicit ``done`` ends an episode of tool actions: their output
-        is the app's, so a DONE line in it never does.
+        is the app's, so a DONE line in it never does. With ``only_done_ends`` the same goes
+        for every action, for an agent that says itself when it is done: a file that it
+        reads may hold such a line.
 
         An environment's ``max_steps``, when set, ends the episode after that step. If the
         agent did not end it there itself, :meth:`score` still grades the state reached,
@@ -2016,7 +2020,7 @@ class Session:
                 self._end(action, None, failed)
                 raise failed
             finished = action.action_type == 'done' or (
-                action.action_type != 'tool' and _signals_done(output)
+                action.action_type != 'tool' and not only_done_ends and _signals_done(output)
             )
             at_limit = self._env.max_steps is not None and self._step >= self._env.max_steps
             done = finished or at_limit

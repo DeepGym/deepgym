@@ -184,6 +184,11 @@ class TracedSession:
         return self._session.tools
 
     @property
+    def environment(self) -> MultiTurnEnvironment:
+        """A detached copy of the session environment (see :attr:`Session.environment`)."""
+        return self._session.environment
+
+    @property
     def trajectory(self) -> Trajectory:
         """Return a copy of the session trajectory for an agent's result, redacted as the
         file's observations are (see :func:`~deepgym.traces.redacted.redact_trajectory`)."""
@@ -260,6 +265,7 @@ class TracedSession:
         usage: Usage | None = None,
         cost_usd: float | None = None,
         timeout: float | None = None,
+        only_done_ends: bool = False,
     ) -> StepResult:
         """Apply *action* and record it with the model *messages* that produced it.
 
@@ -275,6 +281,7 @@ class TracedSession:
             cost_usd: What *usage* cost from your rates (the agents use ``TokenPrices``);
                 None without rates.
             timeout: Optional action deadline forwarded to the session.
+            only_done_ends: As for :meth:`Session.step`.
 
         Returns:
             The session's step result.
@@ -286,10 +293,12 @@ class TracedSession:
             pydantic.ValidationError: If *messages*, *usage* or *cost_usd* can't be
                 recorded (a cost without usage, say); the action is not applied.
         """
+        # Only if asked for: somebody's own stand-in for a session may not know the option.
+        asked = {'only_done_ends': True} if only_done_ends else {}
         return self._capture(
             action,
             messages,
-            lambda: self._session.step(action, timeout=timeout),
+            lambda: self._session.step(action, timeout=timeout, **asked),
             usage=usage,
             cost_usd=cost_usd,
         )
@@ -405,6 +414,13 @@ class TracedSession:
         with self._lock:
             self._check_open()
             self._session.cut_short()
+
+    def record_error(self, error: str) -> None:
+        """Record *error*, which ended the agent's run early, as :attr:`Trace.error`. If a step
+        that failed ended it, the trace keeps the error of that step."""
+        with self._lock:
+            self._check_open()
+            self._error = self._error or error
 
     def reply(self, text: str, *, recorded: str | None = None) -> None:
         """Keep the agent's final reply for the final verifier, and any copy for records, as

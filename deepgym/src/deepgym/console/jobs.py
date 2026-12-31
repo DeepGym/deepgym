@@ -12,6 +12,7 @@ from deepgym.console.job_agents import (
     misfit,
     provider_statuses,
     unavailable,
+    unisolated,
 )
 from deepgym.console.schemas import (
     JobCreate,
@@ -47,7 +48,11 @@ def start_job(body: JobCreate, runner: RunnerDep, job_runner: JobRunnerDep) -> J
         )
     except DeepGymError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    misfits = [why for name, env in envs if (why := misfit(name, env, body.agent))]
+    misfits = [
+        why
+        for name, env in envs
+        if (why := misfit(name, env, body.agent) or unisolated(name, env, body.agent, dg.backend))
+    ]
     if misfits:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='; '.join(misfits))
     return job_runner.submit(body, dg, envs)

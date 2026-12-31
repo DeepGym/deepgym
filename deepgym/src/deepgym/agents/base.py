@@ -7,12 +7,12 @@ import math
 import re
 import time
 from collections.abc import Collection, Mapping, Sequence
-from typing import Annotated, Any, Literal, Protocol, runtime_checkable
+from typing import Annotated, Any, Literal, Protocol, get_args, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from deepgym.exceptions import DeepGymError, SessionClosedError, is_infrastructure_failure
-from deepgym.models import Action, Observation, RunResult, Trajectory
+from deepgym.models import Action, Observation, RunResult, ShellActionType, Trajectory
 from deepgym.session import Session, StepResult
 from deepgym.traces.capture import TracedSession
 from deepgym.traces.redacted import redact_trajectory
@@ -265,8 +265,8 @@ def play_episode(
     short at a bound (:data:`CUT_SHORT`) is graded with ``truncated`` set. Its
     ``final_text`` is the reply the final verifier reads (see :meth:`Session.reply`), given
     after any earlier reply, unless the agent gave it already (:attr:`AgentResult.replied`):
-    the agents here give the reply that way, as their ``final_text`` is redacted. The caller
-    closes *session*.
+    the agents here give the reply that way, as their ``final_text`` is redacted. A trace keeps
+    the agent's error, if it has one. The caller closes *session*.
 
     Args:
         session: An unstarted session, or a traced one to record the episode.
@@ -280,6 +280,8 @@ def play_episode(
     initial = session.start()
     result = agents_code(agent.run, session, initial, task=task, budget=budget)
     reason = result.termination_reason
+    if result.error and isinstance(session, TracedSession):
+        session.record_error(result.error)
     if result.final_text and not result.replied:  # any Agent, not only ours
         session.reply(result.final_text)
     if reason in ('provider_error', 'setup_error', 'model_mismatch'):  # any Agent, not only ours
@@ -486,7 +488,9 @@ def apply_action(
     tracker: BudgetTracker,
     messages: Sequence[TraceMessage] = (),
 ) -> StepResult:
-    """Apply *action* within the remaining time.
+    """Apply *action* within the remaining time. An agent says itself when it is done, so no
+    line that a command prints ends the episode. The session is told so only for a shell action,
+    as somebody's own stand-in for one may not know the option.
 
     Under a TracedSession the step also records *messages* and the usage and cost of the
     responses since the last step (see :meth:`BudgetTracker.take_unrecorded`): the first
@@ -494,9 +498,11 @@ def apply_action(
     response without usage goes outside any step instead, and usage a refused step didn't
     record stays held.
     """
-    timeout = tracker.request_timeout
+    how: dict[str, Any] = {'timeout': tracker.request_timeout}
+    if action.action_type in get_args(ShellActionType):
+        how['only_done_ends'] = True
     if not isinstance(session, TracedSession):
-        return session.step(action, timeout=timeout)
+        return session.step(action, **how)
     usage, cost_usd, complete = tracker.take_unrecorded()
     if not complete:
         # A response that reported no usage can't be priced on a step: record it outside.
@@ -505,7 +511,7 @@ def apply_action(
         usage = cost_usd = None
     recorded = session.step_count
     try:
-        return session.step(action, messages, usage=usage, cost_usd=cost_usd, timeout=timeout)
+        return session.step(action, messages, usage=usage, cost_usd=cost_usd, **how)
     except BaseException:
         if usage is not None and session.step_count == recorded:
             tracker.hold(usage, cost_usd)  # refused before recording: hold it for later

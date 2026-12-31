@@ -12,8 +12,9 @@ from pathlib import Path
 import pytest
 
 from deepgym.agents import AnthropicToolAgent, Budget, OpenAIToolAgent, TokenPrices, Usage, api
-from deepgym.agents.api import _NO_CALL, _SKIPPED
+from deepgym.agents.api import _NO_CALL
 from deepgym.agents.providers import ANTHROPIC_MAX_TOKENS, SDK_RETRIES
+from deepgym.agents.tool_episode import _API_SYSTEM, _SKIPPED
 from deepgym.models import MultiTurnEnvironment
 from deepgym.session import LocalBackend, Session
 from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, TracedSession, load_trace
@@ -623,7 +624,7 @@ def test_traced_steps_and_result_carry_every_message(app, monkeypatch, tmp_path)
     assert trace.provenance.agent.served_models == ('test',)
     first, done = trace.steps
     assert [m.role for m in first.messages] == ['system', 'user', 'assistant']
-    assert first.messages[0].content == api._SYSTEM
+    assert first.messages[0].content == _API_SYSTEM
     assert json.loads(first.messages[-1].content)['usage']['input_tokens'] == 100
     assert first.action.tool == 'tracker' and first.action.arguments == GET_BUG
     assert BIG in first.observation.content
@@ -841,13 +842,6 @@ def test_turn_budget_is_the_callers(app, monkeypatch):
 
     assert result.termination_reason == 'turn_budget' and len(sent) == 1
     assert [action.action_type for _, action in result.trajectory.steps] == ['tool']
-
-
-@pytest.mark.parametrize('agent', [AnthropicToolAgent, OpenAIToolAgent])
-def test_environment_without_tools_is_refused(agent):
-    session = Session(MultiTurnEnvironment(task='T'), LocalBackend())
-    with session, pytest.raises(ValueError, match='declares tools'):
-        agent('test').run(session, session.start(), task='T', budget=UNLIMITED)
 
 
 @pytest.mark.parametrize('usage', [None, 'counted'])

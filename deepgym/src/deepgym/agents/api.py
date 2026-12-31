@@ -1,13 +1,14 @@
-"""Host-side provider loops that act only through an environment's declared API tools.
+"""Host-side provider loops that act only through the tools that an environment gives.
 
-The model gets the environment's tools (HTTP calls to the app under test, sent from inside
-the sandbox's offline namespace; see :mod:`deepgym.tools`) and a ``done`` tool, nothing
+The model gets the environment's declared API tools (HTTP calls to the app under test, sent
+from inside the sandbox's offline namespace; see :mod:`deepgym.tools`) or, where it declares
+none, its shell, and a ``done`` tool (see :mod:`deepgym.agents.tool_episode`), nothing
 else: no hosted or server-side tool (web search, code execution, browsing) is ever
 requested, so the model cannot read a live public copy of the data it is graded on.
-Provider keys stay in this process; the sandbox only ever sees the app's requests.
+Provider keys stay in this process; the sandbox only ever sees what the model does in it.
 
-Each tool call is one Session ``tool`` action. Its observation, which the model gets back
-whole, is the runner's record of the call: the full request, the full response (status,
+Each tool call is one Session action. The model gets its observation back whole: of an API
+tool the runner's record of the call, with the full request, the full response (status,
 headers, body), timing, and whether a write whose response was lost may have happened.
 A call is never retried. Only the done tool ends an episode; a reply without tool calls
 gets a reminder instead. Streaming, accounting and incomplete-response handling are the
@@ -19,7 +20,6 @@ carries the messages that produced it and their usage (see :func:`.base.apply_ac
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Any
 
 from deepgym.agents.base import (
@@ -29,7 +29,6 @@ from deepgym.agents.base import (
     Cost,
     TokenPrices,
 )
-from deepgym.agents.episode import Episode
 from deepgym.agents.providers import (
     ANTHROPIC_MAX_TOKENS,
     OWN_STOPS,
@@ -53,86 +52,17 @@ from deepgym.agents.providers import (
     unresolved_usage,
     validate_budget,
 )
-from deepgym.exceptions import ActionError, DeepGymError
+from deepgym.agents.tool_episode import ToolEpisode, tool_specs
+from deepgym.exceptions import DeepGymError
 from deepgym.json_reading import read_json
-from deepgym.models import Action, Observation
+from deepgym.models import Observation
 from deepgym.session import Session
-from deepgym.tools import DONE_TOOL
 
-_SYSTEM = (
-    "Complete the user task using only the provided tools, which call the application's HTTP "
-    'API. Each tool result is a JSON record of the request and the full response. A result '
-    'with "uncertain": true means a write may or may not have been applied: check the '
-    "application's state before repeating it. Call done once the task is finished, or when "
-    'it cannot be finished.'
-)
 _NO_CALL = 'No tool was called. Continue with the tools, or call done when the task is finished.'
-_SKIPPED = 'Not executed: an earlier call in this batch failed'
-_DONE_DESCRIPTION = 'End the episode. Call it once the task is finished, or when it cannot be.'
-_DONE_SCHEMA = {'type': 'object', 'properties': {}, 'additionalProperties': False}
-
-
-def _specs(session: Session) -> list[tuple[str, str, dict[str, Any]]]:
-    """Name, description and input schema of each tool the model gets: the declared ones
-    and done.
-
-    Raises:
-        ValueError: If the environment declares no tools.
-    """
-    if not session.tools:
-        raise ValueError('API tool agents need an environment that declares tools')
-    declared = [(tool.name, tool.description, tool.input_schema) for tool in session.tools]
-    return [*declared, (DONE_TOOL, _DONE_DESCRIPTION, _DONE_SCHEMA)]
-
-
-def _prompt(task: str, initial: Observation) -> str:
-    return f'{task}\n\n{initial.content}' if initial.content else task
-
-
-class _Episode(Episode):
-    """An episode whose actions are the environment's tool calls and done."""
-
-    def __init__(self, session: Session, budget: Budget, prompt: str) -> None:
-        super().__init__(session, budget, _SYSTEM, prompt)
-
-    def call(self, name: str, arguments: object) -> tuple[str, bool]:
-        """Run one tool call; return its full result and whether it failed.
-
-        A call fails when the session rejects it (unknown tool, arguments its routes don't
-        allow) or no response came back.
-        """
-        try:
-            if not isinstance(arguments, dict):
-                raise ValueError('arguments must be a JSON object')
-            action = Action(action_type='tool', tool=name, arguments=arguments)
-        except ValueError as exc:
-            return f'Tool call rejected: {exc}', True
-        try:
-            observation = self.act(action)
-        except ActionError as exc:
-            return f'Tool call rejected: {exc}', True
-        return observation.content, (observation.metadata or {}).get('exit_code') != 0
-
-    def execute(self, calls: Sequence[tuple[str, object]]) -> list[tuple[str, bool]] | None:
-        """Run a reply's calls in order; None once its done call ended the episode.
-
-        After a call that failed, the rest are not executed, since they may rest on it:
-        each gets an error result instead.
-        """
-        outcomes: list[tuple[str, bool]] = []
-        for name, arguments in calls:
-            if outcomes and outcomes[-1][1]:
-                outcomes.append((_SKIPPED, True))
-            elif name == DONE_TOOL:
-                self.act(Action(action_type='done'))
-                return None
-            else:
-                outcomes.append(self.call(name, arguments))
-        return outcomes
 
 
 class AnthropicToolAgent:
-    """Drive Session through its declared API tools with Anthropic; import the SDK on run.
+    """Drive Session through its API tools, or its shell, with Anthropic; import the SDK on run.
 
     Args:
         model: Provider model with client tool use.
@@ -161,19 +91,18 @@ class AnthropicToolAgent:
 
         Raises:
             ImportError: If the optional anthropic extra is absent.
-            ValueError: If required prices are missing or the environment declares no tools.
+            ValueError: If required prices are missing or the environment gives a model no tool.
         """
         validate_budget(budget, self.prices)
         tools = [
             {'name': name, 'description': description, 'input_schema': schema}
-            for name, description, schema in _specs(session)
+            for name, description, schema in tool_specs(session.environment)
         ]
         import anthropic
 
-        prompt = _prompt(task, initial)
-        episode = _Episode(session, budget, prompt)
+        episode = ToolEpisode(session, budget, task, initial)
         tracker = episode.tracker
-        messages: list[dict[str, Any]] = [{'role': 'user', 'content': prompt}]
+        messages: list[dict[str, Any]] = [{'role': 'user', 'content': episode.prompt}]
         client = anthropic_client(max_retries=SDK_RETRIES)
         try:
             while True:
@@ -188,7 +117,7 @@ class AnthropicToolAgent:
                     max_tokens=self.max_tokens,
                     cache_control={'type': 'ephemeral'},
                     **anthropic_thinking(self.effort),
-                    system=_SYSTEM,
+                    system=episode.system,
                     tools=tools,
                     messages=messages,
                     timeout=tracker.request_timeout,
@@ -213,11 +142,11 @@ class AnthropicToolAgent:
                     finished = anthropic_stop(response.get('stop_reason')) == 'completed'
                     note = _NO_CALL if finished else 'Continue from the output limit.'
                     messages.append({'role': 'user', 'content': note})
-                    episode.say('user', note)
+                    episode.remind(text, note)
                     continue
                 outcomes = episode.execute([(call['name'], call.get('input')) for call in calls])
                 if outcomes is None:
-                    return episode.result('completed', text)
+                    return episode.result('completed', episode.answers(text))
                 results = [
                     {
                         'type': 'tool_result',
@@ -255,7 +184,7 @@ def _arguments(text: str) -> object:
 
 
 class OpenAIToolAgent:
-    """Drive Session through its declared API tools with OpenAI Responses function calls.
+    """Drive Session through its API tools, or its shell, with OpenAI Responses function calls.
 
     Args:
         model: Provider model with function calling.
@@ -286,7 +215,7 @@ class OpenAIToolAgent:
 
         Raises:
             ImportError: If the optional openai extra is absent.
-            ValueError: If required prices are missing or the environment declares no tools.
+            ValueError: If required prices are missing or the environment gives a model no tool.
         """
         validate_budget(budget, self.prices)
         tools = [
@@ -297,15 +226,14 @@ class OpenAIToolAgent:
                 'parameters': schema,
                 'strict': False,  # strict mode can't express a free-form JSON body
             }
-            for name, description, schema in _specs(session)
+            for name, description, schema in tool_specs(session.environment)
         ]
         import openai
 
-        prompt = _prompt(task, initial)
-        episode = _Episode(session, budget, prompt)
+        episode = ToolEpisode(session, budget, task, initial)
         tracker = episode.tracker
         items: list[dict[str, Any]] = [
-            {'role': 'user', 'content': [{'type': 'input_text', 'text': prompt}]}
+            {'role': 'user', 'content': [{'type': 'input_text', 'text': episode.prompt}]}
         ]
         previous: str | None = None
         client = openai.OpenAI(max_retries=SDK_RETRIES)
@@ -319,7 +247,7 @@ class OpenAIToolAgent:
                     self.effort,
                     summary=self.reasoning_summary,
                     model=self.model,
-                    instructions=_SYSTEM,
+                    instructions=episode.system,
                     tools=tools,
                     input=items,
                     previous_response_id=previous,
@@ -357,13 +285,13 @@ class OpenAIToolAgent:
                 calls = [item for item in output if item['type'] == 'function_call']
                 if not calls:
                     items = [{'role': 'user', 'content': _NO_CALL}]
-                    episode.say('user', _NO_CALL)
+                    episode.remind(text, _NO_CALL)
                     continue
                 outcomes = episode.execute(
                     [(call['name'], _arguments(call['arguments'])) for call in calls]
                 )
                 if outcomes is None:
-                    return episode.result('completed', text)
+                    return episode.result('completed', episode.answers(text))
                 items = [
                     {'type': 'function_call_output', 'call_id': call['call_id'], 'output': result}
                     for call, (result, _) in zip(calls, outcomes)

@@ -4,13 +4,17 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from deepgym import Action, DeepGym, MultiTurnEnvironment
-from deepgym.agents.base import AgentResult, Budget, BudgetTracker
+from deepgym.agents.base import Agent, AgentResult, Budget, BudgetTracker, play_episode
+from deepgym.exceptions import SandboxError
 from deepgym.models import Observation, Trajectory
-from deepgym.session import Session
+from deepgym.session import LocalBackend, Session
+from deepgym.traces import load_trace
+from tests.agents.test_api import local_trace
 
 
 class DoneAgent:
@@ -128,6 +132,35 @@ def test_a_run_that_stopped_on_its_own_is_not_truncated(reason: str) -> None:
     _, grade = DeepGym(mode='local').run_episode(env, StoppedAgent(reason), budget=Budget())
 
     assert grade.has_verdict and not grade.truncated
+
+
+class FailingAgent:
+    """One whose step fails. As the agents here it says only which kind of error that was."""
+
+    def run(
+        self, session: Session, initial: Observation, *, task: str, budget: Budget
+    ) -> AgentResult:
+        with pytest.raises(SandboxError):
+            session.step(Action(action_type='bash', content='true'))
+        return AgentResult(
+            trajectory=session.trajectory, termination_reason='error', error='SandboxError'
+        )
+
+
+@pytest.mark.parametrize(
+    ('agent', 'why'),
+    [(StoppedAgent('error'), 'stopped'), (FailingAgent(), 'SandboxError: disk full')],
+    ids=['as-the-agent-says', 'a-step-that-failed'],
+)
+def test_the_trace_says_what_ended_the_run(
+    agent: Agent, why: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(LocalBackend, 'exec', Mock(side_effect=SandboxError('disk full')))
+
+    with local_trace(MultiTurnEnvironment(task='finish'), tmp_path / 'trace.jsonl') as session:
+        play_episode(session, agent, task='finish', budget=Budget())
+
+    assert load_trace(session.path).error == why
 
 
 class OutOfBudgetAgent:

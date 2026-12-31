@@ -132,9 +132,10 @@ def test_screen_counts_a_policy_stop_as_zero_and_masks_a_verifier_failure(stop: 
     solved = result.model_copy(
         update={'score': 1.0, 'passed': True, 'error_type': None, 'exit_code': 0}
     )
+    key = 'sk-proj-' + 'A1b2C3d4E5' * 4
     observations = [
         ScreenAttempt.from_result(solved, 'solved'),
-        ScreenAttempt.from_result(solved, 'policy', termination_reason=stop),
+        ScreenAttempt.from_result(solved, 'policy', termination_reason=stop, error=f'No: {key}'),
         ScreenAttempt.from_result(broken, 'infra', termination_reason=stop),
     ]
     row = screen_task(
@@ -148,6 +149,7 @@ def test_screen_counts_a_policy_stop_as_zero_and_masks_a_verifier_failure(stop: 
     assert row['valid'] == 2 and row['no_verdict'] == 1 and row['band'] == 'learnable'
     assert row['pass_rate'] == 0.5 and row['reward_variance'] == 0.25
     assert row['no_verdict_reasons'] == {'sandbox_error': 1}
+    assert [attempt['details'] for attempt in row['attempts'][:2]] == [None, 'No: [REDACTED]']
     # The zero stays in the rate; the reason says it was a policy stop, not a wrong answer.
     assert row['policy_failures'] == {stop: 1}
     assert row['truncated'] == (2 if stop == 'output_limit' else 0)  # with or without a verdict

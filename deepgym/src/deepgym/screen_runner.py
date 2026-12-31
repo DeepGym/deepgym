@@ -133,7 +133,7 @@ def make_runner(
                     dg, env, provenance, answer, provider, prices, prompt=prompt
                 )
                 served = observed_models(agent_kind, response=answer.response)
-                reason, trace_id = answer.termination, trace.trace_id
+                reason, error, trace_id = answer.termination, answer.error, trace.trace_id
             else:
                 harness = session_agent(
                     agent_kind,
@@ -168,7 +168,7 @@ def make_runner(
                 served = result.served_models or observed_models(
                     agent_kind, messages=result.messages, trace=traced.trace
                 )
-                reason, trace_id = result.termination_reason, traced.trace_id
+                reason, error, trace_id = result.termination_reason, result.error, traced.trace_id
         except Exception as exc:
             if traced is None or not traced.path.is_file():
                 return without_steps(dg, env, meta, exc, unknown_cost)
@@ -188,6 +188,7 @@ def make_runner(
             grade,
             trace_id,
             termination_reason=reason,
+            error=error,
             served_models=served,
             requested_model=model,
             resolved_model=resolved_model,
@@ -232,6 +233,7 @@ def _own_answer(
         grade,
         trace.trace_id,
         termination_reason=answer.termination,
+        error=answer.error,
         served_models=served,
         requested_model=model,
         resolved_model=model if _FULL_NAME.fullmatch(model) else None,

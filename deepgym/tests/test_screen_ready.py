@@ -13,7 +13,9 @@ from tests.claude_answers import TOKEN, own_claude
 from tests.test_factory import _cli
 
 ONE_ANSWER = 'fizzbuzz'
-SESSION = 'gyms.py:SESSION'
+SESSION, SHELL, API, DESKTOP = (
+    f'gyms.py:{name}' for name in ('SESSION', 'SHELL', 'API', 'DESKTOP')
+)
 LOCAL = ('--mode', 'local', '--allow-local-exec')
 CREDENTIAL = (
     'CLI agents require --allow-model-credentials or --host-relay, one of them; other agents use '
@@ -23,6 +25,16 @@ NO_MODE = (
     '--mode is missing. It says where the answers are graded: apple, docker, modal, e2b or '
     'daytona, or local with --allow-local-exec, which is this machine'
 )
+
+GYMS = """
+from deepgym.models import MultiTurnEnvironment
+from tests.http_app import app_env
+
+SHELL = MultiTurnEnvironment(task='t', final_verifier_code='')
+SESSION = SHELL.model_copy(update={'cli_provider_egress': True})
+API = app_env('http://127.0.0.1:1')
+DESKTOP = SHELL.model_copy(update={'desktop': True, 'os': 'windows'})
+"""
 
 
 @pytest.fixture(autouse=True)
@@ -35,10 +47,7 @@ def a_host_without_keys(bare_host: Path, monkeypatch: pytest.MonkeyPatch) -> Pat
     monkeypatch.setattr('deepgym.DeepGym', Mock(side_effect=RuntimeError('it starts')))
     for name in ('anthropic', 'openai'):
         monkeypatch.setitem(sys.modules, name, None)
-    Path('gyms.py').write_text(
-        'from deepgym.models import MultiTurnEnvironment\n'
-        "SESSION = MultiTurnEnvironment(task='t', final_verifier_code='', cli_provider_egress=True)"
-    )
+    Path('gyms.py').write_text(GYMS)
     return bin_folder
 
 
@@ -50,36 +59,64 @@ def signed_in(a_host_without_keys: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 
 @pytest.fixture
 def says(capsys: pytest.CaptureFixture[str]):
-    """All that a screen with these arguments says, which starts nothing."""
+    """All that a screen with these arguments says, which starts nothing. The folder that it is in
+    is left out."""
 
     def says(*arguments: str) -> str:
         assert _cli('screen', '--model', 'some-model', *arguments) == 2
         out, err = capsys.readouterr()
         assert out == ''
-        return err.rstrip('\n')
+        return err.rstrip('\n').replace(f'{Path.cwd()}/', '')
 
     return says
 
 
 @pytest.mark.parametrize(
-    ('gym', 'agent', 'why'),
+    ('gym', 'agent', 'why', 'able'),
     [
         (
             ONE_ANSWER,
             'codex',
-            'fizzbuzz takes a single answer, and Codex cannot run without its shell. '
-            'Use --agent openai-completion, with an API key in OPENAI_API_KEY',
+            'fizzbuzz takes a single answer, and Codex cannot run without its shell',
+            'anthropic-completion, openai-completion, claude-code',
         ),
-        (ONE_ANSWER, 'anthropic-tool', 'fizzbuzz is single-turn; '),
-        (SESSION, 'anthropic-completion', 'gyms.py:SESSION is multi-turn; '),
+        (
+            ONE_ANSWER,
+            'anthropic-tool',
+            'fizzbuzz is single-turn; Anthropic API tools runs multi-turn environments',
+            'anthropic-completion, openai-completion, claude-code',
+        ),
+        (
+            SESSION,
+            'anthropic-completion',
+            'gyms.py:SESSION is multi-turn; Anthropic reply runs single-turn environments',
+            'anthropic-tool, openai-tool, claude-code, codex',
+        ),
+        (
+            SHELL,
+            'codex',
+            'gyms.py:SHELL does not allow CLI provider egress, which Codex CLI needs',
+            'anthropic-tool, openai-tool',
+        ),
+        (
+            API,
+            'claude-code',
+            'gyms.py:API does not allow CLI provider egress, which Claude Code CLI needs',
+            'anthropic-tool, openai-tool',
+        ),
+        (
+            DESKTOP,
+            'openai-tool',
+            'gyms.py:DESKTOP is computer-use; OpenAI API tools runs multi-turn environments',
+            'anthropic-computer, openai-computer',
+        ),
     ],
 )
-def test_an_agent_that_cannot_run_the_gym_is_told_before_all_else(
-    gym: str, agent: str, why: str, says
+def test_an_agent_that_cannot_run_the_gym_is_told_before_all_else_which_ones_can(
+    gym: str, agent: str, why: str, able: str, says
 ) -> None:
     """No key and no option helps against that, and none of them is there."""
-    said = says(gym, '--agent', agent)
-    assert said.startswith('Error: ') and why in said and '--mode' not in said
+    assert says(gym, '--agent', agent) == f'Error: {why}. Agents that can: {able}'
 
 
 @pytest.mark.parametrize('agent', ['claude-code', 'openai-completion'])
@@ -136,6 +173,20 @@ def test_an_effort_that_cannot_be_asked_for_is_refused(
 ) -> None:
     """Before anything that a further option or a key would help against."""
     assert says(gym, '--agent', agent, *flags, '--effort', 'low') == f'Error: {why}'
+
+
+@pytest.mark.parametrize('agent', ['anthropic-tool', 'openai-tool'])
+def test_a_model_never_runs_its_commands_on_this_machine(agent: str, says) -> None:
+    """A local session has no sandbox, so --allow-local-exec does not help there. In a sandbox the
+    screen goes on to what this machine lacks, and a gym with API tools does so anywhere."""
+    refused = says(SHELL, '--agent', agent, *LOCAL)
+    assert refused == (
+        'Error: gyms.py:SHELL lets a model run commands, and a session has no sandbox in local '
+        'mode. Run it in mode apple, docker, modal, e2b or daytona'
+    )
+    for allowed in ([SHELL, '--mode', 'docker'], [API, *LOCAL]):
+        said = says(*allowed, '--agent', agent)
+        assert said.startswith(f"Error: --agent {agent} can't call some-model: ")
 
 
 def test_a_cli_agents_sandbox_is_never_this_machine(says, signed_in: None) -> None:

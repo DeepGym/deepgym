@@ -125,8 +125,9 @@ def test_the_end_tells_a_cut_answer_from_a_wrong_one(
 
     screen('fizzbuzz', 'reverse_string', '--attempts', '2', *gate)
 
-    *before, last = capsys.readouterr().out.splitlines()
-    assert last == (
+    out, err = capsys.readouterr()
+    *before, last = out.splitlines()
+    assert err == '' and last == (
         "Cut off by a limit, such as the model's output limit, and counted as not solved: "
         f'{attempts} of {attempts} attempts'
     )

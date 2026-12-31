@@ -345,9 +345,9 @@ account it names, as described near the top of this page; any other message rema
 ## API tool agents
 
 `AnthropicToolAgent` and `OpenAIToolAgent` give the model only the environment's
-declared API tools plus a `done` tool. No hosted or server-side tool (web search, code
-execution, browsing) is requested, and provider keys stay on the host. An environment
-declares its tools as trusted configuration:
+declared API tools, or [its shell](#in-a-session-with-a-shell) if it declares none, plus a
+`done` tool. No hosted or server-side tool (web search, code execution, browsing) is requested,
+and provider keys stay on the host. An environment declares its tools as trusted configuration:
 
 ```python
 from deepgym.models import MultiTurnEnvironment
@@ -444,6 +444,29 @@ as the trace's unattached usage, as is a CLI agent's run, so the trace's totals 
 no usage is never counted as 0 tokens: the trace's `usage_complete` is false instead,
 and its cost total null. So an incomplete CLI run keeps its partial CLI cost in
 `AgentResult.cost`, labelled incomplete, while the trace's cost total is null.
+
+### In a session with a shell
+
+An environment that declares no API tools lets its solver work with shell actions. There the
+same two agents give the model those that `allowed_actions` has, each call one step of the
+session:
+
+| Tool | Action | What the model gets back |
+|---|---|---|
+| `bash` | `bash` | The exit code and the whole output |
+| `write_file` | `write_file` | The path that was written |
+| `python`, if `bash` is not allowed | `code` | The exit code and the whole output |
+
+Each command starts in the work directory, in a new process, and is stopped after
+`timeout_per_step` seconds. The model is told so. Several calls in one reply run one after the
+other. A command that fails is a result like any other. A call that the tools do not take, such as
+a path outside the work directory, comes back with the reason, and the calls after it in the same
+reply do not run.
+
+Only the `done` tool ends the episode here too, so a line `DONE` in one of your files does not.
+The final verifier can read what the model said beside that call, or in its last reply without a
+call if it said nothing there. With `mode='local'` the commands would run on your own machine with
+no sandbox around them, so `deepgym screen` and the UI refuse that.
 
 ## CLI isolation and its exposure
 

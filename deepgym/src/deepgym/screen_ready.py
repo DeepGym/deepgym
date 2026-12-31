@@ -13,7 +13,14 @@ from typing import TYPE_CHECKING
 from deepgym.agents.providers import signs_requests
 from deepgym.cli_codex_login import codex_login
 from deepgym.cli_host_login import claude_login
-from deepgym.console.job_agents import AGENTS, misfit, missing_key, missing_sdk, single_reply
+from deepgym.console.job_agents import (
+    AGENTS,
+    misfit,
+    missing_key,
+    missing_sdk,
+    single_reply,
+    unisolated,
+)
 from deepgym.console.schemas import CLI_AGENTS, AgentKind, ModelProvider
 from deepgym.factory.builder_start import NotReadyError
 from deepgym.factory.host_cli import host_cli
@@ -78,22 +85,26 @@ def lacking(agent_kind: AgentKind, *, host_relay: bool) -> tuple[str | None, str
 
 
 def check_fit(tasks: Mapping[str, Task], models: Mapping[str, AgentKind]) -> None:
-    """Make sure that the agent of each of *models* can run each of *tasks*. Claude Code can give a
-    gym its single answer, with no tool. Codex has no way to run without its shell.
+    """Make sure that the agent of each of *models* can run each of *tasks*.
 
     Raises:
-        ValueError: With the first gym that one can't run.
+        ValueError: With the first gym that one can't run, and the agents that can.
     """
     for task_id, env in tasks.items():
         for kind in models.values():
-            if kind in CLI_AGENTS and single_reply(env, kind):
-                if kind == 'codex':
-                    raise ValueError(
-                        f'{task_id} takes a single answer, and Codex cannot run without its shell. '
-                        'Use --agent openai-completion, with an API key in OPENAI_API_KEY'
-                    )
-            elif problem := misfit(task_id, env, kind):
-                raise ValueError(problem)
+            if problem := _misfit(task_id, env, kind):
+                able = [other for other in AGENTS if not _misfit(task_id, env, other)]
+                raise ValueError(f'{problem}. Agents that can: {", ".join(able) or "none"}')
+
+
+def _misfit(name: str, env: Task, kind: AgentKind) -> str | None:
+    """Why *kind* can't run the gym *name*; None when it can. Claude Code can give a gym its single
+    answer, with no tool. Codex has no way to run without its shell."""
+    if kind not in CLI_AGENTS or not single_reply(env, kind):
+        return misfit(name, env, kind)
+    if kind == 'codex':
+        return f'{name} takes a single answer, and Codex cannot run without its shell'
+    return None
 
 
 def check_options(
@@ -127,6 +138,10 @@ def check_options(
         )
     if in_sandbox and args.mode == 'local':
         raise ValueError('CLI agents require an isolated sandbox provider')
+    for kind in models.values():
+        for task_id, env in tasks.items():
+            if problem := unisolated(task_id, env, kind, args.mode):
+                raise ValueError(problem)
     if args.mode == 'local':
         _guard_local_model_code(args.mode, args.allow_local_exec)
 

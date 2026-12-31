@@ -18,6 +18,7 @@ from deepgym.screen_table import (
     cost_lines,
     cut_off_line,
     difficulty_line,
+    ended_early_lines,
     no_verdict_lines,
     start_line,
     task_line,
@@ -292,7 +293,7 @@ def run(args: argparse.Namespace) -> None:
             if cut_off := cut_off_line(rows):
                 print(cut_off)
             sys.stdout.flush()
-            for line in no_verdict_lines(rows):
+            for line in (*no_verdict_lines(rows), *ended_early_lines(rows)):
                 print(line, file=sys.stderr)
     if all(attempt['score'] is None for row in rows for attempt in row['attempts']):
         sys.exit(2)  # nothing was measured

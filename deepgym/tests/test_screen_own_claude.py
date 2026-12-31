@@ -208,7 +208,8 @@ def test_only_what_the_model_did_is_a_zero(
     assert len(given(host)) == 2  # the next attempt may well get its answer
     if reason:
         assert (code, row['valid'], row['policy_failures']) == (0, 2, {reason: 2})
-        assert [attempt['score'] for attempt in row['attempts']] == [0.0, 0.0]
+        for attempt in row['attempts']:
+            assert attempt['score'] == 0.0 and attempt['details'].startswith('Reply stopped: ')
     else:
         assert (code, row['valid']) == (2, 0)
         assert row['no_verdict_reasons'] == {'provider_error': 2}

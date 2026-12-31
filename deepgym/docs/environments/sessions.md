@@ -38,7 +38,8 @@ print(result.score, result.has_verdict)
   directory), plus `done`. Commands run under bash and report `exit_code` in the
   observation's metadata.
 - The episode ends on `done`, or when an action's output has a line `DONE` (or a JSON
-  line with `"done": true`). An environment that sets `max_steps` also ends it after that
+  line with `"done": true`). With `step(action, only_done_ends=True)`, as DeepGym's own agents
+  call it, no output ends it. An environment that sets `max_steps` also ends it after that
   many steps; by default there is no step limit. An episode the limit ended is still
   graded on the state it reached, with `truncated` set on the result and its trace. Each
   action has `timeout_per_step` seconds (default 30); setup has `setup_timeout`

@@ -22,13 +22,20 @@ Without `--effort high` the model thinks as hard as it can. That takes much long
 its output limit before it has an answer. So begin with `high`, and leave it out for a task that isn't
 solved, before you call that one hard.
 
-For every other harness, set the model provider's API key and install the corresponding DeepGym
-extra: `deepgym[openai]` for the `openai-*` harnesses, and `deepgym[anthropic]` for the
-`anthropic-*` harnesses and the sessions of `claude-code`. Without the SDK the command says so and
-exits 2 before any attempt starts. If it finds no key and no other credential that the provider's SDK
-takes, such as `ANTHROPIC_AUTH_TOKEN`, it warns and goes on. For the second model of a gate, a
-missing SDK is a warning too. Without `--agent`, the command calls OpenAI: for a Claude model,
-name an `anthropic-*` harness or `claude-code`.
+If it is a session, in which the solver runs commands and leaves files, a model works there
+through `anthropic-tool` or `openai-tool`:
+
+```bash
+deepgym screen ./my_gym --agent anthropic-tool --model claude-opus-5-6 --attempts 3 --mode docker
+```
+
+For everything but a single answer from `claude-code`, set the model provider's API key and install
+the corresponding DeepGym extra: `deepgym[openai]` for the `openai-*` harnesses, and
+`deepgym[anthropic]` for the `anthropic-*` harnesses and the sessions of `claude-code`. Without the
+SDK the command says so and exits 2 before any attempt starts. If it finds no key and no other
+credential that the provider's SDK takes, such as `ANTHROPIC_AUTH_TOKEN`, it warns and goes on. For
+the second model of a gate, a missing SDK is a warning too. Without `--agent`, the command calls
+OpenAI: for a Claude model, name an `anthropic-*` harness or `claude-code`.
 
 Use a pinned model revision when the provider offers one. Real screens call the model and
 start the selected sandbox. Supply new output paths for each screen.
@@ -82,7 +89,7 @@ what the harness needs on your machine. No attempt starts before that.
 |---|---|
 | Single answer | `openai-completion` (default), `anthropic-completion` or `claude-code` |
 | Harbor solution script | `openai-completion` (default) or `anthropic-completion` |
-| Session with API tools | `openai-tool` or `anthropic-tool` |
+| Session with [a shell](agent-harnesses.md#in-a-session-with-a-shell) or with API tools | `openai-tool` or `anthropic-tool` |
 | Session with a desktop | `openai-computer` or `anthropic-computer` |
 | CLI-enabled session | `codex` or `claude-code` |
 | Imported Harbor task as a live session, on E2B with `--host-relay` | `codex` or `claude-code` |
@@ -95,7 +102,8 @@ fenced code block can be graded on another block. A task row keeps the same
 `environment_sha256` across the change.
 
 Specify the sandbox with `--mode` or `--provider`. Local model-generated code
-requires `--allow-local-exec`. In a session, a CLI agent requires a configured sandbox
+requires `--allow-local-exec`. With `--mode local` a session has no sandbox, so no model gets
+a shell there. In a session, a CLI agent requires a configured sandbox
 and one credential choice. `--allow-model-credentials` puts the provider key in the
 sandbox, where the commands the model runs can read it. `--host-relay` keeps the
 credential on the host, which forwards the CLI's model calls with the key or the
@@ -310,7 +318,9 @@ answers, each model's counts give `policy_failures`, the zeros per reason
 (`refusal`, `safety_check`, `output_limit` or `error`), and `truncated`, the attempts
 cut off with or without a verdict. The task's line shows both when they are not zero,
 and the summary record adds them up over every task and model. If a limit cut off attempts,
-a line at the end says how many of them count as not solved. A session trace can retain
+a line at the end says how many of them count as not solved. If something else ended an attempt
+early, such as a request that the provider refused, a line on stderr says what, and so do the
+attempt's `details` and its trace. A session trace can retain
 a verifier grade for the workspace the agent left behind. Use the screen row for
 the attempt's reward under the screening protocol.
 

@@ -13,8 +13,10 @@ from deepgym.console.job_agents import AGENTS
 from deepgym.console.schemas import AgentKind
 from deepgym.screen_ready import lacking, other_agent
 from deepgym.screen_table import no_verdict_lines
-from tests.agents.test_api import _install
+from deepgym.traces import load_trace, traces_dir
+from tests.agents.test_api import GET_BUG, _install, function_call, response
 from tests.conftest import ENVS_DIR
+from tests.http_app import App
 from tests.sdk_stubs import openai_sse
 from tests.test_factory import _cli
 
@@ -317,6 +319,33 @@ def test_a_gate_says_no_difficulty(
 
     out = capsys.readouterr().out
     assert out.startswith('fizzbuzz\tout_of_reach\t3 valid') and 'Difficulty' not in out
+
+
+def test_a_request_that_is_refused_after_the_first_reply_is_told_below_the_table(
+    app: App, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A score of 0 for it doesn't mean that the task is hard."""
+    verdict = json.dumps({'score': 1.0, 'passed': True})
+    made = f'app_env({app.url!r}, final_verifier_code={f"print({verdict!r})"!r})'
+    Path('gym.py').write_text(f'from tests.http_app import app_env\n\nENV = {made}\n')
+
+    def respond(httpx, index):
+        if index % 2:
+            return httpx.Response(400, json={'error': {'message': f'Too long. Key: {KEY}'}})
+        return httpx.Response(200, json=response(function_call('tracker', GET_BUG)))
+
+    _install(monkeypatch, 'openai', respond)
+
+    assert screen('gym.py:ENV', '--agent', 'openai-tool', '--attempts', '2') == 0
+
+    why = 'OpenAI BadRequestError 400: Too long. Key: [REDACTED]'
+    out, err = capsys.readouterr()
+    assert err == f'Ended early and counted as not solved in 2 of 2 attempts: {why}\n'
+    assert out.endswith(': not measured because the model finished no answer.\n')
+    _, row, _ = map(json.loads, Path('screen.jsonl').read_text(encoding='utf-8').splitlines())
+    for attempt in row['attempts']:
+        assert (attempt['score'], attempt['reason'], attempt['details']) == (0.0, 'error', why)
+        assert load_trace(traces_dir() / f'{attempt["trace_id"]}.jsonl').error == why
 
 
 def test_reasons_that_differ_in_an_id_only_are_one() -> None:

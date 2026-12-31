@@ -51,7 +51,8 @@ class ScreenAttempt(BaseModel):
     passed: bool | None
     reason: str | None = Field(default=None, min_length=1)
     details: str | None = None
-    """What the failure said that left it without a verdict, redacted as its trace's error is."""
+    """What the failure said that left it without a verdict or ended it with a score of 0, redacted
+    as its trace's error is."""
     truncated: bool = False
     served_models: tuple[str | None, ...] = ()
     model_identity: str = 'unreported'
@@ -81,6 +82,7 @@ class ScreenAttempt(BaseModel):
         trace_id: str,
         *,
         termination_reason: str | None = None,
+        error: str | None = None,
         requested_model: str | None = None,
         resolved_model: str | None = None,
         served_models: tuple[str | None, ...] = (),
@@ -93,7 +95,8 @@ class ScreenAttempt(BaseModel):
         A verifier failure takes precedence even if the policy ended early. A cutoff
         flag records what happened independently of whether the verifier could judge. A
         provider failure charged to the policy (``CHARGED_PROVIDER_ERRORS``) is no miss here:
-        the provider may have failed on its own, so the attempt counts as unknown.
+        the provider may have failed on its own, so the attempt counts as unknown. *error* is what
+        the agent said of an end that scores zero: the verifier's verdict does not tell it.
         """
         reason = details = None
         if result is None:
@@ -114,6 +117,7 @@ class ScreenAttempt(BaseModel):
         if result is not None and reason is None:
             if termination_reason in _POLICY_FAILURES:
                 score, passed, reason = 0.0, False, termination_reason
+                details = redact_error(error) if error else None
             else:
                 score, passed = result.score, result.passed
         return cls(

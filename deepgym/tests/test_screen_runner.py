@@ -55,6 +55,8 @@ def test_completed_and_cut_off_completions_have_distinct_traced_verdicts(
     assert outcome.effort == 'ultra'
     assert outcome.score == (1.0 if not reason else 0.0)
     assert outcome.truncated is (reason == 'output_limit')
+    stopped = 'Response did not complete: max_output_tokens'
+    assert outcome.details == (stopped if reason else None)
     assert outcome.served_models == ('test',)
     trace = load_trace(tmp_path / f'{outcome.trace_id}.jsonl')
     assert trace.steps[0].usage == Usage(input_tokens=10, output_tokens=5)

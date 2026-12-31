@@ -31,9 +31,11 @@ WORKSPACE = 'wrkspc_test'
 ENV = Environment(task='Add numbers.', verifier_code='return 0.0\n')
 SEEN = Observation(content='', step=0, screenshot='aW1hZ2U=')
 UNLIMITED = Budget(max_turns=None, max_seconds=None)
+TOOLS = [types.SimpleNamespace(name='app', description='The app.', input_schema={})]
 SESSION = types.SimpleNamespace(
     trajectory=Trajectory(),
-    tools=[types.SimpleNamespace(name='app', description='The app.', input_schema={})],
+    tools=TOOLS,
+    environment=types.SimpleNamespace(tools=TOOLS, allowed_actions={'tool', 'done'}),
 )
 """A session as far as an API agent reads it before it makes its client."""
 

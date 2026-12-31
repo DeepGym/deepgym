@@ -38,6 +38,7 @@ PASSES = 'import json\nprint(json.dumps({"score": 1.0, "passed": True}))'
 SORTING = (fixtures.SORTING_DIR / 'reference_solution.py').read_text(encoding='utf-8')
 CLI_JOB = {'agent': 'claude-code', 'model': 'claude-test', 'max_seconds': 60,
            'allow_model_credentials': True}  # fmt: skip
+TOOL_JOB = {'agent': 'openai-tool', 'model': 'm'}
 NO_TOTALS = {'steps': None, 'usage': None, 'cost_usd': None, 'usage_complete': None}
 """What an episode row shows when it kept nothing of what its trace counted."""
 STORED_NO_TOTALS = dict.fromkeys(('steps', *JOB_TOKEN_COLUMNS, 'cost_usd', 'usage_complete'))
@@ -245,17 +246,31 @@ class TestValidation:
     def test_session_agents_need_what_they_drive(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        serve_env(monkeypatch, MultiTurnEnvironment(task='t'))
+        silent = MultiTurnEnvironment(task='t', allowed_actions=frozenset({'done'}))
+        serve_env(monkeypatch, silent)
 
-        tools = client.post(
-            '/api/jobs', json={'environments': ['shell'], 'agent': 'openai-tool', 'model': 'm'}
-        )
+        tools = client.post('/api/jobs', json={'environments': ['shell'], **TOOL_JOB})
         cli = client.post('/api/jobs', json={'environments': ['shell'], **CLI_JOB})
 
-        assert tools.json()['detail'] == 'shell declares no API tools for OpenAI API tools'
+        assert tools.json()['detail'].startswith('shell has no tool for a model: ')
         assert cli.json()['detail'] == (
             'shell does not allow CLI provider egress, which Claude Code CLI needs'
         )
+
+    def test_a_models_commands_never_run_on_this_machine(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A local session has no sandbox, also where the UI may run single answers here."""
+        serve_env(monkeypatch, MultiTurnEnvironment(task='t'))
+
+        response = client.post('/api/jobs', json={'environments': ['shell'], **TOOL_JOB})
+
+        assert response.status_code == 400
+        assert response.json()['detail'] == (
+            'shell lets a model run commands, and a session has no sandbox in local mode. '
+            'Run it in mode apple, docker, modal, e2b or daytona'
+        )
+        assert client.get('/api/jobs').json()['total'] == 0
 
     def test_unset_key_is_refused(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch

@@ -4,7 +4,7 @@ hard the tasks are. On a terminal it also says what it waits for."""
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -158,9 +158,24 @@ def cut_off_line(rows: Sequence[dict]) -> str | None:
 
 
 def no_verdict_lines(rows: Sequence[dict]) -> list[str]:
-    """Say why attempts of the finished tasks *rows* got no verdict, each reason once with how
-    many it left without one. Of reasons that are :func:`~deepgym.case_text.alike`, the line gives
-    the first and says so. It is the first line of an error, but the whole one of an E2B build."""
+    """Say why attempts of the finished tasks *rows* got no verdict."""
+    return _why('No verdict', rows, lambda attempt: attempt['score'] is None)
+
+
+def ended_early_lines(rows: Sequence[dict]) -> list[str]:
+    """Say why attempts of the finished tasks *rows* that something else than their model's last
+    word ended are not solved. Of those that a limit cut off, :func:`cut_off_line` tells."""
+
+    def failed(attempt: dict) -> bool:
+        return attempt['score'] == 0 and bool(attempt['details']) and not attempt['truncated']
+
+    return _why('Ended early and counted as not solved', rows, failed)
+
+
+def _why(what: str, rows: Sequence[dict], holds: Callable[[dict], bool]) -> list[str]:
+    """Say of how many attempts of *rows* *what* is true, as it *holds* of them, and why: each
+    reason once. Of reasons that are :func:`~deepgym.case_text.alike`, the line gives the first and
+    says so. It is the first line of an error, but the whole one of an E2B build."""
     # Imported here: every command loads this module.
     from deepgym.case_text import alike, written_out
     from deepgym.qa.evidence import first_line
@@ -169,14 +184,14 @@ def no_verdict_lines(rows: Sequence[dict]) -> list[str]:
     attempts = [attempt for row in rows for attempt in row['attempts']]
     whys = []
     for attempt in attempts:
-        if attempt['score'] is None:
+        if holds(attempt):
             details = attempt['details'] or ''
             whole = details.startswith(FAILED)  # it ends with the end of the build log
             said = (details if whole else first_line(details)) or attempt['reason']
             lines = said.removeprefix('Not graded: ').splitlines()
             whys.append('\n'.join(map(written_out, lines)))
     return [
-        f'No verdict in {len(said)} of {len(attempts)} attempts'
+        f'{what} in {len(said)} of {len(attempts)} attempts'
         f'{", for example" if len(set(said)) > 1 else ""}: {said[0]}'
         for said in alike(whys)
     ]

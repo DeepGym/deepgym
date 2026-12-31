@@ -9,10 +9,11 @@ On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there.
 ## What do you have?
 
 - **A repository with fixed bugs:** `deepgym build ./repo --agent claude --headless`\
-  In 10 to 40 minutes, on its own, it writes a gym from one real fix: the bug as the task, the code as
-  it was before, a grader, and wrong answers that must fail. Needs Docker running, and Claude Code
-  with an API key or signed in (on Linux its sandbox needs `bubblewrap` and `socat`). Read next:
-  [packages that your code needs][packages], and how to [choose the bug][request].
+  It writes a gym from one real fix, on its own: the bug as the task, the code as it was before, a
+  grader, and wrong answers that must fail. That mostly takes 10 to 40 minutes; one build took us 76.
+  Needs Docker running, and Claude Code with an API key or signed in (on Linux its sandbox needs
+  `bubblewrap` and `socat`). Read next: [packages that your code needs][packages], and how to
+  [choose the bug][request].
 - **Records, rules and past decisions:** `deepgym build ./records --agent claude --headless`\
   Put into the folder the records, such as CSV files, the rules as text, and what people decided, with
   dates. One build makes one task, not one for each decision: usually a function that applies the rules

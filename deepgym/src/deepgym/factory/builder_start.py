@@ -280,9 +280,7 @@ def start_note(
     source."""
     label = _LABELS[agent]
     does, reads = 'writes the gym', "the build's workspace, your source"
-    took = (
-        'Twenty-one builds with Claude Code took us 8 to 41 minutes, 20 of them under half an hour.'
-    )
+    took = 'Builds with Claude Code took us 8 to 76 minutes, most of them under half an hour.'
     if repair:
         does, reads = 'repairs the verifier in a copy of the gym', "the build's workspace"
         took = 'Repairs with Claude Code took us 8 to 43 minutes.'

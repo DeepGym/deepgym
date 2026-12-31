@@ -109,9 +109,8 @@ resolutions, an app's recorded workflows or a URL ([build with an agent][build-w
   ([sandboxes][sandboxes]). The build tries it first, and stops if it does not work.
   `--mode local --unsafe-local-qa` works without either, but it runs the agent's grader as
   your own user.
-- **Time:** we timed twenty-one builds with Claude Code and `--mode local`. The gate passed after
-  8 to 16 minutes in ten from two small Python repositories, and after 13 to 41 in eleven from
-  DeepGym's own.
+- **Time:** builds with Claude Code took us 8 to 76 minutes, most of them under half an hour. Ten
+  from two small Python repositories took 8 to 16.
 - **`--headless`** leaves the build alone: the agent asks nothing, and the gate starts by
   itself. Without it, Claude Code works in your terminal. First it asks for a color theme,
   whether to use your API key if you have set one, and whether you trust the folder. Choose

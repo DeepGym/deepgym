@@ -1,8 +1,8 @@
 """Slips of a first gym that every check passes, as sentences for ``deepgym check``.
 
 Each takes the score from a right answer, or gives it to a wrong one. They are warnings: none
-changes a result, and no approval keeps them. Two are found by reading ``task.md`` and
-``verifier.py``, so a verifier that is written in another way can hide them. For the third, a
+changes a result, and no approval keeps them. Three are found by reading ``task.md`` and
+``verifier.py``, so a verifier that is written in another way can hide them. For the fourth, a
 reference without a function or class, which may be a plain text, is graded once more.
 """
 
@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from deepgym.adversarial import loaded_names, public_names
+from deepgym.factory.own_copy import compared_after_a_call
 from deepgym.models import Environment
 from deepgym.qa.report import QACheck
 from deepgym.qa.single_turn import is_code
@@ -44,7 +45,8 @@ def slips(env_dir: Path, checks: Sequence[QACheck], dg: DeepGym | QAClient) -> l
         env = load_environment_dir(env_dir)
         if isinstance(env, Environment):
             tree = parse_python(env.verifier_source)
-            for said in (_unnamed(env), _first_round(tree), _line_end(env, checks, dg)):
+            looks = _unnamed(env), _first_round(tree), _own_copy(tree, checks)
+            for said in (*looks, _line_end(env, checks, dg)):
                 found.extend(said)
     return found
 
@@ -132,6 +134,17 @@ def _bindings(tree: ast.Module) -> Iterator[_Binding]:
 
 def _names(node: ast.AST) -> set[str]:
     return {child.id for child in ast.walk(node) if isinstance(child, ast.Name)}
+
+
+def _own_copy(tree: ast.Module, checks: Sequence[QACheck]) -> Iterator[str]:
+    """The verifier compares its own list after the answer got a copy of it."""
+    fails = any(check.name == 'reference_passes' and not check.passed for check in checks)
+    for name, line in compared_after_a_call(tree, in_place=fails):
+        yield (
+            f"verifier.py:{line}: {name} is the verifier's own, and the answer got a copy, so this "
+            'never shows what the answer did to it; let a driver beside the answer (load_files) '
+            'return it, and compare that'
+        )
 
 
 def _line_end(env: Environment, checks: Sequence[QACheck], dg: DeepGym | QAClient) -> Iterator[str]:

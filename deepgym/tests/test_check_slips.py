@@ -11,6 +11,7 @@ from deepgym.factory.check import check_env, lint_env
 from deepgym.factory.scaffold import KINDS, Kind, scaffold
 from deepgym.factory.slips import slips
 from deepgym.harbor import export_environment
+from deepgym.qa.report import QACheck
 from deepgym.registry import load_environment_dir
 from deepgym.sandbox import error_result
 from tests.test_factory import _cli, _statuses
@@ -93,20 +94,56 @@ def test_a_loop_over_the_cases_that_ends_with_the_first(
     ]
 
 
-def test_a_name_for_the_cases_is_one_loop_over_them(tmp_path: Path, local_dg: DeepGym) -> None:
-    loop = '    for rows in {}:\n        return float(sol.ordered(rows) == sorted(rows))\n'
-    names = {'several': '[[2, 1], [3]]', 'one': '[[2, 1]]', 'other': 'find()'}
+def test_the_verifiers_own_list_compared_after_the_answer_got_a_copy(
+    tmp_path: Path, local_dg: DeepGym
+) -> None:
+    gym = _gym(tmp_path, f'{_VERIFY}{_ROWS}    return float(rows == [3, 1, 2])\n')
 
-    found = [
-        slips(
-            _gym(tmp_path / name, f'{_VERIFY}    {name} = {value}\n{loop.format(name)}'),
-            [],
-            local_dg,
-        )
-        for name, value in names.items()
+    assert slips(gym, [], local_dg) == [
+        "verifier.py:8: rows is the verifier's own, and the answer got a copy, so this never shows "
+        'what the answer did to it; let a driver beside the answer (load_files) return it, and '
+        'compare that'
     ]
 
-    assert [len(said) for said in found] == [1, 0, 0]
+
+@pytest.mark.parametrize(('status', 'found'), [('fail', 1), ('pass', 0)])
+def test_a_change_that_is_expected_is_named_only_if_the_reference_fails(
+    status: str, found: int, tmp_path: Path, local_dg: DeepGym
+) -> None:
+    body = '    rows = [2, 1]\n    sol.ordered(rows)\n    return float(rows == [1, 2])\n'
+    check = QACheck(name='reference_passes', status=status, details='')
+
+    assert len(slips(_gym(tmp_path, _VERIFY + body), [check], local_dg)) == found
+
+
+_OVER_CASES = '    for case in cases:\n        return float(sol.ordered(case) == case)\n'
+
+
+@pytest.mark.parametrize(
+    ('body', 'found'),
+    [
+        (f'    cases = [[2, 1], [3]]\n{_OVER_CASES}', 1),
+        (f'    cases: list = [[2, 1], [3]]\n{_OVER_CASES}', 1),
+        (f'    cases = every = [[2, 1], [3]]\n{_OVER_CASES}', 1),
+        (f'    cases = [[2, 1]]\n{_OVER_CASES}', 0),
+        (f'    cases = find()\n{_OVER_CASES}', 0),
+        (
+            '    with open(path) as lines:\n        for line in lines:\n'
+            '            return len(line)\n',
+            0,
+        ),
+        (
+            '    cases = [[2, 1], [3]]\n'
+            '    return first([case for case in cases if case]) is None\n'
+            '\n\ndef first(cases):\n    for case in cases:\n        return repr(case)\n',
+            0,
+        ),
+    ],
+)
+def test_a_name_in_small_letters_is_the_cases_if_it_holds_nothing_else(
+    body: str, found: int, tmp_path: Path, local_dg: DeepGym
+) -> None:
+    assert len(slips(_gym(tmp_path, _VERIFY + body), [], local_dg)) == found
 
 
 @pytest.mark.parametrize(
@@ -170,6 +207,12 @@ def test_a_new_gym_gets_none(kind: Kind, tmp_path: Path, local_dg: DeepGym) -> N
             "1.0 if text == 'Lisbon' else 0.5",
             'Lisbon\n',
             'the reference scores 0.5, but without its last line end 1; ',
+        ),
+        pytest.param(
+            f"float(text == 'Lisbon'{' + str()' * 500})",
+            'Lisbon',
+            'the reference scores 1, but with a line end 0; ',
+            id='nests-too-deep-for-other-notices',
         ),
         ("float(text.strip() == 'Lisbon')", 'Lisbon', None),
         ("float(text.strip() == 'Lisbon')", 'Lisbon\n', None),

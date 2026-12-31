@@ -168,7 +168,7 @@ docstrings and comment lines.
 A task that shows only part of the answer gets no warning, and neither does one that
 gives the answer in other words.
 
-Three more name slips that every check above passes, though a right answer can lose its score by
+Four more name slips that every check above passes, though a right answer can lose its score by
 them or a wrong one can get full marks:
 
 - **`task.md` never names what the verifier calls.** A right answer can call its function
@@ -178,8 +178,37 @@ them or a wrong one can get full marks:
   a reference without a function or class is graded once more.
 - **A loop over the cases returns in its first round.** Only the first case counts. Put the
   `return` behind the loop.
+- **The verifier compares a list or dict of its own after it called the answer with it.** The
+  answer got a copy, so the verifier's own never changes. Let a small driver return what became of
+  the list, and compare that in the verifier. `load_files` runs the driver beside the answer:
 
-These three look for the common forms only, so a verifier without such a warning can still have the
+  ```python
+  from deepgym_solution import load_files, solution_source
+
+  DRIVER = '''
+  from solution import by_length
+
+  def run(words):
+      return by_length(words), words
+  '''
+
+
+  def verify(solution_path):
+      files = {'solution.py': solution_source(solution_path), 'driver.py': DRIVER}
+      words = ['pear', 'fig', 'apple']
+      got, after = load_files(files, 'driver.py').run(words)
+      cases = [
+          {'id': 'sorted', 'passed': got == ['fig', 'pear', 'apple'], 'error': f'got {got}'},
+          {'id': 'left alone', 'passed': after == words, 'error': f'the input is {after} now'},
+      ]
+      passed = all(case['passed'] for case in cases)
+      return {'score': float(passed), 'passed': passed, 'cases': cases}
+  ```
+
+  If the verifier could have changed the list itself, as by a move that the answer chose, there is
+  no warning.
+
+These four look for the common forms only, so a verifier without such a warning can still have the
 slip. They are not kept in an approval.
 
 The name of a set, such as `oss_python_fixes` or one you gave `deepgym register --as NAME`,

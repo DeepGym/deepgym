@@ -1,10 +1,15 @@
 """The lines ``deepgym screen`` prints: one per finished task, then what the screen cost and how
-hard the tasks are."""
+hard the tasks are. On a terminal it also says what it waits for."""
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from datetime import timedelta
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from deepgym.screen_attempt import ScreenAttempt
 
 _DIFFICULTY = {
     'solved': 'easy',
@@ -21,6 +26,24 @@ def _usd(cost: float | None) -> str:
         return 'unknown'
     dollars, fraction = f'{cost:.6f}'.split('.')
     return f'${dollars}.{fraction.rstrip("0").ljust(2, "0")}'
+
+
+def start_line(tasks: Collection[str], models: Collection[str], attempts: int, gate: bool) -> str:
+    """Say what the screen runs, as the first line of a task can take long."""
+    count = f'{"up to " if gate else ""}{attempts} attempt{"s" if attempts > 1 else ""}'
+    each = ' each' if len(models) > 1 else ''
+    on = next(iter(tasks)) if len(tasks) == 1 else f'each of {len(tasks)} tasks'
+    return f'Running {count}{each} with {" and ".join(models)} on {on}. That can take many minutes.'
+
+
+def attempt_line(
+    attempt: ScreenAttempt, model: str, number: int, attempts: int, seconds: float
+) -> str:
+    """Sum up an attempt that has ended."""
+    came = 'no verdict' if attempt.score is None else f'score {round(attempt.score, 3)}'
+    why = f' ({attempt.reason})' if attempt.reason else ''
+    took = timedelta(seconds=int(seconds))
+    return f'Attempt {number} of {attempts} with {model}: {came}{why} after {took}'
 
 
 def task_line(row: dict, *, priced: bool) -> str:

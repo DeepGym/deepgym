@@ -5,17 +5,26 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from collections.abc import Collection
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from deepgym.sandboxes import PROVIDERS
-from deepgym.screen_table import cost_lines, difficulty_line, no_verdict_lines, task_line
+from deepgym.screen_table import (
+    attempt_line,
+    cost_lines,
+    difficulty_line,
+    no_verdict_lines,
+    start_line,
+    task_line,
+)
 
 if TYPE_CHECKING:
     from deepgym.agents import TokenPrices
+    from deepgym.screen import ScreenAttempt, Task
 
 DEFAULT_CONCURRENCY = 10
 """Attempts running at once unless the caller says otherwise, as ``run-batch`` starts with.
@@ -110,6 +119,13 @@ def _list_prices(path: Path, models: Collection[str]) -> dict[str, TokenPrices]:
     if missing := [model for model in models if model not in listed]:
         raise ValueError(f'{path} lists no prices for {", ".join(missing)}')
     return {model: listed[model] for model in models}
+
+
+def _tell(line: str) -> None:
+    """Show *line* to whoever waits at a terminal. One that is gone costs no attempt."""
+    with suppress(OSError):
+        if sys.stderr is not None and sys.stderr.isatty():
+            print(line, file=sys.stderr)
 
 
 def run(args: argparse.Namespace) -> None:
@@ -236,13 +252,21 @@ def run(args: argparse.Namespace) -> None:
                 print(row['task_id'], file=keep, flush=True)
             print(task_line(row, priced=priced))
 
+        def run_attempt(task: Task, model: str, number: int) -> ScreenAttempt:
+            began = time.monotonic()
+            attempt = runners[model](task, model, number)
+            if len(tasks) == 1:  # Of several, each gets a line of its own.
+                _tell(attempt_line(attempt, model, number, attempts, time.monotonic() - began))
+            return attempt
+
         print(json.dumps(header, allow_nan=False), file=report, flush=True)
         for name, settings in harbor.items():
             print(name, *(f'  {line}' for line in settings.lines()), sep='\n')
+        _tell(start_line(tasks, models, attempts, args.gate))
         try:
             screen_batch(
                 tasks,
-                lambda task, model, number: runners[model](task, model, number),
+                run_attempt,
                 record,
                 spend=spend,
                 concurrency=args.concurrency,

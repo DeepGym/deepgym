@@ -29,6 +29,9 @@ name an `anthropic-*` harness or `claude-code`.
 Use a pinned model revision when the provider offers one. Real screens call the model and
 start the selected sandbox. Supply new output paths for each screen.
 
+In a terminal, the command says what it runs. If that is one task, it gives the score of each attempt
+as soon as that one ends, and the task's line once all have ended.
+
 ## Select tasks and a harness
 
 Pass registered names, a task directory, a directory of tasks, or a registered

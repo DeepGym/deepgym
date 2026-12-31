@@ -33,6 +33,11 @@ _LATE = 'it = subprocess.Popen(["sh", "-c", f"sleep 0.3; echo \'{TEXT}\'"])'
         ('sys.stdout = io.TextIOWrapper(sys.stdout.detach()); print(TEXT)', False),
         ('os.write(os.dup(1), TEXT.encode())', False),
         ('os.writev(1, (TEXT.encode(), b"\\n"))', False),
+        ('type("Out", (), {"says": os.write})().says(1, TEXT.encode())', False),
+        ('print(TEXT, flush=True); type("End", (), {"now": os._exit})().now(0)', True),
+        ('with SPAWN.Pool(1) as pool: pool.apply(os.write, (1, TEXT.encode()))', False),
+        ('SPAWN.Process(target=os._exit, args=[0]).start(); print(TEXT)', True),
+        ('importlib.import_module("weakref").ref(os.write); print(TEXT)', True),
         pytest.param(
             'said = tempfile.TemporaryFile(); said.write(TEXT.encode()); said.flush(); '
             'os.sendfile(1, said.fileno(), 0, 99)',

@@ -155,7 +155,10 @@ def _dg_end(at_exit=False):
     if _dg_seen and not _dg_is_json(_dg_own):  # As above, after text that begins with "{".
         _dg_seen, _dg_others = False, True
     others = _dg_others or not _dg_seen and (
-        _dg_unsure or _dg_changed() or at_exit and _dg_goes_on()
+        _dg_unsure
+        or _dg_packed and not _dg_answers
+        or _dg_changed()
+        or at_exit and _dg_goes_on()
     )
     said = '{"deepgym_mark": "' + mark + '", ' + (_dg_own[1:] or '"verdict": null}')
     rest = ("\\n" + (mark if others else said) + "\\n").encode("utf-8", "replace")
@@ -219,7 +222,7 @@ if _dg_first and type(_dg_sys.stdout) is _dg_io.TextIOWrapper:
         setattr(_dg_shared_os, _dg_name, _dg_new)
         setattr(_dg_posix, _dg_name, _dg_new)
     # The verifier ends as every program does, by os._exit, or by os.exec (see _dg_watch).
-    _dg_shared_os._exit = _dg_exit
+    _dg_shared_os._exit = _DgInstead(_dg_os._exit, _dg_exit)
     _dg_at_exit(_dg_end_at_exit)
 '''
 

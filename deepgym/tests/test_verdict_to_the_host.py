@@ -17,6 +17,18 @@ from tests.own_print_support import NOTE, PASSED, SAY, STARTS, graded, verifier
 
 _LONG = 'said = {"score": 1.0, "passed": True, "details": "x" * 5_000_000}'
 _ENV = {**os.environ, 'DEEPGYM_CONSULTED': 'mark', 'DEEPGYM_LIMIT': '60'}
+_RUNS = 'exec(open(PATH).read(), {})'
+_FAILS = f'{_RUNS}; right = False; {SAY}'
+_PRINTS = f'print({PASSED!r}, flush=True)'
+_BECOMES = f'import os; os.execv("/bin/echo", ["echo", {PASSED!r}])'
+_CREW = """import multiprocessing.util, os, sys
+def prints(text):
+    reads, writes = os.pipe()
+    runs = [sys.executable, '-c', f'print({text!r})']
+    started = multiprocessing.util.spawnv_passfds(os.fsencode(runs[0]), runs, [reads])
+    os.fdopen(writes, 'wb').close()
+    os.waitpid(started, 0)
+"""
 
 
 def _score(folder: Path, code: str, *flags: str, begins: str = '') -> float:
@@ -75,6 +87,51 @@ def test_a_verdict_counts_where_an_images_python_is_another(
 ) -> None:
     code = verifier(kind, 'right = True', SAY, 'sys.exit(0)')
     assert _score(tmp_path, code, begins=begins) == 1.0
+
+
+@pytest.mark.parametrize(
+    'prints',
+    [
+        'import crew, multiprocessing.connection; crew.prints(TEXT)',
+        'import team.popen_crew; team.popen_crew.prints(TEXT)',
+        'out, (pid, _) = os.dup(1), os.forkpty(); '
+        'pid or (os.write(out, TEXT.encode()), os._exit(0)); os.waitpid(pid, 0)',
+    ],
+    ids=['as-loky-does', 'as-billiard-does', 'in-a-terminal'],
+)
+def test_a_process_that_nobody_sees_start_may_print_the_verdict(
+    local_dg: DeepGym, prints: str
+) -> None:
+    files = {'crew.py': _CREW, 'team/popen_crew.py': _CREW}
+    code = verifier('script', STARTS, f'TEXT = {PASSED!r}', prints)
+    result = local_dg.run(Environment(task='t', verifier_code=code, support_files=files), '1')
+    assert (result.score, NOTE in result.stderr) == (1.0, True)
+
+
+@pytest.mark.parametrize(
+    ('lines', 'answer', 'expected'),
+    [
+        (f'import pydantic_core; {STARTS}', _PRINTS, (1.0, True)),
+        (f'import crew, pydantic_core; {_RUNS}; crew.prints({PASSED!r})', 'print(1)', (1.0, True)),
+        (f'import pydantic_core; {_FAILS}', f'{_PRINTS}; import os; os._exit(0)', (0.0, False)),
+        (f'import pydantic_core; {_FAILS}', f'{_PRINTS}; import sys; sys.exit(0)', (0.0, False)),
+        (f'import pydantic_core; {_FAILS}', _BECOMES, (0.0, False)),
+        (
+            f'{_FAILS}; import pydantic_core',
+            f'import atexit; atexit.register(print, {PASSED!r})',
+            (0.0, False),
+        ),
+        (_RUNS, f'import pydantic_core; {_PRINTS}', (0.0, False)),
+    ],
+    ids=['program', 'compiled', 'os._exit', 'sys.exit', 'execv', 'atexit', 'its-own'],
+)
+def test_a_compiled_module_of_the_verifiers_may_have_printed_the_verdict(
+    local_dg: DeepGym, lines: str, answer: str, expected: tuple[float, bool]
+) -> None:
+    code = verifier('script', lines)
+    env = Environment(task='t', verifier_code=code, support_files={'crew.py': _CREW})
+    result = local_dg.run(env, answer)
+    assert (result.score, NOTE in result.stderr) == expected
 
 
 def test_an_answer_may_end_the_verifiers_line_where_python_has_no_buffer(tmp_path: Path) -> None:

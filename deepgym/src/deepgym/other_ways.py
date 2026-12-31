@@ -14,6 +14,8 @@ _dg_ways = []  # As _dg_way gives it at the start, and when the verifier came to
 _dg_others = False  # Whether a later verdict can have come from elsewhere, but for the answer.
 _dg_kept = False  # Whether the verifier holds another way to its stdout, for later too.
 _dg_unsure = False  # Whether a verdict can have come out unseen. It matters if none was seen.
+_dg_packed = False  # Whether a compiled package of the verifier's can have printed one so.
+_dg_answers = False  # Whether the answer has printed for itself here, or started a program.
 _dg_looks = True  # Until somebody else could see that these lines look, or refuse it.
 
 
@@ -73,6 +75,7 @@ def _dg_elsewhere(frame, kept=False):
 
 def _dg_prints(frame, whose):
     """Whether what the code in *frame* prints is the verifier's. Note it if that isn't certain."""
+    global _dg_answers
     # While descriptor 1 leads elsewhere, nobody can tell where this ends up.
     if whose == "the verifier" and _dg_is_stdout(1):
         return True
@@ -82,6 +85,7 @@ def _dg_prints(frame, whose):
         # It prints for itself, but not where it stands in for Python. And after the verifier's end
         # it can print what it has kept of that.
         if way in _dg_ways and (waiting or _dg_runs()):
+            _dg_answers = True
             return False
     _dg_elsewhere(frame)
     return False
@@ -90,20 +94,23 @@ def _dg_prints(frame, whose):
 # Audit events that name the program they start, with how many of their arguments do so.
 _dg_named = {"subprocess.Popen": 3, "os.posix_spawn": 2, "os.exec": 2}
 _dg_moving = {"os.rename", "os.link", "os.symlink"}
-_dg_watched = {*_dg_named, *_dg_moving, "os.system", "os.fork", "open", "os.putenv"}
+_dg_starting = {"os.system", "os.fork", "os.forkpty"}
+_dg_watched = {*_dg_named, *_dg_moving, *_dg_starting, "open", "os.putenv"}
 _dg_watched |= {"exec", "import", "ctypes.dlsym"}
 _dg_watchers = {"sys.addaudithook", "sys.monitoring.register_callback"}
 _dg_limits = "PyThreadState_SetAsyncExc"  # Time limits take it from ctypes. It prints nothing.
 
 
 def _dg_spawns(frame):
-    """Whether multiprocessing starts a process without a fork now: it opens a pipe to it."""
-    return frame and "multiprocessing.popen_" in str(frame.f_globals.get("__name__"))
+    """Whether multiprocessing, or a package like it, starts a process without a fork now: it opens
+    a pipe to it, and joblib's loky does so by os.fdopen."""
+    callers = frame, frame and frame.f_back
+    return any(one and ".popen_" in str(one.f_globals.get("__name__")) for one in callers)
 
 
 def _dg_watch(event, args):
     """Notice what can print a verdict past the verifier's sys.stdout."""
-    global _dg_seen, _dg_place
+    global _dg_seen, _dg_place, _dg_packed, _dg_answers
     if event in _dg_watchers:
         _dg_stop()
     if not _dg_looks or event not in _dg_watched:
@@ -122,21 +129,41 @@ def _dg_watch(event, args):
             _dg_seen = False  # What came before can't be the last word on it.
     elif event == "ctypes.dlsym" and args[1] != _dg_limits or opens and _dg_is_stdout(args[0]):
         _dg_elsewhere(frame, kept=True)
-    elif event == "import" and args[1] and not _dg_is_installed(args[1]):
-        _dg_elsewhere(frame)  # A compiled module can print too.
+    elif event == "import" and args[1]:  # A compiled module can print too, or start a program.
+        if not _dg_is_installed(args[1]):
+            _dg_elsewhere(frame)
+        elif "-packages/" in args[1] and whose != "the answer":
+            _dg_packed = True
     elif (
         event in _dg_named and not _dg_starts_the_answer(*args[: _dg_named[event]])
-        or event in ("os.system", "os.fork")
+        or event in _dg_starting
         or opens and _dg_spawns(frame)
     ):
         if whose != "the answer":  # What that starts is its own.
             _dg_elsewhere(frame)
             _dg_place = ""  # That may change it.
+        else:
+            _dg_answers = True
     moved = event in _dg_moving
     if whose != "the answer" and (moved or opens and args[2] & 3):
         _dg_changes(args[moved])
     if event == "os.exec" and _dg_can_start(args[0]):
         _dg_end()  # Another program takes the verifier's place.
+
+
+class _DgInstead:
+    """*does*, in the place of *it*, a function of os. As *it*, and unlike a function, this becomes
+    no method of a class that holds it, and pickle finds it by its name."""
+
+    def __init__(self, it, does):
+        self.__name__ = self.__qualname__ = it.__name__
+        self.__module__, self.__doc__, self._dg_does = "os", it.__doc__, does
+
+    def __call__(self, *args, **more):
+        return self._dg_does(*args, **more)
+
+    def __reduce__(self):
+        return self.__name__
 
 
 def _dg_noticed(write, data, kept=False):
@@ -145,12 +172,12 @@ def _dg_noticed(write, data, kept=False):
 
     def noticed(*args, **more):
         if _dg_still() and args and _dg_is_stdout(args[0]) and b"{" in data(*args[1:]):
-            frame = _dg_getframe().f_back
+            frame = _dg_getframe().f_back.f_back  # The one before is that of _DgInstead.
             if _dg_prints(frame, _dg_whose(frame)):
                 _dg_elsewhere(frame, kept)
         return write(*args, **more)
 
-    return noticed
+    return _DgInstead(write, noticed)
 
 
 def _dg_changed():
@@ -171,8 +198,10 @@ def _dg_left(it):
     with a __del__, the rest of a generator, or what a weak reference calls."""
     if issubclass(type(it), type):
         if it is not _DgStdout and any("__del__" in vars(base) for base in it.__mro__):
-            functions = [one for one in vars(it).values() if type(one) is _dg_types.FunctionType]
-            return [function.__code__ for function in functions]
+            # multiprocessing.connection has a class that holds os.write. Packages that use it can
+            # start processes that nobody sees here, as joblib's loky does, and those can print too.
+            held = [one._dg_does if type(one) is _DgInstead else one for one in vars(it).values()]
+            return [one.__code__ for one in held if type(one) is _dg_types.FunctionType]
     elif type(it) is _dg_ref:
         return [getattr(it.__callback__, "__code__", None)]
     elif type(it) in _dg_paused:

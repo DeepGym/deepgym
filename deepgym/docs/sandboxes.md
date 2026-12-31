@@ -195,6 +195,11 @@ or the template an environment's `image` names (below).
 - A Harbor run with Claude Code or Codex needs a second sandbox, for its grader. If that one has
   to wait, DeepGym deletes the agent's first, once it has read all that it needs there. You can't
   score such a session again.
+- An E2B account also builds at most 20 images at once. If DeepGym has to build one, it waits for a
+  place, in `deepgym check` and in a session of your own too: for as long as other builds of the
+  process run, and otherwise for up to 10 minutes. If a build fails, one of the runs that waited for
+  the same image builds it once more, since a step can fail by chance. If that fails too, all of
+  them get the error, and the next run tries again.
 - E2B streams a command's output over one long request, which can be lost while the
   command runs on, or stay open after it has ended. While a stream is open, DeepGym asks
   E2B every 5 seconds whether the command still runs. Output that is still arriving once it

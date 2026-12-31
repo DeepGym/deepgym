@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from deepgym.exceptions import SandboxError
+from deepgym.sandboxes.build_log import UNREAD
 from tests.e2b_image_support import Template, stub_registry  # noqa: F401
 
 
@@ -153,16 +154,24 @@ def test_a_build_of_our_own_that_failed_is_an_error_at_once(
     'e2b', [['', *['ours error, other building error'] * 2]], ids=['twice'], indirect=True
 )
 @pytest.mark.parametrize(
-    ('log', 'why'), [(['exit status 3'], 'exit status 3'), ([], 'Build failed')]
+    ('log', 'why'),
+    [
+        (['exit status 3'], 'exit status 3'),
+        ([], 'Build failed'),
+        ([UNREAD], f'{UNREAD}\nE2B fails this build because it .* let it print nothing: .*'),
+    ],
 )
 def test_the_error_says_why_the_other_build_failed(e2b: _E2B, log: list[str], why: str) -> None:
+    from deepgym.sandboxes.e2b.builds import failures
     from deepgym.sandboxes.e2b.images import image_template
 
     Template.log = log
     said = f': ended for one of another process, that did not get ready either: {why}$'
-    with pytest.raises(SandboxError, match=said):
+    with pytest.raises(SandboxError, match=said) as failed:
         image_template('python:stable')
     assert e2b.builds == 2
+    noted = [str(each) for of_one in failures.values() for each in of_one]
+    assert str(failed.value) in noted, 'for who waited in this process'
 
 
 @pytest.mark.parametrize(

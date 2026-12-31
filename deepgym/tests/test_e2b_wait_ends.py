@@ -54,6 +54,37 @@ def test_after_ten_minutes_without_hope_it_ends_with_the_refusal(
     assert late.exception(30) and not places.E2B_SANDBOXES._line
 
 
+def test_the_second_sandbox_of_a_run_has_ten_minutes_of_its_own(
+    account: Account, clock: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Others have all places but one, and that one too from the run's first sandbox on."""
+    monkeypatch.setattr(places, '_FULL_S', 3)
+    account.running = 10
+
+    def opens_two() -> Sandbox:
+        first = open_sandbox('e2b')
+        account.running = 11
+        first.delete()
+        return open_sandbox('e2b')
+
+    run = in_thread(partial(when_free, opens_two))
+    in_line(1)
+    clock.now += 590
+    time.sleep(0.1)
+    in_line(1)
+    account.running = 9
+    clock.now += 3
+    until(lambda: account.running == 10)
+
+    for passes in (0, 599):
+        clock.now += passes
+        time.sleep(0.1)
+        in_line(1)
+    clock.now += 1
+
+    assert 'No place got free in 10 minutes' in str(run.exception(30))
+
+
 @pytest.mark.parametrize(
     ('who', 'minutes', 'why'),
     [(of_a_run, 30, 'What plays there may need'), (of_an_answer, 1, 'The agent of an episode')],

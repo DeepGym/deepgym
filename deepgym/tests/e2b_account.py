@@ -102,7 +102,7 @@ class Box(FakeSandbox):
 @pytest.fixture(name='account')
 def e2b_account(monkeypatch: pytest.MonkeyPatch) -> Account:
     """Put an :class:`Account` in E2B's place."""
-    account, line = Account(), places.Places()
+    account, line = Account(), places.Places('runs', 'sandboxes')
     monkeypatch.setattr(places, 'E2B_SANDBOXES', line)
     monkeypatch.setattr('deepgym.sandboxes.E2B_SANDBOXES', line)
     monkeypatch.setattr('deepgym.sandboxes.sandbox_class', lambda name: account.start)

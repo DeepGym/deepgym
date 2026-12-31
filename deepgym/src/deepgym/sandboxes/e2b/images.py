@@ -8,29 +8,36 @@ import logging
 import os
 import re
 import threading
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 from uuid import uuid4
 
 from deepgym.exceptions import IncompatibleTaskError, SandboxError
+from deepgym.sandboxes import open_now
 from deepgym.sandboxes.availability import provider_api
 from deepgym.sandboxes.build_log import FAILED, UNREAD, log_end, without_secrets
 from deepgym.sandboxes.cli import context_digest
 from deepgym.sandboxes.e2b.builds import (
+    IDS,
     UNSTARTED_S,
+    fail,
+    failures,
     live,
     newest,
     read_again,
+    refuse_failed,
     refuse_held_back,
     state,
     state_after,
 )
 from deepgym.sandboxes.e2b.image_env import NO_GREETING, record
 from deepgym.sandboxes.image_steps import SEAL, SESSION_TOOLS, install_clis, refusal
+from deepgym.sandboxes.places import E2B_BUILDS
 from deepgym.sandboxes.protocol import Sandbox, SandboxResources
 from deepgym.sandboxes.registry import (
     dockerfile_instructions,
@@ -40,7 +47,7 @@ from deepgym.sandboxes.registry import (
 )
 
 if TYPE_CHECKING:
-    from e2b import TemplateClass
+    from e2b import LogEntry, TemplateClass
 
 logger = logging.getLogger(__name__)
 
@@ -65,8 +72,8 @@ _LOST_FOLDER = (
     'workdir. To start in %s, as with Docker, add this line below FROM: WORKDIR %s'
 )
 _BUILDS_AGAIN = (
-    "E2B failed this build because it can't read a character that a step printed. Building the "
-    'image once more: the steps that are done print nothing then.'
+    "E2B failed the build of %s because it can't read a character that a step printed. Building "
+    'the image once more: the steps that are done print nothing then.'
 )
 
 
@@ -124,14 +131,13 @@ def delete_template(name: str) -> None:
 
 
 @provider_api('e2b')
-def _build(
-    template: TemplateClass, digest: str, resources: SandboxResources = SandboxResources()
-) -> str:
-    """Build *template*, unless it is ready, and return its name.
+def _build(template: TemplateClass, digest: str, resources: SandboxResources, image: str) -> str:
+    """Build *template*, made of *image*, unless it is ready, and return its name.
 
     Of processes that need the same one at once, each uses the build that E2B goes on with, whoever
     asked for it (see :mod:`~deepgym.sandboxes.e2b.builds`), and builds once more itself if that
-    one fails. So it does if E2B can't read what a step printed.
+    one fails. So it does if E2B can't read what a step printed. Of runs in this process one builds,
+    and another one if that fails. If that does too, all who waited for it fail.
     """
     cpus, memory = resources.cpus, resources.memory_mb
     if cpus is not None and cpus > 1:
@@ -142,8 +148,11 @@ def _build(
     key = base64.b32encode(hashlib.sha256(digest.encode()).digest()).decode().rstrip('=')
     name = 'deepgym-' + key.lower()
     recording = _recording.get()
+    came, known = time.monotonic(), len(failures.get(digest, []))
     with _build_lock(name):
+        open_now.check_not_interrupted()
         refuse_held_back(name)
+        refuse_failed(digest, known)
         # Only a ready build can start a sandbox, even if the name exists.
         if (state_after(name)[0] if recording is None else state(live(name))) == 'ready':
             if recording is not None:
@@ -156,40 +165,53 @@ def _build(
             recording.built.append(name)
         size = SandboxResources(cpus, memory)
         for last in (False, True):
-            ended = _build_now(template, name, size, resources, digest, last=last)
+            build = partial(_build_now, template, name, size, resources, digest, image, last=last)
+            ended = E2B_BUILDS.build(build, since=came)
             if ended is None:
                 return name
             now, failure = state_after(name, UNSTARTED_S)
             if now == 'ready':
                 return name
-    why = failure or ended
-    raise SandboxError(
-        f'{FAILED} {resources}: ended for one of another process, that did not '
-        f'get ready either: {why}'
-    ) from why
+            came = time.monotonic()
+        why = failure or ended
+        said = f'ended for one of another process, that did not get ready either: {why}'
+        error = SandboxError(f'{FAILED} {resources}: {said}{log_end((), digest, str(why))}')
+        fail(digest, error, why)
 
 
+@provider_api('e2b')
 def _build_now(
     template: TemplateClass,
     name: str,
     size: SandboxResources,
     resources: SandboxResources,
     source: str,
+    image: str,
+    has_place: Callable[[], None],
     *,
     last: bool,
 ) -> Exception | None:
-    """Have E2B build *template*, made from *source*, in the *size* it has for the *resources* asked
-    for.
+    """Have E2B build *template*, made of *image* from *source*, in the *size* it has for the
+    *resources* asked for. Call *has_place* once E2B has a place for the build.
 
     Returns:
         None once it is built. Its error if E2B ended this build for one of another process or, but
         for the *last* build, if it can't read what a step printed: a step that is done isn't run
         again, so it prints nothing in the next one.
+
+    Raises:
+        SandboxUnreachableError: E2B's refusal, if the account is full.
     """
     from e2b import BuildException, SandboxException, Template
 
     recording = _recording.get()
     logs: list[str] = []
+
+    def log(entry: LogEntry) -> None:
+        logs.append(entry.message)
+        if IDS.fullmatch(entry.message):
+            has_place()
+
     before = newest(name)
     try:
         Template.build(
@@ -197,9 +219,13 @@ def _build_now(
             name,
             cpu_count=size.cpus,
             memory_mb=size.memory_mb,
-            on_build_logs=lambda entry: logs.append(entry.message),
+            on_build_logs=log,
         )
     except (BuildException, SandboxException) as exc:
+        if getattr(exc, 'status_code', None) == 429:
+            if not any(map(IDS.fullmatch, logs)):
+                recording = None  # E2B refused the build, so it has no log.
+            raise
         refuse_held_back(name, exc)
         others = ({newest(name)} - {None, before}) | live(name).keys()
         # The SDK logs the id of ours.
@@ -214,14 +240,14 @@ def _build_now(
         if unread and (last or recording is not None):  # else nobody sees them
             logs[:] = read_again(logs)
         if reason := refusal(logs):
-            raise IncompatibleTaskError(reason) from exc
+            fail(source, IncompatibleTaskError(reason), exc)
         if unread and not last:
-            logger.warning(_BUILDS_AGAIN)
+            logger.warning(_BUILDS_AGAIN, image)
             return exc
         message = f'{FAILED} {resources}: {exc}'
         if _RESOURCE_LIMIT.search(str(exc)):
-            raise IncompatibleTaskError(message) from exc
-        raise SandboxError(message + log_end(logs, source, str(exc))) from exc
+            fail(source, IncompatibleTaskError(message), exc)
+        fail(source, SandboxError(message + log_end(logs, source, str(exc))), exc)
     finally:
         if recording is not None:
             recording.logs.extend(without_secrets(logs, source))
@@ -229,7 +255,7 @@ def _build_now(
 
 
 def _ready_build(
-    template: TemplateClass, digest: str, resources: SandboxResources, keep_env: str
+    template: TemplateClass, digest: str, resources: SandboxResources, image: str, keep_env: str
 ) -> str:
     """Build a task image with these steps last, as root: *keep_env*, its
     :func:`~deepgym.sandboxes.e2b.image_env.record`, and what sessions need (see
@@ -237,7 +263,7 @@ def _ready_build(
     steps = (keep_env, *_SESSION_STEPS)
     for step in steps:
         template = template.run_cmd(step, user='root')
-    return _build(template, '\0'.join((digest, *steps)), resources)
+    return _build(template, '\0'.join((digest, *steps)), resources, image)
 
 
 def _warn_once(message: str, *values: str) -> None:
@@ -258,7 +284,7 @@ def image_template(
     if workdir:
         template.set_workdir(workdir)
     keep_env = record(image_env(image) or ())
-    return _ready_build(template, pinned.split('@')[1], resources, keep_env), user
+    return _ready_build(template, pinned.split('@')[1], resources, image, keep_env), user
 
 
 def build_context(
@@ -286,7 +312,7 @@ def build_context(
     template = Template(file_context_path=context).from_dockerfile(definition)
     digest = f'{definition}\0{context_digest(context)}'
     keep_env = record(env, build_args, no_greeting=NO_GREETING in definition)
-    return _ready_build(template, digest, resources, keep_env), user
+    return _ready_build(template, digest, resources, f'{context}/Dockerfile', keep_env), user
 
 
 def check_allocation(box: Sandbox, requested: SandboxResources) -> None:
@@ -321,4 +347,4 @@ def cli_template(base: str, resources: SandboxResources = SandboxResources()) ->
             raise SandboxError('The Harbor task template has no ready build')
         build = ready.build_id
     template = Template().from_template(base).run_cmd(setup, user='root')
-    return _build(template, f'cli\0{build}\0{setup}', resources)
+    return _build(template, f'cli\0{build}\0{setup}', resources, f'{base} with the CLIs')

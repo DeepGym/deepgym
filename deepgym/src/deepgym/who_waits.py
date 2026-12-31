@@ -31,9 +31,9 @@ class Turn:
     rollout: object = None
     """What it belongs to, if that can have more than one sandbox."""
     came: float = 0.0
-    """When it joined the line."""
+    """When it first joined the line. It stands there by that, also if it comes back."""
     hoped: float = 0.0
-    """When it last seemed likely that a place gets free."""
+    """When it last seemed likely that a place gets free. 0 stands for when it joins the line."""
     asks: bool = False
 
     def counts_on(self, other: Turn | None) -> bool:

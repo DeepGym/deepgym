@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import re
 import time
+from typing import NoReturn
 
-from deepgym.exceptions import IncompatibleTaskError
+from deepgym.exceptions import IncompatibleTaskError, is_infrastructure_failure
 
 UNSTARTED_S = 300
 """How long another process may take to start a build that it asked for, which it does once E2B has
@@ -16,10 +17,34 @@ _BUILD_S = 3600
 _LIVE = ['ready', 'building', 'waiting']
 # E2B's own setup says so at its end. A RUN line that fails like this is the Dockerfile's fault.
 _HELD_BACK = re.compile(r'provisioning.*\nE: Held packages were changed', re.S)
-_IDS = re.compile(r'Template created with ID: (\S+), Build ID: (\S+)')
-"""What the SDK logs of the build that it asks for."""
+IDS = re.compile(r'Template created with ID: (\S+), Build ID: (\S+)')
+"""What the SDK logs of the build that it asks for, once E2B has a place for it."""
 _held_back: set[str] = set()
 """The templates of which a build of this process ended so. Any other build would, too."""
+failures: dict[str, list[Exception]] = {}
+"""How the builds from a source failed in this process, the last one last."""
+
+
+def fail(source: str, error: Exception, why: Exception) -> NoReturn:
+    """Raise *error*, in which a build from *source* ended because of *why*. Note it in
+    :data:`failures`, unless E2B or the network failed."""
+    if not is_infrastructure_failure(why):
+        noted = type(error)(str(error))  # without the stack, which holds the whole run
+        failures.setdefault(source, []).append(noted)
+    raise error from why
+
+
+def refuse_failed(source: str, known: int) -> None:
+    """Refuse a run that waited while two builds from *source* failed. After the first one of them
+    builds again, since a step can fail by chance, but not if the image can't run on E2B at all.
+    *known* is how many builds had failed when the run came.
+
+    Raises:
+        DeepGymError: How the last one failed.
+    """
+    new = failures.get(source, [])[known:]
+    if len(new) > 1 or (new and isinstance(new[0], IncompatibleTaskError)):
+        raise type(new[-1])(str(new[-1]))
 
 
 def refuse_held_back(name: str, failure: Exception | None = None) -> None:
@@ -68,7 +93,7 @@ def read_again(logs: list[str]) -> list[str]:
     doesn't give them again."""
     from e2b import BuildInfo, Template
 
-    ids = next(filter(None, map(_IDS.fullmatch, logs)), None)
+    ids = next(filter(None, map(IDS.fullmatch, logs)), None)
     if ids is None:
         return logs
     build = BuildInfo(*ids.groups(), '', '')

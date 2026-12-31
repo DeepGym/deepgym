@@ -264,10 +264,11 @@ def test_the_installed_e2b_sdk_tells_our_build_from_anothers(
 
     build_api.builds = builds
     template, size = Template().from_image('debian'), SandboxResources()
-    ours = len(builds) == 1
+    ours, has_place = len(builds) == 1, threading.Event()
     with pytest.raises(SandboxError, match='the build is over') if ours else nullcontext():
-        ended = _build_now(template, 'one', size, size, '', last=True)
+        ended = _build_now(template, 'one', size, size, '', 'debian', has_place.set, last=True)
         assert 'the build is over' in str(ended)
+    assert has_place.is_set()
 
 
 def test_the_installed_e2b_sdk_gives_a_log_again(build_api: ThreadingHTTPServer) -> None:

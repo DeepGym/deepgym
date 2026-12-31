@@ -25,8 +25,8 @@ ADVICE = (
 )
 AROUND = '\nThe text around it, with \ufffd for the character:'
 AGAIN = (
-    "E2B failed this build because it can't read a character that a step printed. Building the "
-    'image once more: the steps that are done print nothing then.'
+    "E2B failed the build of python:stable because it can't read a character that a step printed. "
+    'Building the image once more: the steps that are done print nothing then.'
 )
 MAKE = (_run('make'), *_printed('cc a.c', 'caf\ufffd'))
 MADE = f'\nThe command: RUN make{AROUND}\n> caf\ufffd'

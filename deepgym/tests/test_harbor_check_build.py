@@ -13,6 +13,7 @@ from types import ModuleType
 import httpx
 import pytest
 
+from deepgym.sandboxes import places
 from deepgym.sandboxes.protocol import SandboxResources
 from tests.e2b_image_support import Registry, Template
 from tests.harbor_grade_support import (  # noqa: F401
@@ -37,8 +38,8 @@ def _busy(_: ModuleType) -> Exception:
 
 
 def _rate_limited(sdk: ModuleType) -> Exception:
-    """E2B answering 429, as its SDK raises it: a sandbox error with the status, which the
-    build turns into its own error."""
+    """E2B answering 429, as its SDK raises it: a sandbox error with the status. It is asked
+    for the build again then, for ten minutes."""
     limited = sdk.SandboxException(_LIMITED)
     limited.status_code = 429
     return limited
@@ -69,7 +70,12 @@ def _storage(status: int) -> httpx.HTTPStatusError:
     [
         (lambda sdk: sdk.BuildException('exit 1'), 1, 'FAIL', f'{_REQUESTED}: exit 1'),
         (_busy, 2, 'INCONCLUSIVE', f'E2B failed: {_BUSY}'),
-        (_rate_limited, 2, 'INCONCLUSIVE', f'{_REQUESTED}: {_LIMITED}'),
+        (
+            _rate_limited,
+            2,
+            'INCONCLUSIVE',
+            f'E2B failed: {_LIMITED} No place got free in 0 minutes. {places._FEWER}',
+        ),
         (
             lambda sdk: ConnectionError('no route to host'),
             2,
@@ -105,9 +111,10 @@ def test_a_build_that_stops_fails_the_check_only_when_the_task_is_at_fault(
     result: str,
     reason: str,
 ) -> None:
-    """Either way the build log keeps what E2B printed before the build stopped, a log an
-    earlier check left is gone, so none is read as this check's, and the template the build
-    started is deleted."""
+    """Either way the build log keeps what E2B printed before the build stopped, unless it
+    refused the build, a log an earlier check left is gone, so none is read as this check's,
+    and the template the build started is deleted."""
+    monkeypatch.setattr(places, '_HOPELESS_S', 0)
     logs = check_logs(tmp_path)
     logs.mkdir(parents=True)
     (logs / 'reference-grade.log').write_text('Score 1.0: an earlier check\n')
@@ -120,9 +127,8 @@ def test_a_build_that_stops_fails_the_check_only_when_the_task_is_at_fault(
     assert out[:2] == [f'task: {result}  image not built', f'  image: not built: {reason}']
     assert not e2b.boxes and len(e2b.deleted_templates) == 1
     assert sorted(path.name for path in logs.iterdir()) == ['build.log']
-    assert (logs / 'build.log').read_text() == (
-        f'Step 1/1 : FROM python\nNo image was built: {reason}\n'
-    )
+    printed = '' if failure is _rate_limited else 'Step 1/1 : FROM python\n'
+    assert (logs / 'build.log').read_text() == f'{printed}No image was built: {reason}\n'
 
 
 def test_a_task_e2b_refuses_before_its_build_fails_and_starts_nothing(

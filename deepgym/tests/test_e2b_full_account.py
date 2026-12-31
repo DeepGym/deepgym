@@ -145,7 +145,7 @@ async def test_a_sandbox_that_comes_as_its_rollout_is_cancelled_is_deleted(
 def at_e2b(monkeypatch: pytest.MonkeyPatch) -> tuple[Sandbox, Places]:
     """A sandbox of E2B's, and the line that knows it."""
     box, _, _ = provider_box(monkeypatch, 'e2b')
-    line = Places()
+    line = Places('runs', 'sandboxes')
     monkeypatch.setattr(sys.modules[type(box).__module__], 'E2B_SANDBOXES', line)
     return line.take(lambda: box), line
 

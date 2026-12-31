@@ -130,8 +130,9 @@ explicitly rejects the requested effort setting.
 Screening requests maximum model effort unless `--effort` names a level: `low`, `medium`,
 `high`, `xhigh` or `max`. At its highest effort a model can think until it reaches its output
 limit and never finish an answer. If that happens, try `--effort high`. The report, each trace
-and the line on the difficulty name the level. Compare only screens at the same one:
-`deepgym compare` does not look at it. `--gate` and `codex` always use the highest.
+and the line on the difficulty name the level. Compare only screens at the same one, or of two
+models that both ran without `--effort`. If two reports are neither, `deepgym compare` says so.
+`--gate` and `codex` always use the highest.
 
 What happens if the model lacks the level depends on who is asked. With an Anthropic API key and the
 model's full name, it is an error before the first attempt. With a login, or an alias such as `opus`,

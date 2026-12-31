@@ -451,6 +451,18 @@ def _significance(pairs: Sequence[tuple[TaskSide, TaskSide]]) -> Significance:
     )
 
 
+def surest_p_value(report: CompareReport) -> float:
+    """The p-value that the compared tasks of *report* would give if one side had solved every
+    attempt and the other none: two of all the ways to deal the attempts between the sides. So
+    many attempts allow no surer result."""
+    ways = math.prod(
+        math.comb(row.a.attempts + row.b.attempts, row.a.attempts)
+        for row in report.tasks
+        if row.status == 'compared'
+    )
+    return 2 / ways
+
+
 _NEGLIGIBLE = 1e-300
 """Probabilities this small are dropped from the ends of the null distribution."""
 

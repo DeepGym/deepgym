@@ -16,6 +16,9 @@ from deepgym.models import DIFFICULTIES, Environment, MultiTurnEnvironment
 from deepgym.traces import Trace, is_trace_file, load_trace
 from deepgym.traces.schema import environment_sha256
 
+NO_LEVELS = 'no levels'
+"""In the place of a level of effort, for a model that has none."""
+
 
 class Side(NamedTuple):
     """What ran on one side of a comparison."""
@@ -23,7 +26,10 @@ class Side(NamedTuple):
     attempts: list[Attempt]
     models: tuple[str, ...]
     setup: dict[str, tuple[str, ...]]
-    """What else it ran with, by its name: the agent, the sandbox and the version of DeepGym."""
+    """What else it ran with, by its name: the agent, the sandbox, the version of DeepGym, and the
+    effort that a screen asked for, which is empty if nothing tells it."""
+    highest: bool = False
+    """Whether a screen asked its model for the most effort that it has, whatever that is called."""
 
 
 def read_side(path: Path) -> Side:
@@ -57,6 +63,7 @@ def _from_traces(traces: Sequence[Trace]) -> Side:
     models = {each.agent.model or each.agent.name for each in ran}
     setup = {
         'agent': {each.agent.name for each in ran},
+        'effort': (),  # Not every trace tells its own.
         'sandbox': {each.provider for each in ran},
         'DeepGym': {each.deepgym_version for each in ran},
     }
@@ -76,6 +83,7 @@ def _from_screen(path: Path, lines: Sequence[str]) -> Side:
             'so its pass rates are too high to compare. Screen the tasks without --gate'
         )
     old = by_old_rule(header['deepgym_version'])
+    tasks = [row for row in rows if row['type'] == 'task']
     attempts = [
         Attempt(
             key=row['task_id'],
@@ -87,17 +95,28 @@ def _from_screen(path: Path, lines: Sequence[str]) -> Side:
             by_old_rule=old,
             truncated=attempt['truncated'],
         )
-        for row in rows
-        if row['type'] == 'task'
+        for row in tasks
         for attempt in row['attempts']
     ]
     model = header['primary_model']
+    agent = header['models'][model]
+    # The head only says "maximum", which is another level for another model. An attempt with a
+    # verdict names the one that it got, but for Claude Code with a login in a sandbox: that's max.
+    # Codex names none if it's one that DeepGym doesn't know.
+    unnamed = {'claude-code': 'max', 'codex': ''}.get(agent, NO_LEVELS)
+    efforts = {
+        attempt['effort'] or unnamed
+        for row in tasks
+        for attempt in row['attempts']
+        if attempt['score'] is not None
+    }
     setup = {
-        'agent': (header['models'][model],),
+        'agent': (agent,),
+        'effort': tuple(sorted(filter(None, efforts))),
         'sandbox': (header['provider'],),
         'DeepGym': (header['deepgym_version'],),
     }
-    return Side(attempts, (model,), setup)
+    return Side(attempts, (model,), setup, header['sampling']['effort'] == 'maximum')
 
 
 def gym_here(key: str) -> Environment | MultiTurnEnvironment | None:

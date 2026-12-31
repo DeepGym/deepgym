@@ -42,19 +42,29 @@ def said(
     return run
 
 
-def _screen(name: str, tasks: Counts, *, lacking: int = 0, cut: int = 0, **header: object) -> str:
+def _screen(
+    name: str,
+    tasks: Counts,
+    *,
+    lacking: int = 0,
+    cut: int = 0,
+    effort: str | None = 'max',
+    **header: object,
+) -> str:
     """Write the report of a screen of *name* as `<name>.jsonl`, each task with *lacking* more
-    attempts that got no verdict. The model's output limit cut off the last *cut* of each task."""
+    attempts that got no verdict. The model's output limit cut off the last *cut* of each task.
+    The attempts with a verdict asked for *effort*, or name none."""
     start = {'type': 'header', 'protocol': 'reward-spread', 'primary_model': name,
              'models': {name: 'openai-completion'}, 'provider': 'docker',
-             'deepgym_version': '0.8.22'}  # fmt: skip
+             'deepgym_version': '0.8.22', 'sampling': {'effort': 'maximum'}}  # fmt: skip
     rows = [start | header]
     for task, (solved, attempts) in tasks.items():
         scores = [1.0] * solved + [0.0] * (attempts - solved) + [None] * lacking
         judged = [
             {'score': score, 'passed': None if score is None else score == 1,
              'reason': 'provider_error' if score is None else None,
-             'truncated': number >= len(scores) - cut}
+             'truncated': number >= len(scores) - cut,
+             'effort': None if score is None else effort}
             for number, score in enumerate(scores)
         ]  # fmt: skip
         rows.append({'type': 'task', 'task_id': task, 'environment_sha256': f'hash of {task}',
@@ -255,13 +265,54 @@ def test_it_says_what_was_not_run_alike(said: Said) -> None:
     """The gain can come from there: the agent, the sandbox or the version."""
     alike = _screen('old', _single(1, 3)), _screen('new', _single(3, 3))
     assert 'Not run alike' not in said('compare', *alike)[1]
-    models = {'other': 'claude-code'}
-    other = _screen('other', _single(3, 3), models=models, provider='e2b', deepgym_version='0.9.0')
+    unlike = {'models': {'other': 'claude-code'}, 'provider': 'e2b', 'deepgym_version': '0.9.0'}
+    unlike['sampling'] = {'effort': 'high'}
+    other = _screen('other', _single(3, 3), effort='high', **unlike)
     _, out, _ = said('compare', alike[0], other)
     assert (
         'Not run alike, which can make a difference too: agent (openai-completion and '
-        'claude-code), sandbox (docker and e2b), DeepGym (0.8.22 and 0.9.0)\n'
+        'claude-code), effort (max and high), sandbox (docker and e2b), '
+        'DeepGym (0.8.22 and 0.9.0)\n'
     ) in out
+
+
+def test_one_model_at_two_efforts_goes_by_both(said: Said) -> None:
+    """By what its attempts asked for: the most is `max` for one model and `ultra` for another."""
+    for name, solved in ('ultra', 0), ('max', 4):
+        Path(_screen('a', _tasks((solved, 4)), effort=name)).rename(f'{name}.jsonl')
+    _, out, _ = said('compare', 'ultra.jsonl', 'max.jsonl')
+    assert out.startswith('a at effort max solved more than a at effort ultra on this task (4 of ')
+    assert 'effort (ultra and max)\n' in out
+    of_another = _screen('b', _tasks((4, 4)), effort='max', provider='e2b')
+    _, out, _ = said('compare', 'ultra.jsonl', of_another)  # Each at the most that it has.
+    assert out.startswith('b solved more than a on this task')
+    assert 'make a difference too: sandbox (docker and e2b)\n' in out
+
+
+def test_an_effort_that_nothing_names(said: Said) -> None:
+    """Claude Code with a login in a sandbox gets `max` and doesn't say so, and another agent's
+    model has no levels then. Without a verdict, and of a trace, nothing is known."""
+    high = {'effort': 'high', 'sampling': {'effort': 'high'}}
+    login = {'effort': None, 'models': {'opus': 'claude-code'}}
+    Path(_screen('opus', _tasks((4, 4)), **login)).rename('login.jsonl')
+    Path(_screen('opus', _tasks((0, 4)), **login | high)).rename('high.jsonl')
+    _, out, _ = said('compare', 'high.jsonl', 'login.jsonl')
+    assert out.startswith('opus at effort max solved more than opus at effort high on this task')
+    assert 'effort (high and max)\n' in out
+    plain = _screen('plain', _tasks((0, 4)), effort=None)
+    _, out, _ = said('compare', plain, _screen('large', _tasks((4, 4)), **high))
+    assert out.startswith('large at effort high solved more than plain on this task')
+    assert 'effort (no levels and high)\n' in out
+    assert 'effort' not in said('compare', plain, 'login.jsonl')[1]  # Each at the most it has.
+    with_a_key = _screen('opus', _tasks((4, 4)), effort='xhigh', models=login['models'])
+    assert 'effort' not in said('compare', with_a_key, 'login.jsonl')[1]  # So is each here.
+    codex = _screen('astra', _tasks((4, 4)), effort=None, models={'astra': 'codex'})
+    assert 'effort' not in said('compare', 'high.jsonl', codex)[1]
+    write_trace(_traces('a', 1.0)[0], Path('trace.jsonl'))
+    for other in (_screen('down', {'t0': (0, 0)}, lacking=2), 'trace.jsonl'):
+        for sides in ('high.jsonl', other), (other, 'high.jsonl'):
+            _, out, err = said('compare', *sides)
+            assert 'Nothing was compared' in out and 'effort' not in out, err
 
 
 def test_it_says_what_it_leaves_out(said: Said) -> None:
@@ -329,6 +380,45 @@ def test_attempts_that_a_limit_cut_off_are_told_from_wrong_answers(said: Said) -
 
     _, out, _ = said('compare', _screen('none', {'t1': (0, 3)}), b)
     assert 'Cut off' not in out
+
+
+@pytest.mark.parametrize(
+    ('cut', 'score', 'some'), [(3, 0.0, False), (2, 0.0, True), (3, 0.5, True)]
+)
+def test_two_models_that_finished_no_answer_are_no_draw(
+    cut: int, score: float, some: bool, said: Said
+) -> None:
+    a = _screen('small', {'t0': (0, 3), 'gone': (0, 3)}, cut=3)
+    b = _screen('large', {'t0': (0, 3)}, cut=cut)
+    Path(b).write_text(Path(b).read_text().replace('"score": 0.0', f'"score": {score}'))
+    code, out, _ = said('compare', a, b)
+    first = "small and large can't be told apart on this task: a limit cut off each attempt."
+    assert (code, out.startswith(f'{first}\n')) == (0, not some)
+    assert ('did equally well' in out) == ('What about other tasks' in out) == some
+    assert out.splitlines()[-1].endswith(f': 3 of 3 attempts in A, {cut} of 3 attempts in B')
+    assert ("large and small can't be told apart" in said('compare', b, a)[1]) != some
+
+
+@pytest.mark.parametrize(
+    ('a', 'b', 'tasks', 'few'),
+    [
+        (3, 3, 1, True),
+        (4, 4, 1, False),
+        (2, 2, 2, True),
+        (3, 3, 2, False),
+        (39, 1, 1, True),  # a p-value of 0.05
+        (1, 40, 1, False),
+    ],
+)
+def test_it_says_when_no_result_could_be_sure(
+    a: int, b: int, tasks: int, few: bool, said: Said
+) -> None:
+    none, every = _tasks(*[(0, a)] * tasks), _tasks(*[(b, b)] * tasks)
+    one = _screen('small', {**none, 'edited': (0, 9)})
+    Path(one).write_text(Path(one).read_text().replace('hash of edited', 'another'))
+    _, out, _ = said('compare', one, _screen('large', {**every, 'edited': (9, 9)}))
+    more = '). With so few attempts the answer is always "It may": take more.\n'
+    assert ('  It may. ' in out) == (more in out) == few
 
 
 def test_a_gym_without_a_hash_is_paired_by_its_name_only() -> None:

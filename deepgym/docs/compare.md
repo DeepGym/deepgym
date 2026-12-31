@@ -33,8 +33,8 @@ Tasks are paired by their name, or by their content if only the name differs.
   `claude-haiku-5-5` and `claude-opus-5-6`. That needs no API key, and works for tasks that take a
   single answer.
 - **For a single gym, take at least 4 attempts with each model.** With 3, "Could that be chance?" is
-  always answered with "It may", even if one model solves all of them and the other none. The 8 that
-  `deepgym screen` makes without `--attempts` tell more.
+  always answered with "It may", even if one model solves all of them and the other none, and the
+  command says so. The 8 that `deepgym screen` makes without `--attempts` tell more.
 - **The two questions can have different answers,** as here. The first is about these 8 tasks
   alone. The answer is "It may" from a p-value of 0.05 on, that is if two equally good models would
   differ so much in 5 of 100 comparisons or more. More attempts at each task make it surer. The
@@ -46,7 +46,9 @@ Tasks are paired by their name, or by their content if only the name differs.
   with a partial score, while `pass_rate` in the report of a screen counts full marks only.
 - **An attempt that a limit cut off counts as not solved, unless the verifier passed what was
   there.** A line at the end says how many weren't solved on each side. The model may have known
-  the answer: its output limit is such a limit.
+  the answer: its output limit is such a limit. If that happened to every attempt on both sides, and
+  none got a score, the first line says that the two can't be told apart. If it was the output
+  limit, screen both again with `--effort high`.
 - In place of a report, `A` and `B` can be the traces of a run: a folder of them, as each run with
   a `DEEPGYM_TRACES_DIR` of its own writes one, or a file from
   `deepgym traces export --format jsonl`.
@@ -60,8 +62,10 @@ Tasks are paired by their name, or by their content if only the name differs.
   comparison as it was in one of the two runs.
 - It refuses the report of a [gate](screen.md#stage-a-difficulty-gate). That one stops a task at
   its first high reward, so its pass rates are too high.
-- **Run both alike:** with the same agent, sandbox and DeepGym version. If one of them differs, a
-  line says so, since the difference can come from there and not from the model. `claude-code` and
+- **Run both alike:** with the same agent, effort, sandbox and DeepGym version. If one of them
+  differs, a line says so, since the difference can come from there and not from the model. For the
+  effort it can do so only between two reports. Without `--effort` each model gets its highest level,
+  whatever that is called, so two models screened that way ran alike. `claude-code` and
   `anthropic-completion` are two agents: the same model gets more than the task from
   [Claude Code](screen.md#the-claude-code-you-already-have). Some releases
   changed the prompt or what counts as a verdict, as the [changelog](../CHANGELOG.md) says.

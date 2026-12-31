@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import math
 import sys
-from collections.abc import Iterator, Sequence, Set
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -48,9 +48,18 @@ def run(args: argparse.Namespace) -> None:
     if args.json:
         print(report.model_dump_json(indent=2))
     else:
-        print(*_lines(report, (a, b), (args.a, args.b)), sep='\n')
         compared = {task.key for task in report.tasks if task.status == 'compared'}
-        if cut := [*_cut_off('A', one, compared), *_cut_off('B', other, compared)]:
+        judged = [
+            [attempt for attempt in side if attempt.key in compared and attempt.has_verdict]
+            for side in (one, other)
+        ]
+        some = any(
+            attempt.solved or attempt.score or not attempt.truncated
+            for side in judged
+            for attempt in side
+        )
+        print(*_lines(report, (a, b), (args.a, args.b), some), sep='\n')
+        if cut := [*_cut_off('A', judged[0]), *_cut_off('B', judged[1])]:
             print(f'{CUT_OFF}: {", ".join(cut)}')
         if names := ', '.join(name for name in reworded if name in compared):
             print(f'Compared all the same, as only the difficulty was changed in between: {names}')
@@ -65,22 +74,32 @@ def run(args: argparse.Namespace) -> None:
 
 
 def _lines(
-    report: CompareReport, sides: tuple[Side, Side], paths: tuple[Path, Path]
+    report: CompareReport, sides: tuple[Side, Side], paths: tuple[Path, Path], some: bool
 ) -> Iterator[str]:
+    """The report in words. Without *some* attempt that was finished, or got a score all the same,
+    it says nothing of the two models."""
     compared = [row for row in report.tasks if row.status == 'compared']
-    a, b = [', '.join(side.models) for side in sides]
+    one, other = (side.setup for side in sides)
+    differs = [what for what in one if one[what] and other[what] and one[what] != other[what]]
+    # A model's highest level has the name max with a login of Claude Code, whatever else it is.
+    renamed = 'claude-code' in one['agent'] + other['agent'] or sides[0].models != sides[1].models
+    if renamed and all(side.highest for side in sides):
+        differs = [what for what in differs if what != 'effort']  # Each ran at its best.
+    a, b = [_called(side, 'effort' in differs) for side in sides]
     apart = len(sides[0].models) == len(sides[1].models) == 1 and a != b
     called = (a, b) if apart else ('A', 'B')
-    if compared:
+    if not compared:
+        yield 'Nothing was compared: no task has a verdict on both sides for the same gym.'
+    elif some:
         yield _headline(report, compared, *called)
     else:
-        yield 'Nothing was compared: no task has a verdict on both sides for the same gym.'
+        two = f"{called[0]} and {called[1]} can't be told apart on {_these(len(compared))}"
+        yield f'{two}: a limit cut off each attempt.'
     yield ''
     width = max(len(a), len(b))
     yield f'A  {a:{width}}  {_numbers(report.a, [row.a for row in compared])}  ({paths[0]})'
     yield f'B  {b:{width}}  {_numbers(report.b, [row.b for row in compared])}  ({paths[1]})'
-    one, other = (side.setup for side in sides)
-    if differs := [what for what in one if one[what] != other[what]]:
+    if differs:
         said = [f'{what} ({", ".join(one[what])} and {", ".join(other[what])})' for what in differs]
         yield f'Not run alike, which can make a difference too: {", ".join(said)}'
     for field, why in _LEFT_OUT.items():
@@ -90,14 +109,23 @@ def _lines(
         if side.no_verdict:
             lacking = ', '.join(f'{count} {reason}' for reason, count in side.no_verdict.items())
             yield f'Left out, attempts without a verdict in {letter}: {lacking}'
-    if compared:
+    if compared and some:
         yield ''
         yield from _answers(report, *called)
 
 
-def _cut_off(letter: str, side: Sequence[Attempt], compared: Set[str]) -> Iterator[str]:
-    """How many attempts of a *side* at the *compared* tasks a limit cut off, if there is one."""
-    judged = [attempt for attempt in side if attempt.key in compared and attempt.has_verdict]
+def _called(side: Side, by_level: bool) -> str:
+    """The models of a *side*, with the level of effort that they were asked for if *by_level*, and
+    if they have any."""
+    from deepgym.compare_files import NO_LEVELS
+
+    efforts = side.setup['effort']
+    level = f' at effort {", ".join(efforts)}' if by_level and efforts != (NO_LEVELS,) else ''
+    return f'{", ".join(side.models)}{level}'
+
+
+def _cut_off(letter: str, judged: Sequence[Attempt]) -> Iterator[str]:
+    """How many of a side's *judged* attempts a limit cut off, if there is one."""
     if cut := sum(attempt.truncated and not attempt.solved for attempt in judged):
         yield f'{cut} of {len(judged)} attempts in {letter}'
 
@@ -162,13 +190,17 @@ def _solved(report: CompareReport, tasks: Sequence[TaskComparison]) -> tuple[str
 
 def _answers(report: CompareReport, a: str, b: str) -> Iterator[str]:
     """The numbers, each below the question that it answers."""
+    from deepgym.compare import surest_p_value
+
     p, gain = report.significance.p_value, report.gains[1].mean
     if not _level(gain) or p < 1:  # else there is no difference to explain
         times = 'fewer than 1' if p < 0.01 else f'{p * 100:.0f}'
+        few = ' With so few attempts the answer is always "It may": take more.'
         yield 'Could that be chance?'
         yield (
             f'  {"It may" if p >= CHANCE else "Unlikely"}. Two equally good models would differ at '
             f'least this much in {times} of 100 such comparisons (p = {p:.3g}).'
+            f'{few if surest_p_value(report) >= CHANCE else ""}'
         )
     worst, best = _worst_and_best(report)
     ahead = a if gain < 0 else b

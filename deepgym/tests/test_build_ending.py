@@ -172,10 +172,16 @@ def test_a_gym_that_qa_skips_is_undecided_too() -> None:
     )
 
 
-def test_a_build_without_a_gym_names_the_command_that_starts_it_again() -> None:
-    again = "Next: deepgym build '/code/my repo' --agent claude --mode local --unsafe-local-qa"
+def test_a_build_without_a_gym_names_the_command_that_starts_it_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    again = "deepgym build '/code/my repo' --agent claude --mode local --unsafe-local-qa"
     no_gym = {'gym': None, 'gym_path': None}
-    assert ending(_record(**no_gym)) == again
+    record = _record(**no_gym)
+    monkeypatch.setenv('DEEPGYM_BUILDS_DIR', '/all builds')
+    assert ending(record) == f"Next: DEEPGYM_BUILDS_DIR='/all builds' {again}"
+    monkeypatch.delenv('DEEPGYM_BUILDS_DIR')
+    assert ending(record) == f'Next: {again}'
     hidden = ending(_record(**no_gym, source_redacted=True))
     assert hidden == 'Next: run the same command again'  # The record lacks a part of the source.
 

@@ -39,8 +39,8 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Mock:
 _NO_DOCKER = (
     'This build checks its gym with --mode docker, which does not work here: Docker is not '
     'installed, or `docker` is not on your PATH. Get it from '
-    'https://docs.docker.com/get-started/get-docker/. Fix that, or check it elsewhere: '
-    f'{_E2B}, or {_LOCAL}.'
+    'https://docs.docker.com/get-started/get-docker/. Fix that, or start a build that checks it '
+    f'elsewhere: {_E2B}, or {_LOCAL}.'
 )
 
 
@@ -133,8 +133,8 @@ def test_the_gates_sandbox_is_tried_before_the_session(
         check_ready('claude', 'e2b')
     assert str(stopped.value) == (
         'This build checks its gym with --mode e2b, which does not work here: E2B refused the key '
-        '(E2B_API_KEY): no key. Fix that, or check it elsewhere: --mode docker, or '
-        f'{_LOCAL}.'
+        '(E2B_API_KEY): no key. Fix that, or start a build that checks it elsewhere: '
+        f'--mode docker, or {_LOCAL}.'
     )
 
 
@@ -155,7 +155,9 @@ def test_local_mode_starts_no_sandbox_but_needs_one_that_works(
     monkeypatch.setattr(builder_start, 'bwrap_help', lambda: 'Install it')
     with pytest.raises(NotReadyError, match=r'none works here\. Install it, or') as stopped:
         check_ready('codex', 'local')
-    assert str(stopped.value).endswith(f'check it elsewhere: --mode docker, or {_E2B}.')
+    assert str(stopped.value).endswith(
+        f'or start a build that checks it elsewhere: --mode docker, or {_E2B}.'
+    )
 
 
 @pytest.mark.parametrize('mode', ['apple', 'daytona', 'docker', 'local'])

@@ -52,9 +52,13 @@ def own_error(events: Sequence[Mapping[str, JsonValue]]) -> str:
 class Session:
     """Keep what a headless agent CLI prints: in the build record, then as a trace too."""
 
-    def __init__(self, log: BuildLog, scrub: Scrub) -> None:
+    def __init__(
+        self, log: BuildLog, scrub: Scrub, earlier: Sequence[dict[str, JsonValue]] = ()
+    ) -> None:
         self._log = log
         self._scrub = scrub
+        self._earlier = earlier
+        """What it printed before the build was stopped, if it goes on now."""
         self.last_words = ''
         """The agent's last message, as :func:`shown` makes it, once :meth:`store` has it:
         '' before, and if it wrote none."""
@@ -114,10 +118,11 @@ class Session:
             step=0, content=task, metadata={'source': shown_source, 'workspace': workspace}
         )
         try:
-            events = redact_json(session_events(result.stdout), self._scrub)
-            said = [turn.text for turn in cli_turns(events) if turn.kind in ('said', 'reply')]
+            events = redact_json([*self._earlier, *session_events(result.stdout)], self._scrub)
+            new = events[len(self._earlier) :]
+            said = [turn.text for turn in cli_turns(new) if turn.kind in ('said', 'reply')]
             self.last_words = shown(''.join(said[-1:]), self._scrub)
-            self.error = shown(own_error(events), self._scrub)
+            self.error = shown(own_error(new), self._scrub)
             self._log.session(events)
             trace = self._trace(env, initial, result, events, started)
             record_episode(trace)

@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from deepgym.factory.build_again import again, why_not
 from deepgym.factory.build_ending import qa_command, without_gym
 from deepgym.factory.build_record import (
     AgentStoppedError,
@@ -16,7 +17,7 @@ from deepgym.factory.build_record import (
 )
 from deepgym.factory.builder_codex import reads_only
 from deepgym.factory.builder_gate import gate_build, name_image
-from deepgym.factory.builder_git import repository, source_history
+from deepgym.factory.builder_git import head, repository, source_history
 from deepgym.factory.builder_github import github_repository
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
 from deepgym.factory.builder_prompt import launch_prompt
@@ -30,7 +31,7 @@ from deepgym.factory.builder_start import (
     start_note,
     wait_for_enter,
 )
-from deepgym.factory.builder_steps import check_delivered, opened, run_agent
+from deepgym.factory.builder_steps import Opened, check_delivered, opened, run_agent
 from deepgym.factory.builder_workspace import (
     SeveralGymsError,
     check_out,
@@ -90,6 +91,22 @@ def _reading_note(agent: AgentName, source: str) -> str:
     return f' {reads} {more}' if reads else ''
 
 
+def gym_image(image: str | None, mode: str) -> str | None:
+    """The image that a build's gym runs in: *image*, or without one that of
+    ``DEEPGYM_CONTAINER_IMAGE`` with a *mode* that reads it.
+
+    Raises:
+        AgentRefusedError: If *image* has no name, or *mode* takes none.
+    """
+    if image is None and mode in ('docker', 'apple'):
+        return os.environ.get('DEEPGYM_CONTAINER_IMAGE') or None
+    if image == '':  # An unset variable of the person's, say.
+        raise AgentRefusedError('--image has no name')
+    if image and mode == 'local':
+        raise AgentRefusedError('--image needs a sandbox. --mode local runs a gym on this machine.')
+    return image
+
+
 def build(
     source: str,
     agent: AgentName,
@@ -102,8 +119,8 @@ def build(
     image: str | None = None,
 ) -> BuildRecord:
     """Create a fresh workspace, run the selected CLI and print the gym path and QA verdict. The
-    agent gets the words of *request*, or of the file it names. The gym runs in *image*, by default
-    in the one of ``DEEPGYM_CONTAINER_IMAGE`` with a *mode* that reads it.
+    agent gets the words of *request*, or of the file it names. The gym runs in *image* (see
+    :func:`gym_image`).
 
     The build keeps a record of itself as it runs, for the DeepGym UI to show, and returns it
     once the gate has reported.
@@ -118,12 +135,7 @@ def build(
         KeyboardInterrupt: If Ctrl-C stopped the build, before the CLI started or while it ran.
     """
     check_system()
-    if image is None and mode in ('docker', 'apple'):
-        image = os.environ.get('DEEPGYM_CONTAINER_IMAGE') or None
-    elif image == '':  # An unset variable of the person's, say.
-        raise AgentRefusedError('--image has no name')
-    elif image and mode == 'local':
-        raise AgentRefusedError('--image needs a sandbox. --mode local runs a gym on this machine.')
+    image = gym_image(image, mode)
     check_agent(agent, headless)
     validate_preview_mode(mode, unsafe_local_qa)  # Before the workspace exists.
     source = _source(source)
@@ -150,61 +162,75 @@ def build(
         unsafe_local_qa=unsafe_local_qa,
         request_file=asked.file if asked else None,
         image=image,
+        source_commit=head(repository(source)),
     ) as new:
-        log, envs = new.log, new.workspace / 'envs'
         if asked:
             (new.workspace / REQUEST_FILE).write_bytes(asked.words.encode())
             # A copy outside the agent's workspace, to start this build again.
             kept = new.home.parent / REQUEST_FILE
             kept.write_bytes(asked.words.encode())
-            log.update(request=str(kept))
-        repo = repository(source)
-        fix = repo is not None or github_repository(source) is not None
+            new.log.update(request=str(kept))
+        author_gym(new, limits)
+    return new.log.record
+
+
+def author_gym(build: Opened, limits: str) -> None:
+    """Let the agent of *build* write its gym, or go on with it, and check that. *limits* is what
+    :func:`~deepgym.factory.builder_start.check_ready` returned. :func:`build` says what is
+    raised."""
+    log, envs, source, asked = build.log, build.workspace / 'envs', build.source, build.log.record
+    mode, image = asked.mode, asked.image
+    repo = repository(source)
+    fix = repo is not None or github_repository(source) is not None
+    try:
         last_words = run_agent(
-            new,
+            build,
             lambda history: launch_prompt(
-                log.record.guide,
-                agent,
+                asked.guide,
+                asked.agent,
                 source,
                 mode,
                 history,
-                headless,
+                asked.headless,
                 limits,
-                requested=bool(asked),
+                requested=bool(asked.request),
             ),
-            source_history(repo, new.home.parent),
+            source_history(repo, build.home.parent),
             preview_channel(
-                new.workspace,
+                build.workspace,
                 mode,
-                unsafe_local_qa=unsafe_local_qa,
+                unsafe_local_qa=asked.unsafe_local_qa,
                 fix=fix,
                 repo=repo,
                 image=image,
             ),
         )
-        if image:
-            name_image(envs, image)
-        try:
-            gym, aside = only_gym(envs, new.scrub)
-        except SeveralGymsError as exc:
-            chosen = qa_command(f'{envs}/NAME', mode)
-            raise AgentStoppedError(str(exc), f'Next: choose one of them and run {chosen}') from exc
-        except ValueError as exc:
-            why = f'{exc}{_reading_note(agent, source)}'
-            raise AgentStoppedError(why, without_gym(log.record, last_words)) from exc
-        for name, why in aside.items():
-            print(f'Set aside: {name}: {why}')
-        log.update(gym=gym.name)
-        try:
-            check_delivered(
-                new,
-                gym.name,
-                lambda made: gate_build(
-                    made, mode, made.parent.parent / 'SOURCE.md', fix=fix, repo=repo, image=image
-                ),
-            )
-        finally:  # Behind the long table, and also if the gate could not run.
-            if delivered := log.record.gym_path:
-                note = Path(delivered).parent.parent / 'SOURCE.md'
-                print(f'\n{open_points(note, new.scrub, last_words)}')
-    return log.record
+    except KeyboardInterrupt:
+        if not why_not(log.record):
+            print(f'To go on with this build later: {again(log.record)}', file=sys.stderr)
+        raise
+    if image:
+        name_image(envs, image)
+    try:
+        gym, aside = only_gym(envs, build.scrub)
+    except SeveralGymsError as exc:
+        chosen = qa_command(f'{envs}/NAME', mode)
+        raise AgentStoppedError(str(exc), f'Next: choose one of them and run {chosen}') from exc
+    except ValueError as exc:
+        why = f'{exc}{_reading_note(asked.agent, source)}'
+        raise AgentStoppedError(why, without_gym(log.record, last_words)) from exc
+    for name, why in aside.items():
+        print(f'Set aside: {name}: {why}')
+    log.update(gym=gym.name)
+    try:
+        check_delivered(
+            build,
+            gym.name,
+            lambda made: gate_build(
+                made, mode, made.parent.parent / 'SOURCE.md', fix=fix, repo=repo, image=image
+            ),
+        )
+    finally:  # Behind the long table, and also if the gate could not run.
+        if delivered := log.record.gym_path:
+            note = Path(delivered).parent.parent / 'SOURCE.md'
+            print(f'\n{open_points(note, build.scrub, last_words)}')

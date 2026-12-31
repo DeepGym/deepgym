@@ -39,10 +39,14 @@ def write_atomically(
         temporary.unlink(missing_ok=True)
 
 
-def take_lock(fd: int) -> None:
+def take_lock(fd: int, *, wait: bool = True) -> None:
     """Lock the open file or folder *fd*, waiting while another process has it. The lock ends when
-    *fd* is closed, or with this process, however it ends. On Windows nothing is locked."""
+    *fd* is closed, or with this process, however it ends. On Windows nothing is locked.
+
+    Raises:
+        BlockingIOError: If another process has it and this one does not *wait*.
+    """
     if os.name == 'posix':
         import fcntl
 
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        fcntl.flock(fd, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)

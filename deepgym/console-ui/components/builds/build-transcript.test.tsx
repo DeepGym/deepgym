@@ -5,7 +5,7 @@ import { cleanup, render } from '@/test/dom';
 import { agentLabel } from './build';
 import { BuildTranscript } from './build-transcript';
 import { CRASHED, PASSED, RUNNING, recorded, UNRECORDED, withEvents } from './fixtures';
-import { assistant, item } from './samples/events';
+import { assistant, called, item } from './samples/events';
 import { page } from './test-kit';
 import type { BuildDetail, BuildStatus, RawEvent } from './types';
 
@@ -30,6 +30,23 @@ test('the working row shows only while the agent may still write', async () => {
   cleanup();
   await render(<BuildTranscript build={{ ...RUNNING, status: 'gate_passed' }} />);
   expect(page()).not.toContain(working);
+});
+
+test('a session that goes on after it ended shows the agent at work, and what was cut off before as over', async () => {
+  const begun = { type: 'system', subtype: 'init', model: 'claude-sonnet-5-6' };
+  const refused = { type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate.' };
+  const part = (id: string) => [begun, called(id, 'Bash', { command: `echo ${id}` })];
+  const events = [...part('one'), refused, { stdout: 'It goes on from here.' }, ...part('two')];
+  const shown = async (status: BuildStatus, ...more: RawEvent[]) => {
+    cleanup();
+    await render(<BuildTranscript build={{ ...withEvents(PASSED, [...events, ...more]), status }} />);
+    const marks = page().match(/no result|running/g);
+    return [marks, page().includes(`${agentLabel('claude')} is working`)];
+  };
+
+  expect(await shown('running')).toEqual([['no result', 'running'], true]);
+  expect(await shown('running', refused)).toEqual([['no result', 'no result'], false]);
+  expect(await shown('interrupted')).toEqual([['no result', 'no result'], false]);
 });
 
 test('a build that ran in a terminal says its session was not recorded, and how to record the next one', async () => {

@@ -5,8 +5,12 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from deepgym.sandboxes import PROVIDERS
+
+if TYPE_CHECKING:
+    from deepgym.factory.build_record import BuildRecord
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -21,9 +25,16 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         'you settled them with deepgym settle. The agent repairs it in a copy',
     )
     parser.add_argument(
+        '--resume',
+        type=Path,
+        metavar='WORKSPACE',
+        help='In place of a source: the workspace of a --headless build with Claude Code that was '
+        'stopped or left no gym. The agent goes on there. Takes no other option but --image and '
+        '--unsafe-local-qa: the rest stays as it was',
+    )
+    parser.add_argument(
         '--agent',
         metavar='{claude,codex}',  # The builder checks the name, to say why it refuses one.
-        required=True,
         help='Installed coding CLI to launch: Claude Code, or Codex with --headless',
     )
     parser.add_argument(
@@ -46,7 +57,6 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--mode',
         choices=['local', 'daytona', *PROVIDERS],
-        default='docker',
         help='QA backend (default: docker). local runs the authored verifier on this machine.',
     )
     parser.add_argument(
@@ -72,7 +82,11 @@ def run(args: argparse.Namespace) -> None:
     from deepgym.factory.builder_gate import GateNotRunError
 
     try:
-        if args.repair is not None:
+        if args.resume is not None:
+            record = _resume(args)
+        elif args.agent is None:
+            raise ValueError('Give --agent claude or --agent codex')
+        elif args.repair is not None:
             record = cli_repair.run(args)
         elif args.source is None:
             raise ValueError('Give a source, or a gym with --repair')
@@ -82,7 +96,7 @@ def run(args: argparse.Namespace) -> None:
                 args.agent,
                 args.out,
                 headless=args.headless,
-                mode=args.mode,
+                mode=args.mode or 'docker',
                 unsafe_local_qa=args.unsafe_local_qa,
                 request=args.request,
                 image=args.image,
@@ -94,3 +108,14 @@ def run(args: argparse.Namespace) -> None:
     print(f'\n{ending(record)}')
     if record.exit_code:
         sys.exit(record.exit_code)
+
+
+def _resume(args: argparse.Namespace) -> BuildRecord:
+    """Let the build go on that *args* name."""
+    from deepgym.factory.builder_resume import resume
+
+    own = ('source', 'repair', 'agent', 'headless', 'out', 'request', 'mode')
+    if given := [name for name in own if getattr(args, name) not in (None, False)]:
+        named = ', '.join('the source' if name == 'source' else f'--{name}' for name in given)
+        raise ValueError(f'--resume goes on with a build as it was asked for: leave out {named}')
+    return resume(args.resume, unsafe_local_qa=args.unsafe_local_qa, image=args.image)

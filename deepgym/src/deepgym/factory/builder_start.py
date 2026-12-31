@@ -46,6 +46,7 @@ UNSAFE_LOCAL_QA = (
     "multi-turn gym) runs on this machine as your user, outside the agent's sandbox. It can read "
     'and change your files, your logins included.'
 )
+TO_WATCH = 'To watch it, run deepgym console in another terminal.'
 _LABELS: dict[AgentName, str] = {'claude': 'Claude Code', 'codex': 'Codex'}
 _INSTALL: dict[AgentName, str] = {
     # npm 12 runs no install script unasked, and Claude Code's puts the program in place.
@@ -250,7 +251,8 @@ def check_claude(banner: str) -> None:
 
 def _elsewhere(mode: str) -> str:
     """The other places to check the gym, as the end of a sentence."""
-    return f'check it elsewhere: {", or ".join(w for w in _PLACES if f"--mode {mode}" not in w)}.'
+    others = (place for place in _PLACES if f'--mode {mode}' not in place)
+    return f'start a build that checks it elsewhere: {", or ".join(others)}.'
 
 
 def check_claude_sandbox() -> None:
@@ -293,10 +295,7 @@ def start_note(
     if headless:
         # Claude Code names the model once it runs (see Session). No event of Codex does.
         model = ', with its default model' if agent == 'codex' else ''
-        return (
-            f'{limits}{label} {does} now, on its own{model}. {took} To watch it, run '
-            'deepgym console in another terminal.'
-        )
+        return f'{limits}{label} {does} now, on its own{model}. {took} {TO_WATCH}'
     host = urlsplit(source).hostname
     network = f'reach only {host}' if host else 'reach no network'
     return (

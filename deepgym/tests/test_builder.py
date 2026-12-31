@@ -306,7 +306,8 @@ def test_build(
         assert record.status == ('agent_crashed' if kind == 'crash' else 'agent_stopped')
         assert (f'Error: {record.error}' in err) == (kind == 'crash') and record.error in err
         assert record.gym is None and record.report is None
-        again = shlex.join(['deepgym', 'build', str(source), '--agent', agent])
+        command = shlex.join(['deepgym', 'build', str(source), '--agent', agent])
+        again = f'DEEPGYM_BUILDS_DIR={builds_dir} {command}'
         check = f'choose one of them and run deepgym qa {workspace}/envs/NAME --mutants'
         last = {
             'crash': f'Next: {again} ',

@@ -50,7 +50,7 @@ def run(args: argparse.Namespace) -> BuildRecord:
         args.agent,
         args.out,
         headless=args.headless,
-        mode=args.mode,
+        mode=args.mode or 'docker',
         unsafe_local_qa=args.unsafe_local_qa,
         bring=bring,
     )

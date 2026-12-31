@@ -129,8 +129,10 @@ function Row({ row, over, build }: { row: SessionEvent; over: boolean; build: Bu
 /** The rows of a recorded session and, while the agent may still write, a working row the page follows. */
 function Rows({ build, events }: { build: BuildDetail; events: RawEvent[] }) {
   const rows = sessionEvents(events);
+  // A build can go on after its session ended. The CLI then starts again, and what came before is over.
+  const begun = rows.findLastIndex((row) => row.kind === 'start');
   // The agent may still write: the build runs and the CLI has not said the session is over.
-  const live = isBuilding(build) && !rows.some((row) => row.kind === 'end');
+  const live = isBuilding(build) && !rows.some((row, index) => row.kind === 'end' && index > begun);
   const end = useFollowEnd(live);
 
   return (
@@ -138,7 +140,7 @@ function Rows({ build, events }: { build: BuildDetail; events: RawEvent[] }) {
       {rows.length === 0 && <EmptyState title={live ? WAITING : 'The agent wrote nothing to its output'} />}
       {/* ponytail: each poll reads every event again. Window the list if sessions reach thousands of rows. */}
       {rows.map((row, index) => (
-        <Row key={index} row={row} over={!live} build={build} />
+        <Row key={index} row={row} over={!live || index < begun} build={build} />
       ))}
       {live && rows.length > 0 && (
         <div>

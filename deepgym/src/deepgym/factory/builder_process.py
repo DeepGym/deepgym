@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from pathlib import Path
 
@@ -46,6 +46,30 @@ def _stop_signals(headless: bool) -> list[signal.Signals]:
             signal.SIGQUIT: signal.SIG_DFL,
         }
     return [stop for stop, default in defaults.items() if signal.getsignal(stop) is default]
+
+
+def left_cli(home: Path) -> int | None:
+    """The process of a headless Claude Code whose *home* this is and whose build is gone, None if
+    there is none. A build that was killed (SIGKILL) could not end it, and it works on alone. Its
+    settings name a file in that home (see
+    :func:`~deepgym.factory.builder_reads.unreadable_paths`)."""
+    own = f'/{home.parent.name}/{home.name}/'
+    commands = (pid for pid, args in _running() if '--output-format' in args and own in args)
+    return next(commands, None)
+
+
+def _running() -> Iterator[tuple[int, str]]:
+    """The number of each process that runs here, with its command line."""
+    if os.path.exists('/proc/self/cmdline'):  # On Linux, where many images have no ps.
+        for told in Path('/proc').glob('[0-9]*/cmdline'):
+            with contextlib.suppress(OSError):  # It has just ended.
+                yield int(told.parent.name), told.read_text('utf-8', 'replace')
+        return
+    argv = ['ps', '-axww', '-o', 'pid=,args=']
+    listed = subprocess.run(argv, capture_output=True, encoding='utf-8', errors='replace')
+    for line in listed.stdout.splitlines():
+        pid, _, args = line.strip().partition(' ')
+        yield int(pid), args
 
 
 def run_cli(

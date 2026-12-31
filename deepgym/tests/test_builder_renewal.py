@@ -221,7 +221,7 @@ def test_a_refused_login_ends_the_build_when_there_is_no_other_one(
     assert claude.logins == used
     error = str(ended.value)
     assert error.startswith(f'claude exited with code 1. QA did not run. It said: {_SAID} It sig')
-    assert 'start `claude`, which renews it or asks you to sign in, and run the comm' in error
+    assert 'first start `claude`, which renews it or asks you to sign in. For long' in error
     assert error.endswith(f' What it wrote is in {claude.home / "out"}.')
     (record,) = load_builds(builds_dir)
     assert record.status == 'agent_crashed'

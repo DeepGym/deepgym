@@ -83,6 +83,16 @@ def repository(source: str) -> Path | None:
     return next((folder for folder in folders if (folder / '.git').exists()), None)
 
 
+def head(repo: Path | None) -> str | None:
+    """The id of the commit that the Git repository *repo* is at, None if there is none."""
+    if repo is None:
+        return None
+    try:
+        return read_git(repo, 'rev-parse', '--verify', 'HEAD').decode().strip()
+    except ValueError:
+        return None
+
+
 def _own_safe_directories() -> bytes:
     """A git config with the person's own ``safe.directory`` entries and none of their other
     settings: which repositories of another user git may read is for them to say.

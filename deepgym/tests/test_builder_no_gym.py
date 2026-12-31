@@ -72,7 +72,8 @@ def test_a_build_without_a_gym_repeats_what_the_agent_said_last(
     # The same command alone would end there again, unless a person ended the session early.
     first = 'Next: if the agent gave a reason, settle that first, or the build ends there again. '
     assert following.startswith(said + first)
-    assert following.splitlines()[-1].startswith(f'Then: deepgym build {source} --agent {agent} ')
+    then = f'Then: DEEPGYM_BUILDS_DIR={builds_dir} deepgym build {source} --agent {agent} '
+    assert following.splitlines()[-1].startswith(then)
     (record,) = load_builds(builds_dir)
     # The app shows the session itself, with what the agent said last, below this reason.
     assert (record.status, record.error) == ('agent_stopped', reason)

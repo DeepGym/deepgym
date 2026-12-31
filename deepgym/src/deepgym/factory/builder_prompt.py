@@ -67,6 +67,21 @@ def launch_prompt(
     return prompt if headless else prompt + _LAST_WORDS
 
 
+def resume_prompt(history: Path | None, commit: str | None) -> str:
+    """What an agent whose build was stopped is told when it goes on. The *history* of its source
+    lies in a new place then. If the source is no longer at the *commit* that it was at, that is
+    given."""
+    stay = (
+        f' The source has changed since: it was at commit {commit} when this build began, and HEAD '
+        'is another one now. Stay with the first: a file in the source folder may be newer.'
+    )
+    return (
+        'This build was stopped, and it goes on now in the same workspace. Files may have changed '
+        'there meanwhile. Go on where you stopped. If something was missing then, look again '
+        f'whether it is there.{stay if commit else ""}{git_prompt(history, remote=False)}'
+    )
+
+
 def repair_prompt(guide: str, agent: AgentName, gym: str, mode: str, headless: bool) -> str:
     """The prompt that starts the *agent* on the repair of the gym *gym* in its workspace, where the
     file *guide* says how a gym is made."""

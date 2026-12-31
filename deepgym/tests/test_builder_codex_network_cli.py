@@ -163,4 +163,4 @@ def test_a_build_that_needed_more_than_reading_says_so_at_its_end(
     more = 'If the gym needs more, download the source yourself and give the build the folder.'
     assert reason.endswith(f' {reads_only(source)} {more}')
     assert last_said == 'The agent said last: Done.'
-    assert following[-1].startswith(f'Then: deepgym build {source} --agent codex ')
+    assert f' deepgym build {source} --agent codex ' in following[-1]

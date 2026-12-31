@@ -7,6 +7,7 @@ import shlex
 import shutil
 from pathlib import Path
 
+from deepgym.factory.build_again import again
 from deepgym.factory.build_record import BuildRecord
 from deepgym.factory.builder_gate import EVIDENCE_CHECK
 from deepgym.models import MultiTurnEnvironment
@@ -45,7 +46,7 @@ def ending(record: BuildRecord) -> str:
     report, gym = record.report, record.gym_path or ''
     if report is None:
         if not gym:
-            return f'Next: {_again(record)}'
+            return f'Next: {again(record)}'
         check = ', check the repaired copy' if record.repair else ''
         return f'Next, once that works{check}: {qa_command(gym, record.mode)}'
     if report.passed:
@@ -67,17 +68,17 @@ def ending(record: BuildRecord) -> str:
         mode = 'e2b'
     else:
         mode = record.mode if judge_stays_offline(record.mode) else 'docker'
-    again = qa_command(gym, mode)
+    qa = qa_command(gym, mode)
     if stopped.name in _CHECK_ONLY:
-        again = f'{shlex.join(["deepgym", "check", gym, "--mode", mode])} && {again}'
+        qa = f'{shlex.join(["deepgym", "check", gym, "--mode", mode])} && {qa}'
     kept = f' {_kept(record)}\n{_READ_FIRST}' if record.repair else '\n'
     if report.status == 'fail':
         held = CHECK_WORDS.get(stopped.name, stopped.details)
         first = _NOT_THE_GYM.get(stopped.name, 'correct the gym')
-        follows = f'{first}, then run {again}'
+        follows = f'{first}, then run {qa}'
         if record.repair:
             by_hand = 'Or correct the repaired copy yourself until this passes'
-            follows = f'{_again(record)}\n{by_hand}: {again}'
+            follows = f'{again(record)}\n{by_hand}: {qa}'
         return (
             f'Gate failed: {report.environment}. This does not hold: {held} ({stopped.name}, '
             f'details above).{kept}Next: {follows}'
@@ -87,13 +88,13 @@ def ending(record: BuildRecord) -> str:
     else:
         why = _why(stopped)
         first = _FIRST.get(stopped.name, '')
-    return f'Gate inconclusive: {report.environment}. {why}{kept}Next: {first}{again}'
+    return f'Gate inconclusive: {report.environment}. {why}{kept}Next: {first}{qa}'
 
 
 def unchecked(record: BuildRecord, gym: str) -> str:
     """The last lines of the build *record* whose *gym* could not be checked at all."""
     if record.repair:  # It can still hold what no repair may change.
-        return f'{_kept(record)}\nNext: {_again(record)}'
+        return f'{_kept(record)}\nNext: {again(record)}'
     return f'Next: correct the gym, then run {qa_command(gym, record.mode)}'
 
 
@@ -201,18 +202,9 @@ def qa_command(gym: str, mode: str) -> str:
 
 def without_gym(record: BuildRecord, last_words: str) -> str:
     """The last lines of the build *record* whose session ended by itself without a gym: what the
-    agent said last, if a headless one did, and what comes before the same command again."""
+    agent said last, if a headless one did, and what comes before it goes on or starts again."""
     said = f'The agent said last: {last_words}\n' if last_words else ''
     return (
         f'{said}Next: if the agent gave a reason, settle that first, or the build ends there '
-        f'again. Where a missing package has to go: {_PACKAGES_PAGE}\nThen: {_again(record)}'
+        f'again. Where a missing package has to go: {_PACKAGES_PAGE}\nThen: {again(record)}'
     )
-
-
-def _again(record: BuildRecord) -> str:
-    """How to start the build *record* again."""
-    if record.source_redacted:  # The record does not hold the source as it was typed.
-        return 'run the same command again'
-    # The person's own file, which they may have corrected since, and not the copy of its old words.
-    again = record.model_copy(update={'request': record.request_file or record.request})
-    return shlex.join(['deepgym', *again.arguments(headless=record.headless)])

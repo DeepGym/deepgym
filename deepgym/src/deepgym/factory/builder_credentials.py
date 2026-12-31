@@ -96,8 +96,8 @@ _VERTEX = (
 )
 _RENEW_CLAUDE = (
     "It signed in with a copy of this machine's Claude Code login, which it cannot renew. If that "
-    'login was refused, it has expired, or it was renewed or revoked meanwhile: start `claude`, '
-    'which renews it or asks you to sign in, and run the command again. For long sessions, set '
+    'login was refused, it has expired, or it was renewed or revoked meanwhile: first start '
+    '`claude`, which renews it or asks you to sign in. For long sessions, set '
     'CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, or ANTHROPIC_API_KEY.'
 )
 _RENEW_CODEX = (

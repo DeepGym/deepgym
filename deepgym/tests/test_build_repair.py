@@ -180,7 +180,7 @@ def test_a_repair_that_does_not_help_or_does_harm_does_not_count(
         f'(repair, details above). Your gym is as it was: {gym}\nFirst read what the agent' in out
     )
     follows, by_hand = out.splitlines()[-2:]
-    assert follows.startswith(f'Next: deepgym build --repair {gym} --agent claude --headless ')
+    assert f' deepgym build --repair {gym} --agent claude --headless ' in follows
     until = 'Or correct the repaired copy yourself until this passes: deepgym '
     assert by_hand.startswith(f'{until}qa ')
     assert content_hashes(gym) == before
@@ -199,7 +199,8 @@ def test_a_copy_that_cannot_be_checked_is_no_repaired_gym(
 
     err = capsys.readouterr().err
     assert '\nError: metadata.json is not valid JSON: ' in err
-    assert f'\nYour gym is as it was: {gym}\nNext: deepgym build --repair {gym} ' in err
+    assert f'\nYour gym is as it was: {gym}\nNext: ' in err
+    assert f' deepgym build --repair {gym} ' in err.splitlines()[-1]
 
 
 @pytest.mark.parametrize(

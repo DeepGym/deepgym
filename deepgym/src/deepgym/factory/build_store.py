@@ -79,6 +79,12 @@ def build_file(directory: Path, build_id: str, suffix: str) -> Path:
     return directory / f'{build_id}{suffix}'
 
 
+def agent_home(directory: Path, build_id: str) -> Path:
+    """The home of a build's agent CLI. It keeps its settings, login state and transcripts there,
+    apart from the host's."""
+    return build_file(directory, build_id, '') / 'home'
+
+
 _EVENT = TypeAdapter(dict[str, JsonValue], config=ConfigDict(allow_inf_nan=False))
 """What a line must be to count as an event: a JSON object any reader can be sent."""
 
@@ -105,14 +111,20 @@ def _line(event: JsonValue) -> str:
     return json.dumps(event, separators=(',', ':')) + '\n'
 
 
-def _hold(path: Path) -> int:
-    """Create *path* and lock it until this process closes it or ends.
+def _hold(path: Path, *, again: bool) -> int:
+    """Create *path*, or open that of a build that runs *again*, and lock it until this process
+    closes it or ends.
 
     Raises:
-        FileExistsError: If *path* exists: another build has its id.
+        FileExistsError: If a new *path* exists: another build has its id.
+        BlockingIOError: If another process has locked it.
     """
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    take_lock(fd)  # Windows has none: a build ends at its launch there (run_cli), record written.
+    fd = os.open(path, os.O_WRONLY | (0 if again else os.O_CREAT | os.O_EXCL), 0o600)
+    try:
+        take_lock(fd, wait=False)  # Windows has none: a build ends at its launch there (run_cli).
+    except OSError:
+        os.close(fd)
+        raise
     return fd
 
 
@@ -155,22 +167,27 @@ class BuildLog:
         self._live = True
 
     @classmethod
-    def start(cls, record: BuildRecord, scrub: Scrub) -> BuildLog:
+    def start(cls, record: BuildRecord, scrub: Scrub, *, again: bool = False) -> BuildLog:
         """Lock and write *record* in :func:`builds_dir`, before the agent starts. *scrub* is
-        the build's redaction, which the session and the authoring trace use too.
+        the build's redaction, which the session and the authoring trace use too. A build that
+        runs *again* has its record there already.
 
         Raises:
-            ValueError: If the record cannot be written, or its id is taken.
+            ValueError: If the record cannot be written, or its id is taken, or if the build that
+                shall run *again* still does.
         """
         directory = builds_dir()
         try:
             directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-            log = cls(record, directory, _hold(build_file(directory, record.id, '.lock')), scrub)
+            lock = _hold(build_file(directory, record.id, '.lock'), again=again)
+            log = cls(record, directory, lock, scrub)
             try:
                 log._save()
             except OSError:
                 os.close(log._lock)
                 raise
+        except BlockingIOError as exc:
+            raise ValueError(f'The build in {record.workspace} still runs') from exc
         except OSError as exc:
             raise ValueError(f'Cannot write the build record in {directory}: {exc}') from exc
         return log
@@ -190,15 +207,18 @@ class BuildLog:
         os.close(self._lock)
 
     def agent_home(self) -> Path:
-        """Create the build's own folder and a new, empty home in it for the agent CLI.
-
-        The CLI keeps its settings, login state and transcripts there, apart from the host's.
-        """
-        folder = build_file(self._directory, self.record.id, '')
-        folder.mkdir(mode=0o700)
-        home = folder / 'home'
+        """Create the build's own folder and a new, empty home in it for the agent CLI."""
+        home = agent_home(self._directory, self.record.id)
+        home.parent.mkdir(mode=0o700)
         home.mkdir(mode=0o700)
         return home
+
+    def earlier(self) -> list[dict[str, JsonValue]]:
+        """Return the session that a build which runs again has so far. A last line that is not
+        whole, as after a loss of power, goes from its file too."""
+        events = read_events(self._directory, self.record.id)
+        self._write(lambda: self._keep(events))
+        return events
 
     def update(self, **changes: str) -> None:
         """Change fields of the record and write it."""
@@ -216,10 +236,9 @@ class BuildLog:
 
     def session(self, events: Sequence[JsonValue]) -> None:
         """Replace the session with *events*, the whole stream redacted as one. It is final."""
-        path = build_file(self._directory, self.record.id, '.jsonl')
         with self._session:
             self._live = False
-            self._write(lambda: write_atomically(path, ''.join(map(_line, events))))
+            self._write(lambda: self._keep(events))
 
     def failed(self, error: Exception) -> None:
         """Say on stderr, the first time only, that the record is missing something."""
@@ -235,6 +254,10 @@ class BuildLog:
         stored = self.record.redacted(self._scrub).model_dump(mode='json')
         text = json.dumps(stored, indent=2) + '\n'
         write_atomically(build_file(self._directory, self.record.id, '.json'), text)
+
+    def _keep(self, events: Sequence[JsonValue]) -> None:
+        path = build_file(self._directory, self.record.id, '.jsonl')
+        write_atomically(path, ''.join(map(_line, events)))
 
     def _append(self, event: JsonValue) -> None:
         path = build_file(self._directory, self.record.id, '.jsonl')

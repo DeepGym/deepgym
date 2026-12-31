@@ -3,16 +3,27 @@ workspace, run the agent's CLI in it, and check the gym that it leaves."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
+from shutil import rmtree
 from subprocess import CompletedProcess
 
+from pydantic import JsonValue
+
+from deepgym.factory.build_again import moved_from, session_id
 from deepgym.factory.build_ending import ending, unchecked
 from deepgym.factory.build_record import BadGymError, BuildRecord, NoGymError
-from deepgym.factory.build_store import BuildLog, builds_dir, new_build_id, remove_left_folders
+from deepgym.factory.build_store import (
+    BuildLog,
+    agent_home,
+    builds_dir,
+    new_build_id,
+    remove_left_folders,
+)
 from deepgym.factory.builder_credentials import (
     HostCredential,
     authoring_env,
@@ -22,14 +33,16 @@ from deepgym.factory.builder_credentials import (
 )
 from deepgym.factory.builder_gate import GateNotRunError, deliver
 from deepgym.factory.builder_git import HISTORY, HISTORY_ENV
+from deepgym.factory.builder_preview import PREVIEW_DIR
 from deepgym.factory.builder_process import run_cli
+from deepgym.factory.builder_prompt import resume_prompt
 from deepgym.factory.builder_reads import (
     mounted,
     python_folders,
     readable_paths,
     unreadable_paths,
 )
-from deepgym.factory.builder_renewal import run_through_renewals
+from deepgym.factory.builder_renewal import go_on, run_through_renewals
 from deepgym.factory.builder_sandbox import AgentName, sandbox_args
 from deepgym.factory.builder_session import Session
 from deepgym.factory.builder_temp import claude_temp
@@ -42,6 +55,7 @@ from deepgym.registry import load_environment_dir
 from deepgym.traces.schema import environment_sha256
 
 _GUIDE = Path(__file__).with_name('authoring.md')
+_STOPPED = 'The build was stopped, and it goes on from here.'
 
 
 @dataclass(frozen=True)
@@ -61,6 +75,8 @@ class Opened:
     """What nobody may read in what is kept of the session, the login first."""
     scrub: Scrub
     """Takes the *secrets* of the moment out of it."""
+    earlier: Sequence[dict[str, JsonValue]] = ()
+    """What its CLI printed before the build ended without a gym, if it goes on now."""
 
     @property
     def workspace(self) -> Path:
@@ -106,14 +122,31 @@ def opened(
         yield Opened(log, source, guide, log.agent_home(), cli, secrets, scrub)
 
 
+@contextmanager
+def reopened(record: BuildRecord, cli: tuple[str, HostCredential]) -> Iterator[Opened]:
+    """Open the build *record* again, which has ended: as :func:`opened` yields a new one, with the
+    workspace and the home of its CLI as they were left. An ``envs/`` that is gone is made anew."""
+    remove_left_logins()
+    remove_left_folders(builds_dir(), f'{HISTORY}*')
+    # Not read from the workspace, where the agent may have put a link in its place.
+    guide = _GUIDE.read_text(encoding='utf-8')
+    secrets = set(cli[1].secrets)
+    scrub = trace_scrubber(record.source, secrets)
+    with BuildLog.start(record.goes_on(), scrub, again=True) as log:
+        rmtree(Path(record.workspace, PREVIEW_DIR), ignore_errors=True)  # Each run makes its own.
+        Path(record.workspace, 'envs').mkdir(exist_ok=True)
+        home = agent_home(builds_dir(), record.id)
+        yield Opened(log, record.source, guide, home, cli, secrets, scrub, log.earlier())
+
+
 def run_agent(
     build: Opened,
     prompt: Callable[[Path | None], str],
     history: AbstractContextManager[Path | None],
     channel: AbstractContextManager[str],
 ) -> str:
-    """Run the CLI of *build* in its workspace until it ends. Return what the agent said last, ''
-    for one in a terminal.
+    """Run the CLI of *build* in its workspace until it ends, in its session if it goes on. Return
+    what the agent said last, '' for one in a terminal.
 
     Args:
         build: The build. Its record says which agent runs, and how.
@@ -129,7 +162,7 @@ def run_agent(
     log, home, workspace, (binary, credential) = build.log, build.home, build.workspace, build.cli
     agent, headless = log.record.agent, log.record.headless
     child_env = authoring_env(agent, workspace, home, credential.env, binary)
-    session = Session(log, build.scrub) if headless else None
+    session = Session(log, build.scrub, build.earlier) if headless else None
     with (
         history as past,
         channel as place,
@@ -175,10 +208,15 @@ def run_agent(
             )
 
         started = datetime.now(timezone.utc)
+        start = partial(run, words)
+        if session and build.earlier:
+            begun = session_id(build.earlier)
+            told = resume_prompt(past, moved_from(log.record))
+            start = partial(go_on, run, begun, told, _STOPPED, session.line)
         if session and credential.renew:
-            result = run_through_renewals(run, words, child_env, build.secrets, session.line)
+            result = run_through_renewals(start, run, child_env, build.secrets, session.line)
         else:
-            result = run(words)
+            result = start()
     if session:
         session.store(result, started, words, build.source, build.guide)
     if result.returncode in INTERRUPTED_EXITS:

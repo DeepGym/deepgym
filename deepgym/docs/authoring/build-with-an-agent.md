@@ -94,7 +94,7 @@ A build takes one gym. To give one up, the agent writes the reason into the firs
 checks the other one. If the agent leaves several and sets none aside, the build ends without
 QA and says how to check the one you choose.
 If the agent leaves no gym, the build says so. A `--headless` one repeats what the agent said
-last.
+last, and can [go on](#go-on-with-a-build-that-ended-early) once that is settled.
 A multi-turn gym whose solver writes code gets a verdict only with `--mode e2b`.
 Its grader needs a judge that stays offline and a separate user for that code. Of the
 sandboxes DeepGym starts by default, only E2B's has both. With `docker`, `modal` or `local`,
@@ -194,8 +194,8 @@ after failure.
 Stopping a `--headless` build stops its agent. Ctrl-C, SIGTERM, SIGHUP (a closed terminal) and
 SIGQUIT each kill the CLI's process group and end the command with exit code 130. A signal
 the command was started to ignore stays ignored: a build under `nohup` goes on when its
-terminal closes. SIGKILL gives the command no chance to stop its CLI, which then keeps
-running until you stop it. An interactive CLI holds the terminal, so Ctrl-C and a quit reach
+terminal closes. SIGKILL gives the command no chance to stop its CLI, which then works on alone
+until it is done or you end it. An interactive CLI holds the terminal, so Ctrl-C and a quit reach
 it directly. When you close its terminal, the build stops the CLI and removes its temporary
 folders, as a headless one does. SIGTERM to the command of an interactive build still ends
 the command and leaves its CLI running.
@@ -293,8 +293,9 @@ python -c "import dateutil"
 docker run --rm my-packages python -c "import dateutil"
 ```
 
-If a package is missing, the guide tells the agent to stop and to name it. Install it and start
-the build again. If a gym was written all the same, the gate fails with a line such as:
+If a package is missing, the guide tells the agent to stop and to name it. Install it, or make an
+image that has it, and [let the build go on](#go-on-with-a-build-that-ended-early). If a gym was
+written all the same, the gate fails with a line such as:
 
 ```text
 month_ends: packages_installed: the gym's code imports what is neither in the gym nor installed where it runs: dateutil. Install the package that brings it, in a version that does, but not the project
@@ -340,8 +341,45 @@ Without it the agent chooses the task, writes that sentence itself, and says so 
 
 Before the CLI starts, the builder says how many words it read, from where, and how they begin. It
 puts them into the workspace as `REQUEST.md`, and a copy into the
-[build record](#the-build-record). "Run again" in the DeepGym UI starts from that copy. The command
-that a build without a gym prints at its end names your own file, with what it holds by then.
+[build record](#the-build-record). "Run again" in the DeepGym UI starts from that copy. If a build
+ends without a gym and cannot go on, the command that it prints names your own file, with what it
+holds by then.
+
+### Go on with a build that ended early
+
+A `--headless` build with Claude Code that ended without a gym can go on where it stopped. As it ends,
+it prints the command for that, with its workspace. It names that folder at its start too:
+
+```sh
+deepgym build --resume ./deepgym-build-XXXX
+```
+
+If you set `DEEPGYM_BUILDS_DIR` for the build, the command that it prints sets it again: a build is
+found by its [record](#the-build-record) in that folder.
+
+The agent goes on in the same session, so it knows what it has read and written. Use this when
+
+- you stopped the build with Ctrl-C, or it was killed,
+- its login was refused, and you have started `claude` since, which renews it or asks you to sign in,
+- your account had reached a limit, and that is over,
+- the agent stopped because something was missing, such as a package, and it is there now.
+
+The first lines say what the build is made from and where its gym is checked, as you asked for it at
+the start. Of that you can change one thing: `--image NAME` takes the place of the image, after the
+build has tried it. A build with `--mode local` asks for `--unsafe-local-qa` again.
+
+**What you change in the workspace before that is kept,** and the gate checks it like the rest.
+
+If the source is a Git repository and is at another commit by now, the build says so and tells the
+agent to stay with the first one. It does not notice other changes of the source: files that nobody
+has committed, or a folder without Git.
+
+If the command was killed (SIGKILL), its Claude Code works on alone. `--resume` then names its
+process: wait until that has ended, or end it. What it did alone is in the workspace, and not in the
+[build record](#the-build-record) or the trace.
+
+A build in a terminal, one with Codex, a repair, and a build that was stopped before its agent had done
+anything cannot go on. `--resume` then names the command that starts them again.
 
 ### Agent sandbox
 
@@ -598,7 +636,8 @@ A stored login is passed
 as its current access token, which the build's Claude Code cannot renew. When your own Claude
 Code renews it meanwhile, a `--headless` build goes on with the new one where it stopped. A
 build in a terminal then stops with an authentication error, and so does any build whose login
-expires while nothing renews it. For a long build, set
+expires while nothing renews it. A headless one can still
+[go on](#go-on-with-a-build-that-ended-early) after that. For a long build, set
 `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or an API key. In a terminal, Claude Code
 starts as on a first run, so it asks you to choose a theme and, if `ANTHROPIC_API_KEY` is set,
 whether to use it. Choose Yes: No is marked. Its security notes then wait for Enter.
@@ -722,8 +761,8 @@ access to your files and credentials. Use this option only with trusted code.
 In headless mode, DeepGym saves the CLI's stdout events as an ungraded authoring trace.
 Open it with "Open session trace" on the build's page in the DeepGym UI; the list of
 traces leaves it out. If the login was renewed meanwhile, a line there says so in place of the
-refused request. The last row, "Session ended", then gives the turns, time and tokens since that
-line, and the cost of the whole session.
+refused request. A line also says where the build went on with `--resume`. The last row, "Session
+ended", then gives the turns, time and tokens since that line, and the cost of the whole session.
 Events can contain source data and tool output. DeepGym redacts
 the supplied key, including its base64, hex and percent-encoded forms and copies split
 over lines or strings, and the source URL's query and fragment. It also redacts values
@@ -771,7 +810,8 @@ as it goes on: the source, agent and mode, the workspace, the gym the agent left
 the gate checked and the gate's report. A headless build also keeps the CLI's stdout events
 there as they arrive. The folder `<id>/` beside the record holds the CLI's own home for that
 build (see [Agent home](#agent-home)), the words of its [request](#the-request) and, while the
-CLI runs, the copy of the source's Git history.
+CLI runs, the copy of the source's Git history. A build that goes on with `--resume` goes on in its
+record too, which says `running` again and keeps the time of the first start.
 
 | Status | Meaning | Exit code |
 |---|---|---|

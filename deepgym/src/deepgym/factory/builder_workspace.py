@@ -30,14 +30,14 @@ def check_out(source: str, out: Path) -> Path:
         ValueError: If it is in the source, or something is there already.
     """
     workspace = out.expanduser().absolute()
-    if (local := _local(source)) and workspace.resolve().is_relative_to(local):
+    if (local := local_path(source)) and workspace.resolve().is_relative_to(local):
         raise ValueError(f'--out must be outside {local}. Choose a new sibling directory.')
     if os.path.lexists(workspace):
         raise ValueError(_NO_WORKSPACE.format(workspace))
     return workspace
 
 
-def _local(source: str) -> Path | None:
+def local_path(source: str) -> Path | None:
     """The path of a *source* on this machine, or None for a URL."""
     return None if urlsplit(source).scheme in {'http', 'https'} else Path(source)
 
@@ -46,7 +46,7 @@ def new_workspace(source: str, out: Path | None) -> Path:
     """Create an empty workspace outside the source, including when the source is cwd."""
     parent = Path.cwd()
     if out is None:
-        if (local := _local(source)) and parent.is_relative_to(local):
+        if (local := local_path(source)) and parent.is_relative_to(local):
             parent = local.parent
             if parent == local:
                 raise ValueError('Choose a source below the filesystem root or on another volume.')

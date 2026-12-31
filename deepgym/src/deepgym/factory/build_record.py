@@ -122,6 +122,8 @@ class BuildRecord(BaseModel):
     """The person's own file that those words came from, if they gave one."""
     image: str | None = None
     """The image that the gym runs in, given as ``--image`` or in ``DEEPGYM_CONTAINER_IMAGE``."""
+    source_commit: str | None = None
+    """The commit that the Git repository of the source was at as the build began, if it has one."""
     guide: str
     """The file at the top of the workspace that the builder wrote for the agent."""
     workspace: str
@@ -162,6 +164,11 @@ class BuildRecord(BaseModel):
             flags += ['--image', self.image]
         source = ['--repair', self.source] if self.repair else [self.source]
         return ['build', *source, '--agent', self.agent, *flags]
+
+    def goes_on(self) -> BuildRecord:
+        """Return this record of a build that has ended as one that runs again."""
+        ended = ('finished_at', 'exit_code', 'error', 'gym')
+        return self.model_copy(update={'status': 'running', **dict.fromkeys(ended)})
 
     def gated(self, report: QAReport, environment_sha256: str | None, at: datetime) -> BuildRecord:
         """Return this record ended by the gate's *report* on the gym with that hash."""

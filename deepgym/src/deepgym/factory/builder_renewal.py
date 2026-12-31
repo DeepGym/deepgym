@@ -1,9 +1,9 @@
-"""Go on with a headless build after this machine's Claude Code has renewed the login that the build
-has a copy of.
+"""Go on in the session of a headless build whose Claude Code has ended. The build does so by itself
+when this machine's Claude Code has renewed the login that it has a copy of.
 
-The model API then refuses the copy, and the build's Claude Code ends. Its session is still in the
-build's home: started there again with the new token and ``--resume``, it goes on after the last
-result it got, under the same id (seen with Claude Code 2.1.352 and 2.1.358).
+The model API then refuses the copy. The session is still in the build's home: started there again
+with ``--resume``, and with the new token, it goes on after the last result it got, under the same
+id (seen with Claude Code 2.1.352 and 2.1.358).
 """
 
 from __future__ import annotations
@@ -16,13 +16,32 @@ from deepgym.factory.build_store import session_events
 from deepgym.factory.builder_session import REFUSED, is_refusal
 
 _TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN'
-_NOTE = "Claude Code's login was renewed on this machine. The build goes on with the new one.\n"
+_NOTE = "Claude Code's login was renewed on this machine. The build goes on with the new one."
 _GO_ON = 'The login was renewed. Go on where you stopped.'
 
 
-def run_through_renewals(
+def go_on(
     run: Callable[..., CompletedProcess[str]],
+    session: str,
     prompt: str,
+    note: str,
+    on_line: Callable[[str], None],
+) -> CompletedProcess[str]:
+    """Run the CLI again in its *session*, with *prompt* as the next message. The *note* says so in
+    a line before all that it prints.
+
+    Args:
+        run: Runs the CLI with a prompt, and with the options after it, until it ends.
+        on_line: Takes the *note*, as it takes what the CLI prints.
+    """
+    on_line(f'{note}\n')
+    result = run(prompt, '--resume', session)
+    return CompletedProcess(result.args, result.returncode, f'{note}\n{result.stdout}')
+
+
+def run_through_renewals(
+    start: Callable[[], CompletedProcess[str]],
+    run: Callable[..., CompletedProcess[str]],
     env: dict[str, str],
     secrets: set[str],
     on_line: Callable[[str], None],
@@ -32,21 +51,20 @@ def run_through_renewals(
     a line takes the place of each refusal.
 
     Args:
-        run: Runs the CLI with a prompt, and with the options after it, until it ends.
-        prompt: The first prompt.
-        env: The environment that *run* gives the CLI. It gets each new token.
+        start: Runs the CLI for the first time.
+        run: As in :func:`go_on`, for each time after that.
+        env: The environment that both give the CLI. It gets each new token.
         secrets: What the build hides, with each token it has used. It gets each new one too.
-        on_line: Takes that line, as it takes what the CLI prints.
+        on_line: As in :func:`go_on`.
     """
-    result = run(prompt)
+    result = start()
     first, printed = result.args, ''
     while (session := _refused(result.stdout)) and (token := _new_token(secrets)):
         secrets.add(token)
         env[_TOKEN] = token
-        print(_NOTE, end='', flush=True)
-        on_line(_NOTE)
-        printed += _without_refusal(result.stdout) + _NOTE
-        result = run(_GO_ON, '--resume', session)
+        printed += _without_refusal(result.stdout)
+        print(_NOTE, flush=True)
+        result = go_on(run, session, _GO_ON, _NOTE, on_line)
     return CompletedProcess(first, result.returncode, printed + result.stdout)
 
 

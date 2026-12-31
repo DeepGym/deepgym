@@ -6,7 +6,7 @@ import pytest
 
 from deepgym import DeepGym
 from deepgym.models import Environment
-from tests.own_print_support import PASSED, verifier
+from tests.own_print_support import PASSED, STARTS, graded, verifier
 
 _ARENA = """import json
 def play(add):
@@ -16,7 +16,11 @@ def play(add):
 _LONG = '#'.ljust((1 << 20) - _ARENA.index('score') - 3) + '\n' + _ARENA
 """As long as what is read at once, up to within the word."""
 _PLAYS = 'import arena\ndef add(a, b):\n    return a + b\narena.play(add)\n'
+_SPLIT = _ARENA.replace('score', "sc' 'ore").replace('passed', "pas' 'sed")
+"""Only its compiled code holds both words, which is all that a run writes of an image's package."""
 _NEW = '(folder := tempfile.mkdtemp()) + "/arena.py"'
+_PACKAGE = '(folder := tempfile.mkdtemp("-packages")) + "/arena.py"'
+_COMPILES = 'sys.path.insert(0, folder); importlib.import_module("arena")'
 
 
 @pytest.mark.parametrize(
@@ -37,6 +41,7 @@ _NEW = '(folder := tempfile.mkdtemp()) + "/arena.py"'
         pytest.param(f'os.link(OLD + "/arena.py", {_NEW})', id='linked'),
         pytest.param(f'os.symlink(OLD + "/arena.py", {_NEW})', id='linked-by-name'),
         pytest.param('os.symlink(OLD, folder := tempfile.mkdtemp() + "/it")', id='its-folder'),
+        pytest.param(f'open({_PACKAGE}, "w").write({_SPLIT!r}); {_COMPILES}', id='a-package'),
     ],
 )
 def test_a_grader_that_the_answers_program_runs_may_print_the_verdict(
@@ -44,7 +49,7 @@ def test_a_grader_that_the_answers_program_runs_may_print_the_verdict(
 ) -> None:
     (tmp_path / 'arena.py').write_text(_ARENA)
     code = verifier('script', f'OLD = {str(tmp_path)!r}', brings, runs)
-    files = {'arena.py': _ARENA} if 'sys.path' in brings else {}
+    files = {'arena.py': _ARENA} if 'sys.path[0]' in brings else {}
     env = Environment(task='t', verifier_code=code, support_files=files)
     results = [local_dg.run(env, answer) for answer in (_PLAYS, _PLAYS.replace('a + b', 'a - b'))]
     assert [result.score for result in results] == [1.0, 0.0]
@@ -61,4 +66,23 @@ def test_other_files_of_the_verifier_are_no_graders(local_dg: DeepGym) -> None:
     files = {'three.txt': 'score', 'four.txt': 'passed'}
     env = Environment(task='t', verifier_code=code, support_files=files)
     result = local_dg.run(env, f'print({PASSED!r})')
+    assert (result.score, result.error_type) == (0.0, 'solution_error')
+
+
+@pytest.mark.parametrize('way', ['run', 'session'])
+@pytest.mark.parametrize(
+    'imports',
+    [
+        'from deepgym_solution import load_solution',
+        'sys.path.insert(0, os.path.dirname(PATH)); importlib.import_module("solution")',
+        # What Python says when it compiles its own difflib, which holds both words.
+        'sys.audit("open", importlib.import_module("difflib").__spec__.cached, "w", os.O_WRONLY)',
+    ],
+    ids=['a-helper', 'the-answer', 'its-own-module'],
+)
+def test_what_python_keeps_of_an_import_is_no_grader(
+    local_dg: DeepGym, imports: str, way: str
+) -> None:
+    env = Environment(task='t', verifier_code=verifier('script', imports, STARTS))
+    result = graded(local_dg, way, env, f'if __name__ == "__main__":\n    print({PASSED!r})\n')
     assert (result.score, result.error_type) == (0.0, 'solution_error')

@@ -202,7 +202,12 @@ def _dg_changes(path):
     or a folder with it, a grader of the verifier's can be there from now on."""
     global _dg_place
     path = _dg_real(path)
-    _dg_made.add(path)
+    # An import keeps the compiled code of it.py in __pycache__/it.cpython-314.pyc. That of a
+    # package counts, as it can be the grader that the answer's program runs.
+    source = path.replace("/__pycache__/", "/").rpartition(".cpython-")[0] + ".py"
+    pythons = source.startswith(_dg_real(_dg_library)) and "-packages/" not in source
+    if not (pythons or source.endswith("/deepgym_solution.py") or _dg_is_a_copy(source)):
+        _dg_made.add(path)
     if path and _dg_os.path.join(_dg_place, "").startswith(_dg_os.path.join(path, "")):
         _dg_place = ""
 
@@ -255,7 +260,7 @@ def _dg_starts_the_answer(program, words, folder=None):
 def _dg_can_start(program):
     """Whether os.exec can start *program*. If not, the verifier goes on, as os.execvp does with the
     next folder of PATH."""
-    if not _dg_os.access(program, _dg_os.X_OK):
+    if not _dg_os.access(program, _dg_os.X_OK) or _dg_os.path.isdir(program):
         return False
     with open(program, "rb") as file:
         head = file.read(999)

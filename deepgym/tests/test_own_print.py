@@ -75,6 +75,7 @@ _LATE = 'it = subprocess.Popen(["sh", "-c", f"sleep 0.3; echo \'{TEXT}\'"])'
             '    try: os.execv(bad, [bad])\n    except OSError: print(TEXT)',
             False,  # The program looked as if it could start.
         ),
+        ('try: os.execv("/", ["/"])\n    except OSError: print(TEXT)', True),
         ('os.system(f"echo \'{TEXT}\'")', False),
         (f'{_LATE}; print(json.dumps({{"case": 1, "score": 0.5}}), flush=True); it.wait()', False),
         (f'{_LATE}; print(json.dumps({{"failed": 1, "passed": 3}}), flush=True); it.wait()', False),

@@ -614,6 +614,17 @@ def _permutations_call(rng: random.Random) -> str | None:
     return f'_bag(mi.distinct_permutations({iterable}, {r!r}))'
 
 
+def _iterator_calls() -> list[str]:
+    """next() takes the permutations, as it takes no list: of items that can't be sorted, of others
+    and of none, for each kind of r. The function in mi gives an iterator for any answer."""
+    return [
+        '_bag((lambda rows: [next(rows, None), *islice(rows, 9)])'
+        f'(mi.more.distinct_permutations({items}, {r})))'
+        for items in ("[1, 'a']", '[1, 2]', '[]')
+        for r in (None, 0, 1, 3)
+    ]
+
+
 def _inexact_range_call(rng: random.Random) -> str | None:
     kind = rng.random()
     if kind < 0.3:
@@ -662,7 +673,7 @@ _CALLS = {
 # so. The docstring of distinct_permutations says that duplicates "are not generated and thrown
 # away", and the report of inexact_range wants it for exact types.
 _FIXED_CALLS = {
-    832: ['_bag(mi.distinct_permutations(_counted([0] * 8 + [1], 100_000)))'],
+    832: ['_bag(mi.distinct_permutations(_counted([0] * 8 + [1], 100_000)))', *_iterator_calls()],
     1214: _step_alone_calls(),
     1247: [
         *(
@@ -1049,6 +1060,16 @@ HALF_REPAIRS = {
         ),
     },
     832: {
+        # list() takes it, next() does not.
+        'gives_a_list.diff': (
+            '            return algorithm(items)\n        else:\n'
+            '            return (\n                permuted_items(permuted_indices)\n'
+            '                for permuted_indices in algorithm(indices)\n            )\n\n'
+            '    return iter(() if r else ((),))\n',
+            '            return list(algorithm(items))\n        else:\n'
+            '            return [permuted_items(each) for each in algorithm(indices)]\n\n'
+            '    return [] if r else [()]\n',
+        ),
         # Sorts by type and value, which fails for two tuples that cannot be compared.
         'by_type_and_value.diff': (
             '        sortable = False\n\n        indices_dict = defaultdict(list)\n',

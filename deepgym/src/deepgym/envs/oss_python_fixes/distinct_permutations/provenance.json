@@ -914,7 +914,19 @@
     "generated-862",
     "generated-863",
     "generated-864",
-    "generated-865"
+    "generated-865",
+    "generated-866",
+    "generated-867",
+    "generated-868",
+    "generated-869",
+    "generated-870",
+    "generated-871",
+    "generated-872",
+    "generated-873",
+    "generated-874",
+    "generated-875",
+    "generated-876",
+    "generated-877"
   ],
   "fail_to_pass": [
     "test_unsortable-0",
@@ -1121,12 +1133,16 @@
     "generated-860",
     "generated-861",
     "generated-862",
-    "generated-864"
+    "generated-864",
+    "generated-866",
+    "generated-867",
+    "generated-868",
+    "generated-869"
   ],
   "hidden_cases": {
     "seed": 0,
-    "candidates": 331,
-    "kept": 331
+    "candidates": 343,
+    "kept": 343
   },
   "upstream_exclusions": {
     "CallbackIterTests.test_abort": "passes only if the test sets the abort flag within about 0.2 s of wall time after reading the first item, which a loaded machine missed; test_partial_consumption still checks leaving callback_iter early",

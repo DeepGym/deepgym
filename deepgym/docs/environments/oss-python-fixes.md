@@ -181,9 +181,10 @@ may get full marks. In `range_equality`, `whole_numbers_only.diff` and
 `float_starts_only.diff` leaves out ranges such as `numeric_range(0, 1, 0.1)`, whose start is
 a whole number, and `float_steps_only.diff` those such as `numeric_range(0.1, 5, 1)`, whose
 step is one. In `empty_range`, `gives_a_list.diff` returns a list where `reversed()` has to
-give an iterator. In `distinct_permutations`, `by_type_and_value.diff` fails for two items of
-the same type that cannot be compared, and `by_text_if_unhashable.diff` takes 1 and `True` for
-two different items if an item beside them has no hash.
+give an iterator. In `distinct_permutations` it gives nothing but lists,
+`by_type_and_value.diff` fails for two items of the same type that cannot be compared, and
+`by_text_if_unhashable.diff` takes 1 and `True` for two different items if an item beside them
+has no hash.
 
 `deepgym qa oss_python_fixes/NAME --mutants` breaks the upstream repair in one small way
 at a time, 5 to 68 versions for each task, and all six tasks pass it in local mode. 17 of

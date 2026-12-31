@@ -1,4 +1,4 @@
-# expect: 0/200 hidden fail-to-pass cases passed
+# expect: 0/204 hidden fail-to-pass cases passed
 --- a/more_itertools/more.py
 +++ b/more_itertools/more.py
 @@ -4818,3 +4818,5 @@

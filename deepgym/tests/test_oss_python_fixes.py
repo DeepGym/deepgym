@@ -99,9 +99,9 @@ def test_permutations_without_end_fail_long_before_the_time_limit(local_dg: Deep
 
     result = local_dg.run(env, env.reference_solution.replace(right, endless))
 
-    # No case waits out its limit, and none after it is left unrun.
+    # No case waits out its limit, and none after it is left unrun. Some read ten items only.
     errors = {case.error for case in result.cases or () if not case.passed}
-    assert errors == {'RuntimeError: yielded more than 10000 items'}
+    assert errors == {'RuntimeError: yielded more than 10000 items', 'output differs from upstream'}
     assert result.score == 0.0
 
 

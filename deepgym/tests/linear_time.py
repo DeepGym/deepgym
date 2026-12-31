@@ -19,16 +19,19 @@ def assert_linear_time(read: Callable[[_T], _R], short: _T, long: _T) -> _R:
     its length. That is three times what it takes if the time grows with the length. With the square
     of the length it would be 256 times. Return what *read* gives for *long*.
 
-    In CPU seconds and with the garbage collector off, as timeit has it. The quickest of ten runs
-    with *long* counts, so that a busy machine does not decide it: beside other programs one can
-    take three times as long. If the first one is quick enough, there is no other.
+    In CPU seconds and with the garbage collector off, as timeit has it. One of ten tries has to be
+    quick enough, so that a busy machine does not decide it: beside other programs a run can take
+    three times as long. Each try times *short* again, as the machine can have got slower since.
     """
     given: list[_R] = []
 
     def seconds(text: _T) -> float:
         return timeit.timeit(lambda: given.append(read(text)), timer=time.process_time, number=1)
 
-    first = max(_SHORTEST_S, min(seconds(short) for _ in range(3)))
-    said = f'{first:.3f} s, and ten times more than 48 times that for 16 times the length'
-    assert any(seconds(long) < 48 * first for _ in range(10)), said
+    def grows_with_the_length() -> bool:
+        first = max(_SHORTEST_S, min(seconds(short) for _ in range(3)))
+        return seconds(long) < 48 * first
+
+    said = 'ten times more than 48 times as long for 16 times the length'
+    assert any(grows_with_the_length() for _ in range(10)), said
     return given[-1]

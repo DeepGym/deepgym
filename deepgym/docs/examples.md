@@ -20,7 +20,8 @@ print(result.score)   # 1.0: the upstream fix
 ```
 
 SWE-bench Pro tasks apply the model's diff to a whole repository and run its tests, so
-they need a sandbox provider:
+they need a sandbox provider. This example needs `deepgym[daytona]`, `DAYTONA_API_KEY`, and
+the values of your task in place of these:
 
 ```python
 dg = DeepGym(mode='daytona')   # clones the repo, so the sandbox needs network
@@ -51,7 +52,9 @@ deepgym harbor import harborframework/terminal-bench-2.0 --limit 5
 ```
 
 Export a gym as a Harbor task, import it back as `mine/range_equality`, and run the QA gate on
-it, where the reference `solve.sh` passes and a no-op fails:
+it. The last command needs Docker running. In it, the reference `solve.sh` passes and a no-op
+fails, and the verdict is `INCONCLUSIVE` until the task has [a shortcut of its own that earns
+nothing][harbor-qa]:
 
 ```bash
 deepgym harbor export oss_python_fixes/range_equality --out ./harbor-tasks
@@ -90,7 +93,9 @@ scrolls and drags in screenshot pixels. More in [computer use][computer-use].
 
 `ClaudeCodeAgent` drives the Claude Code CLI (`claude -p`), not the Claude Agent SDK. The
 CLI runs headless inside the session's sandbox as an unprivileged user, and DeepGym scores
-the state it leaves:
+the state it leaves. This example needs `deepgym[daytona]`, `DAYTONA_API_KEY`,
+`ANTHROPIC_API_KEY`, a snapshot of yours that has the CLI, and the code of your verifier in
+`verifier`:
 
 ```python
 from deepgym import DeepGym, MultiTurnEnvironment
@@ -163,6 +168,8 @@ with dg.trace(env, agent) as tr:
     tr.score()
 ```
 
+The second of these commands needs `deepgym[traces]`:
+
 ```bash
 deepgym traces export --format jsonl --out traces.jsonl
 deepgym traces export --format parquet --rows rl --out rl.parquet
@@ -172,7 +179,7 @@ deepgym traces export --format atif --out atif/ --only-valid
 The first writes whole traces, the second rows for verl and TRL, and the third ATIF documents.
 Each event is written to `~/.deepgym/traces/` as it happens, so a crash keeps the steps
 taken so far. A trace without a verdict is flagged, or left out with `--only-valid`.
-Parquet needs `deepgym[traces]`. More in [traces][traces].
+More in [traces][traces].
 
 ## Write an environment
 
@@ -182,7 +189,7 @@ deepgym check ./my_gym
 ```
 
 The other kinds are `script`, `repo-patch` and `multi-turn`. Edit `task.md`, the reference,
-`expected()` in `verifier.py` and `variants.py`, then:
+`expected()` in `verifier.py` and `variants.py`, then run these. The third needs Docker running:
 
 ```bash
 deepgym check ./my_gym
@@ -251,6 +258,9 @@ same thing for any framework. More in [the reward contract][reward-contract].
 
 ## Train with TRL
 
+This example needs `trl`, a GPU, Docker running, and `my_gym` registered as
+[above](#write-an-environment):
+
 ```python
 from datasets import Dataset
 from trl import GRPOConfig, GRPOTrainer
@@ -279,13 +289,13 @@ returns `None` for a completion whose sandbox or verifier failed. TRL
 ## Train with verl
 
 verl loads DeepGym's reward function from the package, and each dataset row names its
-environment:
+environment. To write the rows you need pandas and pyarrow, but not verl:
 
 ```python
 import pandas as pd
 from deepgym.integrations.verl import verl_rows
 
-names = ['local/my_gym', 'local/my_other_gym']   # registered with deepgym register
+names = ['local/my_gym']   # each gym that you registered with deepgym register
 pd.DataFrame(verl_rows(names) * 64).to_parquet('train.parquet')
 ```
 
@@ -302,6 +312,9 @@ dropped sample. For the legacy trainer and for multi-turn agents, DeepGym ships 
 loops; see [verl][verl].
 
 ## Serve rewards to OpenRLHF
+
+This example needs `deepgym[server]` and Docker running. Save it as `app.py`. Its last two lines
+say how to start it and what to give OpenRLHF:
 
 ```python
 from fastapi import FastAPI
@@ -322,6 +335,9 @@ couldn't grade gets: `'nan'` (dynamic filtering then drops its group) or `'zero'
 
 ## Evaluate with lm-evaluation-harness
 
+This example needs `deepgym[lm_eval]`, `lm_eval[hf]` and a GPU. Without one, add `device='cpu'` to
+`simple_evaluate`:
+
 ```python
 import lm_eval
 from deepgym import load_environment
@@ -330,7 +346,7 @@ from deepgym.integrations.lm_eval import make_lm_eval_task
 # max_gen_toks: your model's maximum output (Qwen2.5 generates up to 8K tokens).
 tasks = [
     make_lm_eval_task(load_environment(n), n, max_gen_toks=8192)
-    for n in ['local/my_gym', 'local/my_other_gym']
+    for n in ['local/my_gym']   # each gym that you registered with deepgym register
 ]
 results = lm_eval.simple_evaluate(
     model='hf', model_args='pretrained=Qwen/Qwen2.5-0.5B-Instruct', tasks=tasks
@@ -356,3 +372,4 @@ skipping NaN. More in [lm-eval][lm-eval].
 [verifiers]: authoring/verifiers.md
 [importers]: environments/importers.md
 [importers-harbor]: environments/importers.md#harbor-tasks
+[harbor-qa]: environments/importers.md#have-a-harbor-task-pass-qa

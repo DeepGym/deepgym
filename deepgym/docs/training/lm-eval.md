@@ -4,7 +4,7 @@ This page covers evaluating a model on DeepGym environments with lm-evaluation-h
 (0.4.9 or later): building the tasks, what runs, and the metrics.
 
 ```bash
-pip install "deepgym[lm_eval]"
+pip install "deepgym[lm_eval]" "lm_eval[hf]"
 ```
 
 ```python

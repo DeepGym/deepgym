@@ -5,6 +5,9 @@ or an app's workflow records and docs. Install DeepGym and sign in to the CLI yo
 Run on macOS or Linux (including WSL). Use a local checkout or export for sources
 the agent cannot reach over the network.
 
+The first of these needs Claude Code and the second Codex, each signed in or with an API key,
+and both need Docker running:
+
 ```sh
 deepgym build ./repo --agent claude
 deepgym build ./workflow-export --agent codex --headless --out ./workflow-build

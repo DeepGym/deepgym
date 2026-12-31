@@ -171,14 +171,24 @@ or the template an environment's `image` names (below).
   the agent's time or a verifier's. To start fewer at once, lower `max_parallel`,
   `--max-parallel` or `--concurrency`.
 - If no such run of the same process has a sandbox and no place gets free for 10 minutes, the
-  wait ends with no verdict and E2B's refusal.
-- A session that your own code opens with `dg.session` or `dg.trace` gets that refusal at once.
-  So does every run while such a session is open, since it could be waiting for that run. The
-  same goes for whatever an agent's code starts, and for `dg.run`, `dg.run_batch` and `dg.eval`
-  while an episode is played. Open at most as many sessions as your account has places.
-- To play more episodes than that, call `dg.run_episode` in the threads of a pool. An agent's
-  code must not do that in threads of its own: DeepGym can't see who started those, and the
-  episodes would wait for each other.
+  wait ends with no verdict and E2B's refusal. So it does once nothing has happened in the
+  process's sandboxes for 30 minutes.
+- A session that your own code opens with `dg.session` or `dg.trace` doesn't wait. E2B's client
+  asks four times within about a second, and then the session ends with that refusal. So does
+  every run while such a session is open, since it could be waiting for that run. The same goes
+  for whatever an agent's code starts, and for a second sandbox of one rollout of verl's. Open
+  at most as many sessions as your account has places.
+- While an episode is played, `dg.run`, `dg.run_batch` and `dg.eval` wait for as long as
+  something happens in the process's sandboxes, and one minute more, since the agent could be
+  waiting for them. They get their place before new episodes do. While a rollout of verl's is
+  played, they don't wait.
+- To play more episodes than that, call `dg.run_episode` in the threads of a pool that nothing
+  else uses. `asyncio.to_thread` shares its threads with asyncio, so an agent that asks its model
+  through the event loop could wait for a thread in which another episode waits for a place. An
+  agent's code must not start episodes in threads of its own: DeepGym can't see who started
+  those, and the episodes would wait for each other.
+- A time limit of your own around `dg.run_episode`, such as `asyncio.wait_for`, counts the wait
+  too. It doesn't end the episode, which goes on waiting and then takes a place.
 - A Harbor run with Claude Code or Codex needs a second sandbox, for its grader. If that one has
   to wait, DeepGym deletes the agent's first, once it has read all that it needs there. You can't
   score such a session again.

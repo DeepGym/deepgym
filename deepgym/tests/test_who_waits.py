@@ -19,6 +19,7 @@ from deepgym import DeepGym
 from deepgym.agents.base import AgentResult
 from deepgym.exceptions import SandboxUnreachableError
 from deepgym.models import Action, Environment, MultiTurnEnvironment, Observation
+from deepgym.sandboxes import places
 from deepgym.session import Session
 from tests.e2b_account import Account, e2b_account, until  # noqa: F401
 from tests.test_integrations_verl_tool import WRITE_AND_FINISH, verl  # noqa: F401
@@ -86,6 +87,18 @@ def test_episodes_whose_agents_score_their_answer(account: Account) -> None:
     assert how_many(rollout) == OF_OUR_RUNS and account.refused and not account.running
 
 
+def test_runs_beside_episodes(account: Account) -> None:
+    """Those get their places, but take none from the runs."""
+    account.first_refuses, dg = 40 - OF_OUR_RUNS or 1, DeepGym(mode='e2b')
+
+    async def rollout(n: int) -> bool:
+        if n % 2:
+            return (await asyncio.to_thread(dg.run, RUN, 'x = 1')).passed
+        return (await asyncio.to_thread(dg.run_episode, EPISODE, lambda _: DONE))[1].passed
+
+    assert how_many(rollout) == OF_OUR_RUNS and account.refused and not account.running
+
+
 def test_rollouts_of_verl(verl: types.ModuleType, account: Account) -> None:  # noqa: F811
     account.first_refuses = 40 - OF_OUR_RUNS or 1
     tool = verl.DeepGymSessionTool({'environment': 'x', 'mode': 'e2b'}, None)
@@ -129,9 +142,12 @@ def test_sessions_that_the_callers_own_code_opens(
     assert how_many(rollout) == get_a_score and account.refused and not account.running
 
 
-def test_nothing_waits_that_an_agents_code_runs(account: Account) -> None:
+def test_nothing_waits_for_long_that_an_agents_code_runs(
+    account: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Ten episodes have all places. Each would wait until another one ends. Nobody can see that an
     agent started a thread."""
+    monkeypatch.setattr(places, '_BESIDE_S', 0.1)
     all_ten, dg = threading.Barrier(10), DeepGym(mode='e2b')
 
     def acts(seen: Observation) -> Action:
@@ -177,6 +193,7 @@ def test_no_run_waits_beside_a_session_of_the_callers_own(account: Account, own:
         others = [pool.submit(dg.run, RUN, 'x = 1') for _ in range(10 - own)]
         until(lambda: account.running == 10)
         assert dg.run_batch(RUN, ['x = 1'] * 8).no_verdict_count == 8
+        assert account.refused == 8  # E2B was asked for each, and could have had a place.
         account.first_refuses = 0
         assert all(other.result().passed for other in others)
 

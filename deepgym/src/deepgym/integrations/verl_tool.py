@@ -70,6 +70,7 @@ import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -114,6 +115,8 @@ class _Rejections:
     end_on_invalid_action: bool
     count: int = 0
     outage: bool = False
+    opened: bool = False
+    """Whether one of its tools has asked for a sandbox."""
 
     @property
     def stopped(self) -> bool:
@@ -179,9 +182,12 @@ class DeepGymSessionTool(BaseTool):
         self._sessions: dict[str, Session] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._failed: dict[str, RunResult] = {}
-        # One that waits here for a place at E2B leaves asyncio's own threads to the steps of those
-        # that have one.
-        self._opens = ThreadPoolExecutor(thread_name_prefix='deepgym-opens')
+
+    @cached_property
+    def _opens(self) -> ThreadPoolExecutor:
+        """The threads that open sandboxes. One that waits here for a place at E2B leaves asyncio's
+        own threads to the steps of those that have one. A tool can be copied until it opens one."""
+        return ThreadPoolExecutor(thread_name_prefix='deepgym-opens')
 
     async def create(
         self, instance_id: str | None = None, **kwargs: Any
@@ -358,7 +364,12 @@ class DeepGymSessionTool(BaseTool):
         # In a context of its own, as with asyncio.to_thread.
         run, runs = copy_context().run, Runs()
         run(runs_here.set, runs)
-        opening = self._opens.submit(run, self._start, env)
+        # Ten rollouts that have one sandbox each would wait for each other's.
+        rollout = _REJECTIONS.get()
+        waits = rollout is None or not rollout.opened
+        if rollout is not None:
+            rollout.opened = True
+        opening = self._opens.submit(run, self._start, env, waits)
         try:
             session, obs = await asyncio.wrap_future(opening)
         except asyncio.CancelledError:
@@ -368,8 +379,8 @@ class DeepGymSessionTool(BaseTool):
         self._sessions[episode] = session
         return obs
 
-    def _start(self, env: MultiTurnEnvironment) -> tuple[Session, Observation]:
-        session = when_free(self._dg.session, env, player=ASYNCIO)
+    def _start(self, env: MultiTurnEnvironment, waits: bool) -> tuple[Session, Observation]:
+        session = when_free(self._dg.session, env, player=ASYNCIO, waits=waits)
         try:
             return session, session.start()
         except BaseException:

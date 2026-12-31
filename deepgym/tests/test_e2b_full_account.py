@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import copy
+import pickle
 import sys
 import types
+from collections.abc import Callable
 from pathlib import Path
 from threading import Event
 
@@ -13,7 +16,8 @@ import pytest
 from deepgym import DeepGym
 from deepgym.agents import CodexAgent
 from deepgym.agents.base import Budget, play_episode
-from deepgym.exceptions import SessionClosedError
+from deepgym.exceptions import DeepGymError, SessionClosedError
+from deepgym.sandboxes import Sandbox
 from deepgym.sandboxes.places import Places
 from deepgym.traces import AgentMeta
 from tests.e2b_account import Account, e2b_account, until  # noqa: F401
@@ -49,6 +53,38 @@ def test_a_cli_run_leaves_its_sandbox_only_if_its_grader_has_to_wait(
     assert account.running == 0
 
 
+async def test_only_the_first_sandbox_of_a_rollout_waits(
+    verl: types.ModuleType,  # noqa: F811 - the fixture imported above
+    account: Account,
+) -> None:
+    """Ten rollouts that have one each would wait for each other, and this one for itself."""
+    account.limit, tools, calls = 1, [], []
+    for name in ('computer', 'phone'):
+        schema = copy.deepcopy(verl.TOOL_SCHEMA)
+        schema['function']['name'] = name
+        schema = verl.OpenAIFunctionToolSchema(**schema)
+        tools.append(verl.DeepGymSessionTool({'environment': 'x', 'mode': 'e2b'}, schema))
+        calls.append(types.SimpleNamespace(name=name, arguments='{"action_type": "done"}'))
+
+    with pytest.raises(DeepGymError, match='No verdict.* in a rollout only with the first one'):
+        await asyncio.wait_for(verl.DeepGymAgentLoop(tools, calls).run({}), 30)
+
+    assert account.refused == 1 and not account.running
+
+
+@pytest.mark.parametrize('of', [copy.deepcopy, lambda tool: pickle.loads(pickle.dumps(tool))])
+async def test_a_copy_of_a_tool_opens_sandboxes(
+    verl: types.ModuleType,  # noqa: F811 - the fixture imported above
+    account: Account,
+    of: Callable,
+) -> None:
+    tool = of(verl.DeepGymSessionTool({'environment': 'x', 'mode': 'e2b'}, None))
+
+    await tool._open('episode', ENV)
+
+    assert (await tool.finish('episode', score=True)).passed and not account.running
+
+
 async def test_a_cancelled_rollout_leaves_the_line(
     verl: types.ModuleType,  # noqa: F811 - the fixture imported above
     account: Account,
@@ -71,7 +107,7 @@ async def test_a_sandbox_that_comes_as_its_rollout_is_cancelled_is_deleted(
 ) -> None:
     tool, started = verl.DeepGymSessionTool({'environment': 'x', 'mode': 'e2b'}, None), Event()
     start = tool._start
-    monkeypatch.setattr(tool, '_start', lambda env: (start(env), started.set())[0])
+    monkeypatch.setattr(tool, '_start', lambda *asked: (start(*asked), started.set())[0])
     opening = asyncio.create_task(tool._open('episode', ENV))
     await asyncio.sleep(0)
 
@@ -81,12 +117,40 @@ async def test_a_sandbox_that_comes_as_its_rollout_is_cancelled_is_deleted(
     await asyncio.to_thread(until, lambda: not account.running)
 
 
-@pytest.mark.parametrize('answers', [True, False])
-def test_a_deleted_sandbox_has_no_place(monkeypatch: pytest.MonkeyPatch, answers: bool) -> None:
+@pytest.fixture
+def at_e2b(monkeypatch: pytest.MonkeyPatch) -> tuple[Sandbox, Places]:
+    """A sandbox of E2B's, and the line that knows it."""
     box, _, _ = provider_box(monkeypatch, 'e2b')
     line = Places()
     monkeypatch.setattr(sys.modules[type(box).__module__], 'E2B_SANDBOXES', line)
-    line.take(lambda: box)
+    return line.take(lambda: box), line
+
+
+def test_a_command_or_a_file_shows_that_something_happens(
+    at_e2b: tuple[Sandbox, Places], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (box, line), happens = at_e2b, []
+    for owner, name in ((box._sandbox.commands, 'run'), (box._sandbox.files, 'write')):
+        call = getattr(owner, name)
+
+        def noted(*args: object, call: Callable = call, **options: object) -> object:
+            happens.append(len(line._at_work))
+            return call(*args, **options)
+
+        monkeypatch.setattr(owner, name, noted)
+
+    for act in (lambda: box.exec('true'), lambda: box.upload(b'x', '/x')):
+        line._moved = 0
+        act()
+        assert set(happens) == {1} and line._moved and not line._at_work
+        happens.clear()
+
+
+@pytest.mark.parametrize('answers', [True, False])
+def test_a_deleted_sandbox_has_no_place(
+    at_e2b: tuple[Sandbox, Places], monkeypatch: pytest.MonkeyPatch, answers: bool
+) -> None:
+    box, line = at_e2b
     if not answers:
         monkeypatch.setattr(box._sandbox, 'kill', lambda **options: 1 / 0)
 

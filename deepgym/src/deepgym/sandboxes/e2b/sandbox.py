@@ -290,7 +290,8 @@ class E2BSandbox:
                 self._silent = None
                 if not self.policy_ran:  # another daemon by now is not the policy's doing
                     self._daemon = contact.renew(contact.named)
-            yield contact
+            with E2B_SANDBOXES.at_work():
+                yield contact
         # It subclasses TimeoutException, but means the sandbox stopped.
         except SandboxNotRunningException as exc:
             raise self._stopped(exc) from exc

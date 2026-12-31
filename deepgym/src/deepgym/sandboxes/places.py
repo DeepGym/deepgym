@@ -10,8 +10,8 @@ import re
 import threading
 import time
 import weakref
-from collections.abc import Callable
-from contextlib import suppress
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 
 from deepgym import who_waits
 from deepgym.answer_clock import SLOW_S, left, making_a_sandbox
@@ -19,7 +19,7 @@ from deepgym.exceptions import SandboxError, SandboxUnreachableError
 from deepgym.sandboxes import open_now
 from deepgym.sandboxes.protocol import Sandbox
 from deepgym.solution_runtime import lock_over_forks
-from deepgym.who_waits import Turn
+from deepgym.who_waits import ASYNCIO, NOBODY, Turn
 from deepgym.worker_pool import LOOKS_UP_S
 
 logger = logging.getLogger(__name__)
@@ -32,17 +32,22 @@ _FULL = re.compile(r'maximum number of concurrent .*?\((\d+)\)')
 _FULL_S, _RATE_S = 3.0, 1.0
 # How long a run waits while no other one of this process has a place that will get free.
 _HOPELESS_S = 600
+# How long all wait while nothing happens in the sandboxes of this process, since ten agents can all
+# think for more than ten minutes at once, and how long those without an agent do beside episodes.
+_SILENT_S, _BESIDE_S = 1800, 60
 
 _NOT_YOURS = (
-    'DeepGym waits for a place only with a sandbox that it deletes itself, and never in the code '
-    'of an agent. To play more episodes than E2B allows at once, call dg.run_episode in the '
-    'threads of a pool.'
+    'DeepGym waits for a place only with a sandbox that it deletes itself, never in the code of an '
+    'agent, and in a rollout only with the first one. To play more episodes than E2B allows at '
+    'once, call dg.run_episode in the threads of a pool that nothing else uses.'
 )
 _COULD_WAIT = (
-    'This process has a session of your own code open, or an episode. That could be waiting for '
-    'this run, so DeepGym does not wait for a place. Have fewer open at once.'
+    'This process has a session of your own code open, or a rollout of verl. That could be waiting '
+    'for this run, so DeepGym does not wait for a place. Have fewer open at once.'
 )
 _FEWER = 'To start fewer at once, lower max_parallel, --max-parallel or --concurrency.'
+_AN_AGENT = 'The agent of an episode could be waiting for this run. Have fewer open at once.'
+_NO_THREAD = f'What plays there may need a thread in which a run waits. {_FEWER}'
 
 
 def _is_refusal(exc: SandboxUnreachableError) -> bool:
@@ -53,6 +58,13 @@ def _because(refusal: SandboxUnreachableError, why: str) -> SandboxUnreachableEr
     error = SandboxUnreachableError(f'{str(refusal).rstrip(".")}. {why}')
     error.__cause__ = refusal.__cause__
     return error
+
+
+def _order(turn: Turn) -> tuple[bool, float]:
+    """Runs that have begun go first, then who came first. One without an agent is over soon, so it
+    goes before the episodes, but for one that came ten minutes before it. Else those could wait
+    for ever while more and more runs come."""
+    return turn.make_room is None, turn.came - (_HOPELESS_S if turn.player == NOBODY else 0)
 
 
 class Places:
@@ -72,6 +84,8 @@ class Places:
         self._said = False  # that the account is full
         self._pause = self._next = 0.0  # none until E2B refuses one
         self._freed = 0  # for how many places that got free since then nobody has asked
+        self._at_work: set[object] = set()  # one for each command that runs in ours
+        self._moved = 0.0  # when the last one ended, or a sandbox of ours started or did
 
     def take(self, ask: Callable[[], Sandbox]) -> Sandbox:
         """Return the sandbox that *ask* starts, once E2B has a place for it if that waits.
@@ -83,7 +97,11 @@ class Places:
         """
         turn, sandbox = who_waits.turn.get(), None
         if turn is None or not turn.waits:
-            return self._take_at_once(ask, turn)
+            return self._take_at_once(ask, turn, _NOT_YOURS)
+        with self._changed:
+            awaited = self._awaited(turn)
+        if awaited:
+            return self._take_at_once(ask, turn, _COULD_WAIT)
         try:
             while sandbox is None:
                 self._wait(turn)
@@ -97,16 +115,34 @@ class Places:
             self._leave(turn, sandbox)
         return sandbox
 
-    def _take_at_once(self, ask: Callable[[], Sandbox], turn: Turn | None) -> Sandbox:
+    def _awaited(self, turn: Turn) -> bool:
+        """Whether the caller's own session or a rollout of verl's could be waiting for *turn*."""
+        return not turn.make_room and any(
+            other is None or (other.player == ASYNCIO and not turn.counts_on(other))
+            for other in self._open.values()
+        )
+
+    def _take_at_once(self, ask: Callable[[], Sandbox], turn: Turn | None, why: str) -> Sandbox:
         try:
             sandbox = ask()
         except SandboxUnreachableError as exc:
             if _is_refusal(exc):
-                raise _because(exc, _NOT_YOURS)
+                raise _because(exc, why)
             raise
         with self._changed:
-            self._open[sandbox] = turn
+            self._open[sandbox], self._moved = turn, time.monotonic()
         return sandbox
+
+    @contextmanager
+    def at_work(self) -> Iterator[None]:
+        """In the block, a command runs in a sandbox of this process, or a file goes there."""
+        command = object()
+        self._at_work.add(command)
+        try:
+            yield
+        finally:
+            self._at_work.discard(command)
+            self._moved = time.monotonic()
 
     def ended(self, sandbox: Sandbox) -> None:
         """Note that *sandbox* has no place any more."""
@@ -114,15 +150,17 @@ class Places:
             if sandbox in self._open:
                 del self._open[sandbox]
                 self._freed += 1
+                self._moved = time.monotonic()
                 self._changed.notify_all()
 
     def _wait(self, turn: Turn) -> None:
         """Return once *turn* is to ask E2B."""
         with self._changed:
             if turn not in self._line:
-                turn.asks, turn.hoped = False, time.monotonic()
+                turn.asks, turn.came = False, time.monotonic()
+                turn.hoped = turn.came
                 self._line.append(turn)
-                self._line.sort(key=lambda each: each.make_room is None)
+                self._line.sort(key=_order)
             if self._comes(turn):
                 return
         if turn.make_room:
@@ -173,19 +211,25 @@ class Places:
             if sandbox is None:
                 self._freed += turn.asks  # The next one asks in its place.
             else:
-                self._open[sandbox] = turn
+                self._open[sandbox], self._moved = turn, time.monotonic()
                 self._pause /= 2  # There may be more than this one place.
             if not self._line:
                 self._pause = self._next = 0.0
 
     def _check_hope(self, turn: Turn) -> None:
         """Raise E2B's refusal if no place is likely to get free for *turn*."""
-        if self._open and all(turn.counts_on(other) for other in self._open.values()):
-            turn.hoped = time.monotonic()
-        elif self._open and not turn.make_room:
+        if self._awaited(turn):
             raise _because(self._refusal, _COULD_WAIT)
-        elif time.monotonic() - turn.hoped >= _HOPELESS_S:
-            why = f'No place got free in {_HOPELESS_S // 60} minutes. {_FEWER}'
+        now, doubts = time.monotonic(), not all(map(turn.counts_on, self._open.values()))
+        if not self._open or (doubts and turn.make_room):
+            since, limit_s = turn.hoped, _HOPELESS_S
+            why = f'No place got free in {limit_s // 60} minutes. {_FEWER}'
+        else:
+            # Not since *turn* came: else each run that gets a thread later waits as long once more.
+            turn.hoped, since = now, now if self._at_work else self._moved
+            limit_s, who = (_BESIDE_S, _AN_AGENT) if doubts else (_SILENT_S, _NO_THREAD)
+            why = f"Nothing happened in this process's sandboxes for {limit_s // 60} min. {who}"
+        if now - since >= limit_s:
             raise _because(self._refusal, why)
 
 

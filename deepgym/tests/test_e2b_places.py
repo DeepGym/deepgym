@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import subprocess
 import sys
-import threading
 import time
 import types
 from collections.abc import Callable
@@ -17,7 +16,7 @@ from deepgym.exceptions import SandboxError, SandboxUnreachableError
 from deepgym.sandboxes import Sandbox, open_now, open_sandbox, places
 from deepgym.who_waits import AN_AGENT, ASYNCIO, NOBODY, Turn, agents_code, when_free
 from deepgym.worker_pool import WorkerPool
-from tests.e2b_account import Account, e2b_account, refusal, until  # noqa: F401
+from tests.e2b_account import Account, begun, e2b_account, refusal, until  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
@@ -26,21 +25,23 @@ def nobody_asks_just_because_time_has_passed(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(places, 'LOOKS_UP_S', 0.01)
 
 
-def of_a_run(make_room: Callable[[], object] | None = None) -> Sandbox:
-    return when_free(open_sandbox, 'e2b', make_room=make_room)
+@pytest.fixture(name='clock')
+def stopped_clock(monkeypatch: pytest.MonkeyPatch) -> types.SimpleNamespace:
+    clock = types.SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(places, 'time', types.SimpleNamespace(monotonic=lambda: clock.now))
+    return clock
+
+
+def of_a_run(make_room: Callable[[], object] | None = None, player: int = AN_AGENT) -> Sandbox:
+    return when_free(open_sandbox, 'e2b', make_room=make_room, player=player)
+
+
+def of_an_answer() -> Sandbox:
+    return of_a_run(player=NOBODY)
 
 
 def in_thread(work: Callable[[], object] = of_a_run) -> Future:
-    future = Future()
-
-    def run() -> None:
-        try:
-            future.set_result(work())
-        except Exception as exc:
-            future.set_exception(exc)
-
-    threading.Thread(target=run, daemon=True).start()
-    return future
+    return begun(work)
 
 
 def in_line(count: int) -> None:
@@ -59,24 +60,28 @@ def test_a_run_counts_on_what_ends_even_while_it_waits() -> None:
     ]
 
 
-def test_who_came_first_goes_first_and_a_run_that_has_begun_before_them(
-    account: Account, monkeypatch: pytest.MonkeyPatch
+def test_who_goes_first(
+    account: Account, clock: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A run that has begun, then an answer, but for an episode that came ten minutes before it."""
     monkeypatch.setattr(places, 'LOOKS_UP_S', 1000)  # Each is told when it is its turn.
-    account.limit, first, went, runs = 1, of_a_run(), [], []
+    grader = lambda: of_a_run(print)  # noqa: E731
+    line = {'old': of_a_run, 'new': of_a_run, 'answer': of_an_answer, '1st': grader, '2nd': grader}
+    account.limit, _stays, first, went, runs = 2, of_an_answer(), of_an_answer(), [], []
 
     def run(name: str) -> None:
-        box = of_a_run((lambda: None) if name.startswith('grader') else None)
+        box = line[name]()
         went.append(name)
         box.delete()
 
-    for name in ('new 1', 'new 2', 'grader 1', 'grader 2'):
+    for name in line:
         runs.append(in_thread(lambda name=name: run(name)))
         in_line(len(runs))
+        clock.now += 400
     first.delete()
 
-    assert [each.result(30) for each in runs] == [None] * 4
-    assert went == ['grader 1', 'grader 2', 'new 1', 'new 2']
+    assert [each.result(30) for each in runs] == [None] * 5
+    assert went == ['1st', '2nd', 'old', 'answer', 'new']
 
 
 def test_once_others_leave_those_that_wait_come_faster_and_faster(
@@ -150,51 +155,6 @@ def test_a_warning_says_once_that_the_account_is_full(
     (said,) = [record.getMessage() for record in caplog.records]
     assert 'at most 1 sandboxes at once' in said
     assert all(name in said for name in ('max_parallel', '--max-parallel', '--concurrency'))
-
-
-def test_after_ten_minutes_without_hope_it_ends_with_the_refusal(
-    account: Account, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    clock = types.SimpleNamespace(now=1000.0)
-    monkeypatch.setattr(places, 'time', types.SimpleNamespace(monotonic=lambda: clock.now))
-    account.limit, first, runs = 1, of_a_run(), [in_thread()]
-    in_line(1)
-    runs.append(in_thread())
-
-    def asked(more_s: float) -> int:
-        """How often in that time, while both still wait."""
-        clock.now, before = clock.now + more_s, account.refused
-        time.sleep(0.1)
-        in_line(2)
-        return account.refused - before
-
-    assert asked(10_000) == 1  # The first one runs, and will end. Only one of them asks for all.
-    account.running = 2  # Others are quicker.
-    first.delete()
-    assert asked(0) == 1 and asked(598) == 0
-    late = in_thread()
-    in_line(3)
-    clock.now += 3
-
-    failed = runs[0].exception(30)
-    assert str(failed).startswith('E2B failed: 429: ') and failed.__cause__.status_code == 429
-    assert 'No place got free in 10 minutes. To start fewer at once, lower' in str(failed)
-    in_line(1)
-    clock.now += 600
-    assert late.exception(30) and not places.E2B_SANDBOXES._line
-
-
-def test_what_does_not_wait_says_why(account: Account) -> None:
-    account.limit, _own = 1, open_sandbox('e2b')
-    for ask, why in {
-        lambda: open_sandbox('e2b'): 'call dg.run_episode in the threads of a pool',
-        lambda: agents_code(of_a_run): 'never in the code of an agent',
-        of_a_run: 'a session of your own code open',
-    }.items():
-        with pytest.raises(SandboxUnreachableError, match=why) as failed:
-            ask()
-        assert 'sandboxes (1). If you need more, please visit' in str(failed.value)
-        assert failed.value.__cause__.status_code == 429
 
 
 def test_the_grader_of_a_session_of_the_callers_own_waits_for_its_place(

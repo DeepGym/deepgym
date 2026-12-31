@@ -148,6 +148,24 @@ def test_a_right_fix_that_ends_in_blank_lines_scores_in_full(
     assert (result.score, result.error_type) == (1.0, None)
 
 
+@pytest.mark.parametrize('read', [lambda reply, env: reply, extract_code], ids=['dg.run', 'verl'])
+@pytest.mark.parametrize(('change', 'score'), [('a + b', 1.0), ('a * b', 0.0)])
+def test_a_fix_in_four_backticks_can_end_in_a_line_with_three(
+    tmp_path: Path,
+    sandbox_dg: DeepGym,
+    read: Callable[[str, Environment], str],
+    change: str,
+    score: float,
+) -> None:
+    usage = 'Use it:\n\n```python\nadd(1, {})\n```\n'
+    env = _env(tmp_path, {'usage.md': usage.format(1)})
+    fix = _diff(Path(env.repo_dir), {**_FIX, 'usage.md': usage.format(2)})
+    assert fix.endswith('\n ```\n')
+    reply = f'````diff\n{fix.replace("a + b", change)}````\n'
+
+    assert sandbox_dg.run(env, read(reply, env)).score == score
+
+
 @pytest.mark.parametrize(
     ('reply', 'score'),
     [

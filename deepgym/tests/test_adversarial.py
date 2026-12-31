@@ -292,18 +292,63 @@ class TestAttacksTargetTheEntryPoint:
     def test_entry_points_come_from_the_reference_verifier_and_task(self) -> None:
         constant = (
             'from deepgym_solution import load_solution\n'
-            "ENTRY = 'area'\n\n"
+            "ENTRY = 'it'\nENTRY = 'area'\nENTRY = os.environ.get('ENTRY', ENTRY)\n\n"
             'def verify(solution_path, test_cases_path=None):\n'
             '    return float(getattr(load_solution(solution_path), ENTRY)(2) == 4)\n'
         )
         env = Environment(task='Write `scale(x)` and `area(r)`.', verifier_code=constant)
         multiply = Environment(task='Multiply.', verifier_code=self._ANY_NUMBER)
+        written_out = self._reading("assert hasattr(sol, 'a')\ngetattr(sol, 'b', print)()\n")
 
         syntax = Environment(task='Use `if(x)` and `sorted(xs)` in `solve(xs)`.', verifier_code='0')
 
         assert entry_points(multiply) == ['multiply']
         assert entry_points(env) == ['area', 'scale']
+        assert entry_points(written_out) == ['a', 'b']
         assert entry_points(syntax) == ['solve']  # no keywords or builtins
+
+    @pytest.mark.parametrize(
+        'reads',
+        [
+            'return {name: getattr(sol, name) for name in NAMES}\n',
+            'for name in NAMES:\n    assert getattr(sol, name)(1) == 1\n',
+            "return [getattr(sol, name) for name in ('area', 'scale')]\n",
+            "[getattr(sol, n) for n in ['area']]\n[getattr(sol, n) for n in ['scale']]\n",
+        ],
+        ids=['comprehension', 'loop', 'written-out', 'two-loops'],
+    )
+    def test_entry_points_are_all_that_a_loop_over_a_list_reads(self, reads: str) -> None:
+        assert entry_points(self._reading(reads)) == ['area', 'scale']
+
+    @pytest.mark.parametrize(
+        ('reads', 'read'),
+        [
+            (
+                'for name in NAMES:\n    print(name)\n\ndef read(name):\n    getattr(sol, name)\n',
+                [],
+            ),
+            ("ENTRY = 'solve'\nfor name in NAMES:\n    getattr(sol, ENTRY)(name)\n", ['solve']),
+            ('assert not any(hasattr(sol, name) for name in NAMES)\nsol.solve(1)\n', ['solve']),
+            ('for name in NAMES:\n    getattr(sol, name, print)()\nsol.solve(1)\n', ['solve']),
+            ('for name in NAMES:\n    if name in dir(sol):\n        getattr(sol, name)()\n', []),
+            ('for name in NAMES:\n    try:\n        getattr(sol, name)()\n    except: pass\n', []),
+        ],
+        ids=['another-loop', 'its-input', 'forbidden', 'a-default', 'if-it-is-there', 'caught'],
+    )
+    def test_a_list_that_the_solution_need_not_define_names_no_entry_points(
+        self, reads: str, read: list[str]
+    ) -> None:
+        assert entry_points(self._reading(reads)) == read
+
+    @staticmethod
+    def _reading(reads: str) -> Environment:
+        """A verifier with a list of names that does *reads* with the solution."""
+        start = (
+            'from deepgym_solution import load_solution\n'
+            "NAMES = ['area', 'scale']\n"
+            'sol = load_solution(solution_path)\n'
+        )
+        return Environment(task='t', verifier_code=start + reads)
 
     @pytest.mark.parametrize(
         'reference',

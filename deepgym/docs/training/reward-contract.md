@@ -199,6 +199,10 @@ backticks that are first on their line, behind three spaces at most, or that hav
 front of them (no quote or hash) and nothing or a space behind. In a block with a quote that is
 never closed, the next fence ends it too.
 
+For rule 1, a fence that names a language begins a block even where it ends the one before. A model
+can break off in the middle of its code and start again without closing its block, and the second
+one is then its answer.
+
 If all fences of an answer are in its own text like that, the answer can be a program without a
 block around it. The whole answer then counts as a block too, in front of the others.
 
@@ -209,9 +213,11 @@ of the text if none does.
 A verifier calls a name when it loads the solution with `load_solution(solution_path)`
 ([Running the solution](../authoring/verifiers.md#running-the-solution)) and reads the
 name as `sol.name`, or with `getattr(sol, 'name')` or `hasattr(sol, 'name')`, where the
-name can also be a module-level string constant such as the scaffold's `ENTRY`. A read made
-another way is not seen: a name held in a constant inside a function, a loader imported or
-assigned under another name, `sol: T = load_solution(...)` or
+name can also be a module-level string constant such as the scaffold's `ENTRY`. A loop over
+a list or tuple of strings calls each of them if all it does with the solution is
+`getattr(sol, name)`. One that also works without a name, with `hasattr`, a default or
+`try`, calls none. A read made another way is not seen: a name held in a constant inside a
+function, a loader imported or assigned under another name, `sol: T = load_solution(...)` or
 `with load_solution(...) as sol`. Names that start with `_` don't count, as the prompt
 leaves them out too. With a verifier whose reads are all unseen, or that does not parse as
 Python, it goes on with rule 2.

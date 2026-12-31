@@ -323,13 +323,19 @@ def _loaded_in(verifier_source: str) -> tuple[str, ...]:
     if tree is None:
         return ()
 
-    constants = {
-        target.id: node.value.value
-        for node in tree.body
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
-        for target in node.targets
-        if isinstance(target, ast.Name) and isinstance(node.value.value, str)
-    }
+    constants: dict[str, list[str]] = {}
+
+    def strings(node: ast.AST) -> list[str]:
+        """The strings that *node* stands for: its own, those of a list, or a constant's."""
+        if isinstance(node, ast.Name):
+            return constants.get(node.id, [])
+        parts = node.elts if isinstance(node, ast.List | ast.Tuple) else [node]
+        values = [part.value for part in parts if isinstance(part, ast.Constant)]
+        return [value for value in values if isinstance(value, str)]
+
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and (found := strings(node.value)):
+            constants |= {each.id: found for each in node.targets if isinstance(each, ast.Name)}
     loaded = {
         target.id
         for node in ast.walk(tree)
@@ -341,21 +347,35 @@ def _loaded_in(verifier_source: str) -> tuple[str, ...]:
     def is_module(node: ast.AST) -> bool:
         return _calls(node, 'load_solution') or (isinstance(node, ast.Name) and node.id in loaded)
 
+    def asked(node: ast.AST) -> ast.expr | None:
+        """What *node* asks the module for in ``getattr(sol, NAME)`` or ``hasattr(sol, NAME)``."""
+        by_name = isinstance(node, ast.Call) and len(node.args) >= 2 and is_module(node.args[0])
+        by_name = by_name and getattr(node.func, 'id', None) in ('getattr', 'hasattr')
+        return node.args[1] if by_name else None
+
+    def needs_each(loop: ast.AST, name: str) -> bool:
+        """Whether *loop* needs each thing that its variable *name* stands for: all that it does
+        with the module is ``getattr(sol, name)``, and it doesn't catch that one is missing."""
+        inside = list(ast.walk(loop))
+        reads = [
+            node
+            for node in inside
+            if getattr(asked(node), 'id', None) == name
+            and _calls(node, 'getattr')
+            and len(node.args) == 2
+        ]
+        caught = any(isinstance(node, ast.Try) for node in inside)
+        return 0 < len(reads) == sum(map(is_module, inside)) and not caught
+
     names: list[str] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and is_module(node.value):
             names.append(node.attr)
-        elif (
-            isinstance(node, ast.Call)
-            and getattr(node.func, 'id', None) in ('getattr', 'hasattr')
-            and len(node.args) >= 2
-            and is_module(node.args[0])
-        ):
-            name = node.args[1]
-            if isinstance(name, ast.Constant) and isinstance(name.value, str):
-                names.append(name.value)
-            elif isinstance(name, ast.Name) and name.id in constants:
-                names.append(constants[name.id])
+        elif name := asked(node):
+            names += strings(name)
+        for loop in [node] if isinstance(node, ast.For) else getattr(node, 'generators', []):
+            if isinstance(loop.target, ast.Name) and needs_each(node, loop.target.id):
+                names += strings(loop.iter)
     return tuple(names)
 
 

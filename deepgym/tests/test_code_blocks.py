@@ -63,6 +63,7 @@ _PATCH = {
         '@@ -11,3 +11,3 @@\n ```\n-run\n+run f(2)\n ```\n'
     ),
     'a blank line behind the names': f'{_HEAD}\n@@ -5,3 +5,3 @@\n ```python\n-f(1)\n+f(2)\n ```\n',
+    'four backticks': f'{_HEAD}@@ -5,3 +5,3 @@\n ````python\n-f(1)\n+f(2)\n ````\n',
 }
 _NEXT_FILE = {
     'git': 'diff --git a/b.md b/b.md\n--- a/b.md\n+++ b/b.md\n@@ -1 +1 @@\n-```\n+~~~\n',
@@ -168,6 +169,8 @@ def test_two_patches_with_one_end_of_a_docstring_stay_two(end: str) -> None:
         '{}',
         '```diff\n{}```',
         '```\n{}``` \n',
+        '````diff\n{}````\n',
+        '```\nIt fails.\n```\n\n````diff\n{}`````\r\n',
         'Fix:\n\n```patch\n{}```\nSo.',
         'At\n@@ -1,9 +1,9 @@\n\n   ```diff\n{}```\n',
     ],
@@ -222,13 +225,14 @@ def test_a_patch_in_a_block_without_an_end_has_all_the_rest(
 
 
 @_each(_EXTRACT, 'extract')
-@pytest.mark.parametrize('front', ['', 'In a ```diff block:\n\n'])
+@pytest.mark.parametrize('front', ['', 'In a ```diff block:\n\n', '````\nIt fails.\n````\n\n'])
 @pytest.mark.parametrize(
     ('lines', 'end'),
     [
         *((2, end) for end in ('```', '``` Done.', '\n  ```\nDone.', '\n```\n', '```\n```\n')),
         *((2, f'```\n{more}') for more in ('- a\n- b\n', '\n- Run:\n\n```\npytest\n```\n')),
         *((3, end) for end in ('```\n', '\n ```\n```bash\npytest\n```\n')),  # one too many
+        (3, '\n  ```\n````\nOK.\n````\n'),  # and a longer fence, which opens the next block
     ],
 )
 def test_a_patch_still_ends_at_any_fence_behind_it(

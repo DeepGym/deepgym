@@ -87,17 +87,21 @@ def extract_code(response: str, env: Environment) -> str:
 
     A fence in the code itself ends no block (:mod:`deepgym.code_blocks`). If every fence is in
     it, the whole response counts as a block too, in front of the others: it can be a program
-    with an example in its docstring.
+    with an example in its docstring. A block that opens while the one before is still open counts
+    only by the names it defines.
 
     Special tokens at the end (e.g. ``<|im_end|>``, ``</s>``), which decoding with
     ``skip_special_tokens=False`` leaves, are dropped first, and half a character is U+FFFD,
     as in the code that runs.
     """
     response = _drop_trailing_special_tokens(whole_text(response))
-    blocks = list(fenced_blocks(response, _OPENS))
-    if not blocks:
+    ended = list(fenced_blocks(response, _OPENS))
+    if not ended:
         return response
-    programs = [response, *blocks] if is_unfenced(response) else blocks
+    every = sorted({*ended, *fenced_blocks(response, _OPENS, left_open=True)})
+    blocks, programs = ([response[start:end] for start, end in part] for part in (ended, every))
+    if is_unfenced(response):
+        programs.insert(0, response)
     diffs = [text for text in (response, *blocks) if holds_diff(text)]
     if len(programs) == 1 and diffs != [response]:  # one choice: the verifier is not read
         return blocks[0]

@@ -17,14 +17,16 @@ from collections.abc import Iterator
 from deepgym.solution_runtime import _HUNK_TAGS, _counted_end, _past_blank
 
 _FENCE = '```'
+_TICKS = re.compile(r'`{3,}')
 # How the diff of a file begins. The log of a test has lines like its first one: Go prints
 # "--- PASS: " and a name, and some tools print a whole diff, but indented.
 _DIFF = re.compile(r'^[ \t]*(?:diff --git |--- .*\n\+\+\+ )', re.MULTILINE)
+_NAMED = re.compile(r'`{3,}[\w+-]+\n')
 _PATCH_OPENS = re.compile(r'```(?:diff|patch)?[^\S\n]*\n', re.IGNORECASE)
 _HUNK = re.compile(r'@@ -\d+(?:,(\d{1,9}))? \+\d+(?:,(\d{1,9}))? @@')
 # What follows a hunk while its diff goes on, or right behind the diff if that is in a block.
 _GOES_ON = re.compile(r'@@ |diff |Index: ')
-_CLOSES = re.compile(r'```\s*\Z')
+_CLOSES = re.compile(r'(```+)\s*\Z')
 # How most blocks end: with a bare fence that is first on its line, or right behind the code. But
 # behind a quote it can begin a string, and behind a hash an example in comments.
 _FIRST = re.compile(r' {0,3}```(?![\w+-])')
@@ -43,8 +45,14 @@ _PIECE = re.compile(
 )
 
 
-def fenced_blocks(text: str, opens: re.Pattern[str]) -> Iterator[str]:
-    """Yield what is in each block of *text* that begins with a fence like *opens*."""
+def fenced_blocks(
+    text: str, opens: re.Pattern[str], *, left_open: bool = False
+) -> Iterator[tuple[int, int]]:
+    """Yield where each block of *text* that begins with a fence like *opens* starts and ends.
+
+    With *left_open*, a fence that names a language begins one also where it ends the one before.
+    A model can break off in the middle of its code and start again without a closing fence.
+    """
     seen, at, read = _without_hunk_fences(text), 0, 0
     while begin := opens.search(seen, at):
         start = begin.end()
@@ -55,8 +63,8 @@ def fenced_blocks(text: str, opens: re.Pattern[str]) -> Iterator[str]:
         if start >= read and _can_be_quoted(seen, start, end):
             outside, read = _first_outside(seen, start)
             end = end if outside is None else outside
-        yield text[start:end]
-        at = end + len(_FENCE)
+        yield start, end
+        at = end if left_open and _NAMED.match(seen, end) else end + len(_FENCE)
 
 
 def patch_block(text: str) -> str | None:
@@ -108,22 +116,26 @@ def _without_hunk_fences(text: str) -> str:
         return text
     lines = text.split('\n')
     bare = [line.removesuffix('\r') for line in lines]
-    n, in_diff, fences = 0, False, 0
+    n, in_diff, opened = 0, False, 0
     while n < len(lines):
         # A hunk stands behind the names of its file or behind another hunk.
         header = _HUNK.match(bare[n]) if in_diff else None
         in_diff = bool(header) or bare[n].startswith('+++ ') or (in_diff and not bare[n].strip())
         begin = n = n + 1
         if header:
-            n, sure = _hunk_end(bare, begin, (int(header[1] or 1), int(header[2] or 1)))
+            counts = int(header[1] or 1), int(header[2] or 1)
+            n, sure = _hunk_end(bare, begin, counts, opened)
             # Without a fence in front there is no block that its last line could end.
-            sure = sure if fences else n
+            sure = sure if opened else n
             lines[begin:sure] = [line.replace(_FENCE, '...') for line in lines[begin:sure]]
-        fences += sum(line.count(_FENCE) for line in lines[begin - 1 : n])
+        for ticks in _TICKS.findall('\n'.join(lines[begin - 1 : n])):
+            opened = len(ticks)
     return '\n'.join(lines)
 
 
-def _hunk_end(lines: list[str], begin: int, counts: tuple[int, int]) -> tuple[int, int]:
+def _hunk_end(
+    lines: list[str], begin: int, counts: tuple[int, int], opened: int
+) -> tuple[int, int]:
     """Return the index after a hunk's last line, and the one after its last line in which a
     fence is surely the file's.
 
@@ -137,7 +149,9 @@ def _hunk_end(lines: list[str], begin: int, counts: tuple[int, int]) -> tuple[in
         end += 1
     ahead = ''.join(lines[(at := _past_blank(lines, end)) : at + 1])
     goes_on = bool(_GOES_ON.match(ahead))
-    sure = goes_on or bool(_CLOSES.match(ahead))
+    closes = _CLOSES.match(ahead)
+    # A longer fence ends only a block that a longer one opened. Else it can open the next one.
+    sure = goes_on or bool(closes and (opened > 3 or closes[1] == _FENCE))
     if not sure:
         end = begin if counted is None else counted
     last = end - 1

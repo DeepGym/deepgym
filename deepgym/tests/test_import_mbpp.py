@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from deepgym import DeepGym
+from deepgym.integrations.verl import extract_code
 from deepgym.models import Environment
 
 scripts_dir = Path(__file__).resolve().parent.parent / 'scripts'
@@ -90,6 +91,13 @@ def test_tests_resolve_names_from_trusted_code(
 
     assert result.score == score, result.output
     assert result.has_verdict is True
+
+
+def test_tests_behind_the_solution_are_not_what_is_graded() -> None:
+    verifier = generate_verifier('t', _DIRTY_TESTS, [], '', _DIRTY_REF)
+    reply = f'```python\n{_CLEAN}```\n\nTry it:\n\n```python\n{_DIRTY_TESTS[0]}\n```\n'
+
+    assert extract_code(reply, Environment(task='t', verifier_code=verifier)) == _CLEAN
 
 
 def test_prompt_names_the_functions_the_tests_call() -> None:

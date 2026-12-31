@@ -31,6 +31,27 @@ themselves.
 For a full environment folder with seeded cases and a reference, start from
 `deepgym new` instead (see [new, check, qa](new-check-qa.md)).
 
+## Say in the task what you grade
+
+If the task leaves open what your verifier looks at, a right answer can get 0. So name what your
+verifier calls, and say:
+
+- **Whether the answer returns its result or prints it.** `load_solution` gives you what a function
+  returns, which is `None` if the function only prints. `run_solution` gives you what a script
+  prints.
+- **How an answer in words has to look,** as in "Answer with the name of the city only". Then
+  compare the whole text:
+
+  ```python
+  from pathlib import Path
+
+  text = Path(solution_path).read_text(encoding='utf-8')
+  return 1.0 if text.strip() == 'Lisbon' else 0.0
+  ```
+
+  `strip()` is for the line end, which some answers have and some don't. Don't use
+  `'Lisbon' in text`: an answer that names three cities would pass, too.
+
 ## Running the solution
 
 Never import or run the solution yourself. Use the helpers in `deepgym_solution`:

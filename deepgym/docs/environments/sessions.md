@@ -185,6 +185,12 @@ once the agent has acted, since the agent shares that disk; before, it has no ve
 Only stdout counts,
 so a JSON line on stderr can't replace the verdict; stderr is kept in `RunResult.stderr`.
 
+The final verifier starts in the agent's work directory, so it finds the agent's files by their
+relative paths, as in `Path('notes.txt')`. Let the task ask for files there, not in the home
+folder. In a sandbox, `~` is a folder of the verifier's own, and `DEEPGYM_AGENT_HOME` holds the path
+of the agent's home folder. In local mode that isn't set: `~` is your own home folder there, for the
+agent and for the verifier, and what the agent writes into it stays.
+
 Session verifiers that grade the agent's code load it with `load_solution` too, so it runs
 isolated from the verifier: locally in the same sandbox as single runs, and in sandbox
 images with sudo (Daytona's default has it) as a third user, `dgsolver`, with its groups
@@ -202,10 +208,12 @@ a task whose answer is the reply itself.
 import json, os, pathlib
 
 reply = pathlib.Path(os.environ['DEEPGYM_FINAL_REPLY']).read_text(encoding='utf-8')
-ok = 'Schmidt' in reply
+ok = reply.strip() == 'Schmidt'
 print(json.dumps({'score': float(ok), 'passed': ok}))
 ```
 
+- Say in the task how the reply has to look, as in "Reply with the last name only", and compare the
+  whole reply. With `'Schmidt' in reply`, a reply that lists several names would pass, too.
 - The agent harnesses hand over their final reply (see
   [agents](../agent-harnesses.md)): the last message of a Claude Code or Codex run, or the
   closing text of an API agent. An episode driven through `step()` gives its reply as the

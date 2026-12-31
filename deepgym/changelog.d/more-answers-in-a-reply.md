@@ -1,6 +1,6 @@
 ### Changed
 
-- **The prompt of `deepgym screen` for MBPP tasks from `scripts/import_mbpp.py` says which function the graded code block has to define.** Until now it said only that the last block counts. Pass rates at these tasks from before and after aren't measured with the same prompt.
+- **If a verifier goes through a list of the functions it calls, the prompt of `deepgym screen` now names them: the last code block that defines them is graded.** The MBPP tasks from `scripts/import_mbpp.py` have such a verifier. Until now it said only that the last block counts. Pass rates at such tasks from before and after aren't measured with the same prompt.
 
 ### Fixed
 

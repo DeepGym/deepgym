@@ -48,7 +48,8 @@ Tasks are paired by their name, or by their content if only the name differs.
   there.** A line at the end says how many weren't solved on each side. The model may have known
   the answer: its output limit is such a limit. If that happened to every attempt on both sides, and
   none got a score, the first line says that the two can't be told apart. If it was the output
-  limit, screen both again with `--effort high`.
+  limit, screen both again with `--effort high`. With `codex`, which takes no `--effort`, only
+  another model can help.
 - In place of a report, `A` and `B` can be the traces of a run: a folder of them, as each run with
   a `DEEPGYM_TRACES_DIR` of its own writes one, or a file from
   `deepgym traces export --format jsonl`.
@@ -64,9 +65,9 @@ Tasks are paired by their name, or by their content if only the name differs.
   its first high reward, so its pass rates are too high.
 - **Run both alike:** with the same agent, effort, sandbox and DeepGym version. If one of them
   differs, a line says so, since the difference can come from there and not from the model. For the
-  effort it can do so only between two reports. Without `--effort` each model gets its highest level,
-  whatever that is called, so two models screened that way ran alike. `claude-code` and
-  `anthropic-completion` are two agents: the same model gets more than the task from
+  effort it can do so only between two reports that name it. Without `--effort` each model gets its
+  highest level, whatever that is called, so two models screened that way ran alike. `claude-code`
+  and `anthropic-completion` are two agents: the same model gets more than the task from
   [Claude Code](screen.md#the-claude-code-you-already-have). Some releases
   changed the prompt or what counts as a verdict, as the [changelog](../CHANGELOG.md) says.
 - `--json` prints the whole report, which the rest of this page explains.

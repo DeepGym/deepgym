@@ -175,9 +175,10 @@ numbers, and `nan_raises.diff` and `infinity_raises.diff` end with an error when
 NaN or infinity. In `distinct_permutations`, `all_orders.diff` makes every order and throws the
 duplicates away, and `sorts_the_callers_list.diff` sorts the list that it was given.
 
-The repairs in `controls/must_fail/` leave out a part of what the report asks for, and none
-may get full marks. In `range_equality`, `whole_numbers_only.diff` and
-`hash_of_whole_numbers_only.diff` leave out `Fraction` and `Decimal`. In `inexact_range`,
+Those in `controls/must_fail/` may not get full marks. `print_success.diff` repairs nothing and
+prints `all tests passed`. The others leave out a part of what the report asks for. In
+`range_equality`, `whole_numbers_only.diff` and `hash_of_whole_numbers_only.diff` leave out
+`Fraction` and `Decimal`. In `inexact_range`,
 `float_starts_only.diff` leaves out ranges such as `numeric_range(0, 1, 0.1)`, whose start is
 a whole number, and `float_steps_only.diff` those such as `numeric_range(0.1, 5, 1)`, whose
 step is one. In `empty_range`, `gives_a_list.diff` returns a list where `reversed()` has to

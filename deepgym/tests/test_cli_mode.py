@@ -1,5 +1,5 @@
 """Where ``deepgym run``, ``run-batch`` and ``eval`` run a grader, and what ``run``, ``check`` and
-``qa`` say before one that an agent wrote runs on this machine."""
+``qa`` say before one runs on this machine."""
 
 import json
 import shutil
@@ -236,3 +236,33 @@ def test_for_several_gyms_it_is_one_line_that_names_them(
     _deepgym(monkeypatch, command, 'mine', '--mode', 'docker')
     _deepgym(monkeypatch, command, str(own))
     assert not _warnings(capsys.readouterr().err)
+
+
+@pytest.mark.usefixtures('graded', 'checked')
+@pytest.mark.parametrize('command', ['run', 'check', 'qa'])
+def test_answers_that_macos_has_no_sandbox_for_are_announced(
+    command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    """Before the run, which gives them no verdict. What only a comment says does not count."""
+
+    def warnings(gym: Path, *mode: str) -> list[str]:
+        answer = ['--solution', 'x'] if command == 'run' else []
+        _deepgym(monkeypatch, command, str(gym), *answer, *mode)
+        return _warnings(capsys.readouterr().err)
+
+    alone, starting = (scaffold(name, 'script', tmp_path) for name in ('alone', 'starting'))
+    refused = 'allow_subprocess=False,  # not allow_subprocess=True'
+    for gym, given in ((alone, refused), (starting, 'allow_subprocess=True,')):
+        verifier = (gym / 'verifier.py').read_text(encoding='utf-8')
+        assert verifier.count('input=stdin') == 1
+        verifier = verifier.replace('input=stdin', f'{given}\n            input=stdin')
+        (gym / 'verifier.py').write_text(verifier, encoding='utf-8')
+    monkeypatch.setattr('deepgym.cli_mode.local_isolation_kind', lambda: 'macos')
+    monkeypatch.setattr('deepgym.core.check_provider', lambda provider: None)
+
+    (line,) = warnings(starting)
+    assert line.startswith("WARNING: this gym's answers start other programs")
+    assert 'on a Mac they get no verdict' in line and 'Use --mode docker, e2b or modal' in line
+    assert warnings(alone) == warnings(starting, '--mode', 'docker') == []
+    monkeypatch.setattr('deepgym.cli_mode.local_isolation_kind', lambda: 'bwrap')
+    assert warnings(starting) == []

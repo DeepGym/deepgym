@@ -724,7 +724,7 @@ def _cmd_run(args: argparse.Namespace) -> None:
             env = _given_environment(args)
         dg = DeepGym(mode=args.mode)
         if has_env and not isinstance(env, MultiTurnEnvironment):  # which takes no single answer
-            cli_mode.warn_of_agents_graders(dg, [target])
+            cli_mode.warn_before_local_runs(dg, [target])
         given = {'timeout': args.timeout, 'snapshot': args.snapshot}
         env = env.model_copy(update={k: v for k, v in given.items() if v is not None})
         result = in_thread(dg.run, env, solution)
@@ -952,7 +952,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         )
     client = client_from_env(args.model) if args.model else None
     dg = DeepGym(mode=args.mode)
-    cli_mode.warn_of_agents_graders(dg, targets)
+    cli_mode.warn_before_local_runs(dg, targets)
     after: list[str] = []
     last: list[str] = []
     running = Running(notices)
@@ -1147,7 +1147,7 @@ def _cmd_check(args: argparse.Namespace) -> None:
         _exit_for(check_cli.run(path, args.logs))
         return
     dg = DeepGym(mode=args.mode)
-    cli_mode.warn_of_agents_graders(dg, [path])
+    cli_mode.warn_before_local_runs(dg, [path])
     checks = check_env(path, dg)
     print(format_checks(checks))
     if found := slips(path, checks, dg):

@@ -1,16 +1,19 @@
-"""Where a command runs verifiers and solutions: its ``--mode``, and what it says before a grader
-that an agent wrote runs on this machine."""
+"""Where a command runs verifiers and solutions: its ``--mode``, and what it says before they run on
+this machine."""
 
 from __future__ import annotations
 
 import argparse
+import ast
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from deepgym.core import DeepGym
+from deepgym.judge import local_isolation_kind
 from deepgym.sandboxes import MODES
+from deepgym.verifier_template import parse_python
 
 if TYPE_CHECKING:
     from deepgym.factory.build_record import BuildRecord
@@ -26,21 +29,45 @@ def add_mode(parser: argparse.ArgumentParser, default: str = 'local') -> None:
     )
 
 
-def warn_of_agents_graders(dg: DeepGym, gyms: Sequence[str | Path]) -> None:
-    """Say on stderr, in one line for all of *gyms*, that *dg* runs graders on this machine that an
-    agent wrote. A gym is a folder or a registered name."""
-    if dg.backend != 'local' or not (written := _from_builds(gyms)):
+def warn_before_local_runs(dg: DeepGym, gyms: Sequence[str | Path]) -> None:
+    """Say on stderr, each in one line for all of *gyms*, that *dg* runs graders on this machine
+    that an agent wrote, and that answers get no verdict here since they start programs, for which
+    macOS has no sandbox. A gym is a folder or a registered name."""
+    if dg.backend != 'local':
         return
-    whose = "this gym's grader (verifier.py)"
-    if len(gyms) > 1:
-        named = ', '.join(map(str, written))
-        whose = f'the grader (verifier.py) of {len(written)} of these {len(gyms)} gyms ({named})'
-    print(
-        f'WARNING: an agent wrote {whose}, and it runs on this machine as your user. It can read '
-        'and change your files, your logins included. If you have not read it, use --mode docker, '
-        'which runs it in a container.',
-        file=sys.stderr,
-    )
+    if written := _from_builds(gyms):
+        print(
+            f'WARNING: an agent wrote {_of("grader (verifier.py)", written, gyms)}, and it runs on '
+            'this machine as your user. It can read and change your files, your logins included. '
+            'If you have not read it, use --mode docker, which runs it in a container.',
+            file=sys.stderr,
+        )
+    starting = [gym for gym in gyms if (folder := folder_of(gym)) and _starts_programs(folder)]
+    if starting and local_isolation_kind() == 'macos':
+        print(
+            f'WARNING: {_of("answers", starting, gyms)} start other programs '
+            '(allow_subprocess=True in verifier.py). With --mode local on a Mac they get no '
+            'verdict, because macOS cannot keep such programs in a sandbox. Use --mode docker, e2b '
+            'or modal, or a Linux machine.',
+            file=sys.stderr,
+        )
+
+
+def _of(part: str, found: Sequence[str | Path], gyms: Sequence[str | Path]) -> str:
+    """Whose *part* it is, in words: that of the gym, or of the ones *found* among several."""
+    if len(gyms) == 1:
+        return f"this gym's {part}"
+    return f'the {part} of {len(found)} of these {len(gyms)} gyms ({", ".join(map(str, found))})'
+
+
+def _starts_programs(gym: Path) -> bool:
+    """Whether the grader in *gym* lets an answer start other programs."""
+    try:
+        tree = parse_python(_grader(gym).decode())
+    except (SyntaxError, ValueError):  # which is for the command to say
+        return False
+    given = (node for node in ast.walk(tree) if isinstance(node, ast.keyword))
+    return any(k.arg == 'allow_subprocess' and ast.unparse(k.value) == 'True' for k in given)
 
 
 def _from_builds(gyms: Sequence[str | Path]) -> list[str | Path]:

@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 from deepgym.cli_codex_login import codex_home
 from deepgym.factory.builder_credentials import TRUST
 from deepgym.factory.builder_path import programs
-from deepgym.factory.builder_system import selected_tools, system_paths
+from deepgym.factory.builder_system import selected_tools, system_libraries, system_paths
 from deepgym.folder_links import links_to
 from deepgym.judge import sandbox_python
 
@@ -110,7 +110,8 @@ def readable_paths(
         *map(Path, programs(binary).values()),
     ]
     cli = _packages(_real(Path(binary)))
-    paths = [*map(_real, owned), *_installed(found), *cli, *selected_tools()]
+    system = [*selected_tools(), *system_libraries()]
+    paths = [*map(_real, owned), *_installed(found), *cli, *system]
     return tuple(dict.fromkeys(paths))
 
 

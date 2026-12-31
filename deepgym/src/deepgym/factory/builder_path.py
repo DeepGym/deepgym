@@ -16,6 +16,10 @@ from pathlib import Path
 from deepgym.judge import sandbox_python
 
 SYSTEM = ('/usr/bin', '/bin', '/usr/sbin', '/sbin')
+# Node looks for OpenSSL's settings at its start, and does not start where it may not look: on macOS
+# in /System/Library/OpenSSL or, if it is Homebrew's, in the etc of its prefix (Node 18 to 26). So
+# there it gets the system's own, unless a command names others.
+_NODE_SETTINGS = 'OPENSSL_CONF="${OPENSSL_CONF:-/private/etc/ssl/openssl.cnf}" '
 # How pnpm's own start script names its program: in a line of its own since pnpm 11, before that
 # only in its command.
 _PNPM = (
@@ -89,7 +93,9 @@ def search_path(folder: Path, binary: str) -> str:
         launchers[name] = [*python, program] if program == own else [program]
     for name, command in launchers.items():
         path = folder / name
-        path.write_text(f'#!/bin/bash\nexec {shlex.join(command)} "$@"\n', encoding='utf-8')
+        settings = _NODE_SETTINGS if name == 'node' and sys.platform == 'darwin' else ''
+        line = f'{settings}exec {shlex.join(command)} "$@"'
+        path.write_text(f'#!/bin/bash\n{line}\n', encoding='utf-8')
         path.chmod(0o700)
     return os.pathsep.join([str(folder), *SYSTEM])
 

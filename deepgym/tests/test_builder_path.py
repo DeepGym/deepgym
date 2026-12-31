@@ -63,6 +63,27 @@ def test_a_build_path_holds_launchers_only_for_what_a_build_runs(
         assert _run(folder / 'fakenode', 'x') == 'fakenode x\n'
 
 
+@pytest.mark.parametrize(
+    ('system', 'settings'), [('darwin', '/private/etc/ssl/openssl.cnf'), ('linux', '')]
+)
+def test_node_starts_with_openssl_settings_that_a_build_may_read_on_macos(
+    system: str, settings: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Node looks for them in Homebrew's etc, or in /System/Library/OpenSSL if it is from
+    nodejs.org, and does not start where it may not look. Those that a command names stay."""
+    _program(tmp_path / 'host', 'node', '#!/bin/sh\necho "$OPENSSL_CONF"\n')
+    monkeypatch.setenv('PATH', os.pathsep.join([str(tmp_path / 'host'), os.environ['PATH']]))
+    monkeypatch.delenv('OPENSSL_CONF', raising=False)
+    monkeypatch.setattr(sys, 'platform', system)
+    folder = tmp_path / 'bin'
+
+    search_path(folder, str(_program(tmp_path / 'cli', 'agent', '#!/usr/bin/env node\n')))
+
+    assert _run(folder / 'node') == f'{settings}\n'
+    monkeypatch.setenv('OPENSSL_CONF', 'own.cnf')
+    assert _run(folder / 'node') == 'own.cnf\n'
+
+
 def test_deepgym_is_the_one_of_the_python_that_runs_the_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

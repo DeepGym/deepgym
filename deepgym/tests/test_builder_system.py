@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from deepgym.factory import builder_system
-from deepgym.factory.builder_system import selected_tools, system_paths
+from deepgym.factory.builder_system import selected_tools, system_libraries, system_paths
 
 _MACOS = ('/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/lib', '/usr/libexec', '/usr/share')
 _MACOS += ('/System', '/Library/Apple', '/private/etc', '/dev', '/etc', '/tmp', '/var')
@@ -22,6 +22,14 @@ def test_claude_code_commands_read_the_folders_a_process_needs_to_start(
     monkeypatch.setattr(sys, 'platform', platform)
 
     assert system_paths() == expected
+
+
+@pytest.mark.skipif(sys.platform != 'darwin', reason='these are folders of macOS')
+def test_the_libraries_of_perl_expect_and_ruby_are_read_on_macos() -> None:
+    """Written out, so a folder added or widened fails here."""
+    libraries = ['/System/Library/Perl', '/System/Library/Tcl', '/Library/Ruby']
+
+    assert [str(path) for path in system_libraries()] == libraries
 
 
 def test_the_developer_tools_are_read_where_their_links_lead(

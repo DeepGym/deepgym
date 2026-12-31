@@ -395,6 +395,8 @@ at first. The sandbox then allows back only these paths:
   `/usr/share`, `/System`, `/Library/Apple`, `/private/etc` and `/dev` on macOS, with the
   entries of the links `/etc`, `/tmp` and `/var` but not where they lead, and `/bin`,
   `/sbin`, `/usr`, `/etc`, `/lib`, `/lib64`, `/nix/store`, `/dev` and `/proc` on Linux.
+  On macOS both can also read `/System/Library/Perl`, `/System/Library/Tcl` and
+  `/Library/Ruby`, the libraries of the system's `perl`, `expect` and `ruby`.
 
 Everything else stays unreadable, such as the rest of your home folder, other users' homes,
 `/Users/Shared`, `/Volumes`, `/tmp`, `/var/tmp`, the rest of `/opt` and the files of other
@@ -443,7 +445,8 @@ Other failures, and what to do:
 - In a Codex build, a command that starts a program through a link fails when the folder
   that holds the link stays closed to its commands, in your home folder or outside it:
   Codex follows a link only in a folder its commands may read. The launchers start each
-  program's real file, so `python`, `python3`, `deepgym`, `git` and `node` work, and the
+  program's real file, so `python`, `python3`, `deepgym`, `git` and `node` work (on macOS
+  `node` with the system's OpenSSL settings, unless a command sets `OPENSSL_CONF`), and the
   Python that runs DeepGym can start itself again by its own path, as `subprocess` with
   `sys.executable` and `multiprocessing` do (seen with uv 0.11.9, whose `uv sync` links a
   virtual environment's `python` to uv's link for the minor version, such as

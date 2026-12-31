@@ -166,6 +166,7 @@ def test_a_build_reads_its_own_files_and_what_it_runs_on(
     git = str(made['tools'] / 'git')
     monkeypatch.setattr(builder_reads, 'programs', lambda binary: {'git': git})
     monkeypatch.setattr(builder_reads, 'selected_tools', lambda: [Path('/selected')])
+    monkeypatch.setattr(builder_reads, 'system_libraries', lambda: [Path('/libraries')])
     env = {'SSL_CERT_FILE': str(made['certs'] / 'ca.pem'), 'NODE_EXTRA_CA_CERTS': ''}
     home = tmp_path / 'builds' / 'b' / 'home'
 
@@ -181,7 +182,7 @@ def test_a_build_reads_its_own_files_and_what_it_runs_on(
         *(real / name for name in own),
         *(real / name for name in ('certs/ca.pem', 'history', 'source')),
         *(real / name for name in runs),
-        Path('/selected'),
+        *(Path('/selected'), Path('/libraries')),
     )
 
 

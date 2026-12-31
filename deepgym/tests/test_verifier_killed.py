@@ -91,15 +91,21 @@ def test_else_there_is_no_verdict(
 
 @pytest.mark.xdist_group('live-containers')
 @pytest.mark.parametrize(
-    ('verifier_code', 'error_type'),
+    ('verifier_code', 'error_types'),
     [
-        pytest.param('tell()\ntime.sleep(9)', 'policy_sandbox_failure', marks=_LIVE),
-        pytest.param('open("answer.txt")\ntell()\ntime.sleep(9)', 'solution_error', marks=_LIVE),
+        pytest.param('tell()\ntime.sleep(9)', {'policy_sandbox_failure'}, marks=_LIVE),
+        pytest.param(
+            # Docker can still list a container whose main program has just ended. Then only the
+            # verifier is known to be gone, which is no less the agent's judged 0 after it read.
+            'open("answer.txt")\ntell()\ntime.sleep(9)',
+            {'policy_sandbox_failure', 'solution_error'},
+            marks=_LIVE,
+        ),
     ],
     ids=['before it reads', 'after it read'],
 )
 def test_a_program_of_the_agents_ends_its_container(
-    tmp_path: Path, verifier_code: str, error_type: str
+    tmp_path: Path, verifier_code: str, error_types: set[str]
 ) -> None:
     main = 'until [ -e /tmp/end ]; do sleep 0.1; done'
     (tmp_path / 'Dockerfile').write_text(
@@ -117,4 +123,5 @@ def test_a_program_of_the_agents_ends_its_container(
 
     _, result = DeepGym(mode='docker').run_episode(env, lambda seen: next(actions))
 
-    assert (result.score, result.error_type) == (0.0, error_type)
+    assert (result.score, result.has_verdict) == (0.0, True)
+    assert result.error_type in error_types

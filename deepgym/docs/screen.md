@@ -214,7 +214,7 @@ task, but a broken verifier then costs every attempt on the task, each scored as
 agent's 0, and a task solved before the agent acts reads as solved by the model.
 
 A session's start state has no agent output for its verifier to read, so a verdict that
-does not parse there, such as `details` printed as an object, always stops the task,
+does not parse there, such as one printed without `json.dumps`, always stops the task,
 whatever the verifier read of the work directory. Otherwise the check cannot always
 tell a broken verifier from one that rejects the untouched work. A verifier that crashes
 after it reads the work (the answer, or a session's work directory) gives the start

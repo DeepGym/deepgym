@@ -260,10 +260,18 @@ added-up weights such as 0.7, 0.2 and 0.1 can give a little less than 1. A dict 
 `passed` counts as passed with full marks only, but a float from 0.5 on. `deepgym check`
 and `deepgym qa` fail both: such a dict lacks `passed`, and a float brings no `cases`.
 
-Any other return value, a `passed` or `truncated` that isn't a real bool (wrap numpy bools
-in `bool()`), or a NaN, infinite or out-of-range score is never reward: it is a verifier
-error (exit 2), or a judged 0 (`solution_error`) once the solution's output is in play.
-`from __future__` imports are fine in any mode.
+numpy's numbers and bools count as Python's own, and so do a `Fraction` and a `Decimal` as the
+score. Compare arrays with `np.array_equal(got, want)`: `(got == want).all()` is also true for
+some of another shape, such as one number where three equal ones are wanted.
+
+A dict with `passed` and no `score` gives 1 or 0. If it also has `reward_components` or any key that
+DeepGym doesn't know, such as `reward` or `message`, or if it has neither of the two, the score is 0
+and the `output` of the result says what to return.
+
+Any other return value, a `passed` or `truncated` that isn't a bool, or a NaN, infinite or
+out-of-range score is never reward: it is a verifier error (exit 2), or a judged 0
+(`solution_error`) once the solution's output is in play. `from __future__` imports are fine in
+any mode.
 
 Give full marks only for as many right results as you have inputs, as in
 `sum(ok is True for ok in results) == len(inputs)`. Don't compare with `len(results)`, and don't
@@ -328,10 +336,12 @@ Verifiers print JSON to stdout:
   a float, an `error_type` of `invalid_score`, or a last JSON line Python can't read (nested
   too deep, say) follows the same rule: no verdict before the solution's output is in
   play, a judged 0 (`solution_error`) after.
-- `details` is a string or null. Any other value, such as an object, makes the verdict
-  unreadable and follows the same rule. Put structured data in `metrics`, or write it into
-  `details` with `json.dumps`. `deepgym screen` grades each task's untouched start state
-  first and stops a task whose verifier fails there ([Screen tasks](../screen.md#grade-the-start-state-first)).
+- `details`, and in a case `id`, `error` and the three summaries, are text. Any other value there
+  is kept as its `str()`, but an `error` that is `False`, 0 or empty counts as none. Put structured
+  data in `metrics`: what JSON has no kind for, such as a set or a date that a function returns in
+  it, is kept as text too.
+- `deepgym screen` grades each task's untouched start state first and stops a task whose verifier
+  fails there ([Screen tasks](../screen.md#grade-the-start-state-first)).
 - Only stdout counts, so a JSON line on stderr can't replace the verdict; stderr is kept
   in `RunResult.stderr`.
 

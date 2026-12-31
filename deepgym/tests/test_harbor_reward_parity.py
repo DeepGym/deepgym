@@ -19,7 +19,13 @@ from pydantic import BaseModel
 
 from deepgym.exceptions import VerifierError
 from deepgym.harbor import reward_script
-from deepgym.models import MODEL_FAULT_ERRORS, SCORE_TOLERANCE, CaseResult, VerifierResult
+from deepgym.models import (
+    MODEL_FAULT_ERRORS,
+    SCORE_TOLERANCE,
+    CaseResult,
+    VerifierResult,
+    Words,
+)
 from deepgym.sandbox import check_exit, judge_verdict
 from tests.test_harbor_export import _MARK, exported_parser, run_parser
 
@@ -35,6 +41,12 @@ LINES = [
     '{"score": 1.0, "passed": true, "error_type": "solution_error"}',
     '{"score": 1.0, "passed": true, "details": null, "error_type": null}',
     '{"score": 1.0, "passed": true, "extra_key": [1, 2]}',
+    '{"score": 1.0, "passed": true, "details": 5, "schema_version": 1.0}',
+    '{"score": 0.4, "passed": false, "details": ["a", {"b": null}]}',
+    '{"score": 1.0, "passed": true, "cases": [{"id": 1, "passed": true, "input_summary": [1]}]}',
+    '{"score": 1.0, "passed": true, "cases": [{"id": null, "passed": true, "error": false}]}',
+    '{"score": 1.0, "passed": true, "cases": [{"passed": true, "expected_summary": null}]}',
+    '{"score": 1.0, "passed": true, "cases": [{"passed": true, "actual_summary": 3.5}]}',
     '{"score": 1.0, "passed": true, "score": 0.0}',
     # The judge's model reads booleans, numbers and whole numbers from other values too.
     '{"score": 1.0, "passed": 1}',
@@ -81,8 +93,6 @@ LINES = [
     '{"score": 1.0, "passed": "true "}',
     '{"score": 1.0, "passed": "1.0"}',
     '{"score": 1.0, "passed": true, "truncated": null}',
-    '{"score": 1.0, "passed": true, "details": 5}',
-    '{"score": 1.0, "passed": true, "schema_version": 2}',
     '{"score": 1.0, "passed": true, "seed": "abc"}',
     '{"score": 1.0, "passed": true, "seed": "3.5"}',
     '{"score": 1.0, "passed": true, "seed": 3.5}',
@@ -90,7 +100,7 @@ LINES = [
     '{"score": 1.0, "passed": true, "reward_components": {"a": "x", "b": NaN}}',
     '{"score": 1.0, "passed": true, "cases": [{"passed": "maybe"}]}',
     '{"score": 1.0, "passed": true, "cases": [{"score": 1.0}]}',
-    '{"score": 1.0, "passed": true, "cases": [{"passed": true, "error": 5}]}',
+    '{"score": 1.0, "passed": true, "error_type": 5}',
     '{"score": 1.0, "passed": true, "cases": {"a": 1}}',
     '{"a": ' + '[' * 5000 + ']' * 5000 + '}',  # too deep to read on Python 3.10 and 3.11
     # Scores that are no reward: no verdict before the read, the agent's 0 after.
@@ -146,7 +156,8 @@ STATUSES = (0, 1, 2, 3, 137)
 
 # What each kind of field in the port stands for in the judge's model.
 KINDS = {
-    'text': str,
+    'words': str,
+    'words?': Words | None,
     'text?': str | None,
     'bool': bool,
     'number': float,
@@ -156,12 +167,17 @@ KINDS = {
     'cases?': list[CaseResult] | None,
 }
 # The validators of the judge's models. The port copies the ones that can refuse a line: a
-# reward component or a case score that is not finite is a bad score. The other two only
-# change a case's own fields (a time that is not finite reads as 0, a failed case without a
-# score scores 0), never the reward or whether the line is a verdict.
+# reward component or a case score that is not finite is a bad score. The other three only
+# change a case's own fields (a time that is not finite reads as 0, an empty error as none, a
+# failed case without a score scores 0), never the reward or whether the line is a verdict.
 VALIDATORS = {
     VerifierResult: {'check_components'},
-    CaseResult: {'check_score', 'zero_non_finite_time', 'no_credit_for_unscored_failure'},
+    CaseResult: {
+        'check_score',
+        'no_error',
+        'zero_non_finite_time',
+        'no_credit_for_unscored_failure',
+    },
 }
 
 

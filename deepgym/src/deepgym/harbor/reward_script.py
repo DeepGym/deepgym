@@ -36,10 +36,10 @@ MODEL_FAULTS = frozenset(  # deepgym.models.MODEL_FAULT_ERRORS
 _TRUE_WORDS = frozenset({'1', 'on', 't', 'true', 'y', 'yes'})
 _FALSE_WORDS = frozenset({'0', 'off', 'f', 'false', 'n', 'no'})
 VERDICT_FIELDS = {
-    'schema_version': 'text',
+    'schema_version': 'words',
     'score': 'number',
     'passed': 'bool',
-    'details': 'text?',
+    'details': 'words?',
     'reward_components': 'numbers?',
     'metrics': 'object?',
     'seed': 'whole?',
@@ -50,13 +50,13 @@ VERDICT_FIELDS = {
 """The fields of ``deepgym.models.VerifierResult``, by the kind of value each takes."""
 VERDICT_REQUIRED = frozenset({'score', 'passed'})
 CASE_FIELDS = {
-    'id': 'text',
+    'id': 'words',
     'passed': 'bool',
     'score': 'number',
-    'input_summary': 'text',
-    'expected_summary': 'text',
-    'actual_summary': 'text',
-    'error': 'text?',
+    'input_summary': 'words',
+    'expected_summary': 'words',
+    'actual_summary': 'words',
+    'error': 'words?',
     'execution_time_ms': 'number',
 }
 """The fields of ``deepgym.models.CaseResult``, by the kind of value each takes."""
@@ -164,6 +164,11 @@ def _check_fields(
         raise NoVerdictError(f'a verdict line with bad or missing {", ".join(bad)}: {line}')
 
 
+def _words(value: object) -> object:
+    """Take any value where the judge's model keeps one as text: no reward depends on it."""
+    return value
+
+
 def _text(value: object) -> str:
     if isinstance(value, str):
         return value
@@ -239,7 +244,8 @@ def _optional(read: Callable[[object], object]) -> Callable[[object], object]:
 
 
 _READERS: dict[str, Callable[[object], object]] = {
-    'text': _text,
+    'words': _words,
+    'words?': _words,
     'text?': _optional(_text),
     'bool': _boolean,
     'number': _number,

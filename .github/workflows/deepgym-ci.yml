@@ -104,7 +104,8 @@ jobs:
           pip install -e ".[dev,hf,lm_eval]" "trl>=1.6,<1.15"
 
       - name: Run integration tests
-        run: pytest --tb=short -q -n 2 tests/test_integrations*.py
+        # numpy is only here, so in the job above some tests of the last file skip.
+        run: pytest --tb=short -q -n 2 tests/test_integrations*.py tests/test_return_values.py
         env:
           DEEPGYM_NO_AUTH: 'true'
           TRL_EXPERIMENTAL_SILENCE: '1'

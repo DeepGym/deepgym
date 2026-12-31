@@ -32,7 +32,7 @@ from pydantic import (
 from deepgym.exceptions import InvalidScoreError
 from deepgym.file_content import FileContent
 from deepgym.hidden_kept import HiddenKept
-from deepgym.json_reading import whole_json, whole_text
+from deepgym.json_reading import CUT, whole_json, whole_text
 from deepgym.local_reads import kept_by_repositories
 from deepgym.text_reading import read_text
 from deepgym.tools import HttpTool
@@ -366,6 +366,19 @@ class EnvMetadata(BaseModel):
     """Image-based repo patch envs: the command whose exit code scores the patch."""
 
 
+def _in_words(value: object) -> str:
+    """*value*, which can be any JSON, as text."""
+    try:
+        return str(value)
+    except RecursionError:
+        return CUT
+
+
+Words = Annotated[str, BeforeValidator(_in_words)]
+"""Text of a verdict that is only there to be read. A value of another kind is kept as its text, as
+it says nothing against the score."""
+
+
 class CaseResult(BaseModel):
     """Result of a single test case within a verifier.
 
@@ -373,7 +386,7 @@ class CaseResult(BaseModel):
     which specific tests passed or failed, along with diagnostic summaries.
     """
 
-    id: str = ''
+    id: Words = ''
     """Identifier for this test case (e.g. 'test_0', 'edge_case_empty')."""
 
     passed: bool
@@ -382,20 +395,26 @@ class CaseResult(BaseModel):
     score: float = Field(default=1.0, ge=0.0, le=1.0)
     """Score for this test case (0.0-1.0). Defaults to 1.0 if passed, 0.0 if failed."""
 
-    input_summary: str = ''
+    input_summary: Words = ''
     """Brief summary of the test input (truncated for large inputs)."""
 
-    expected_summary: str = ''
+    expected_summary: Words = ''
     """Brief summary of the expected output."""
 
-    actual_summary: str = ''
+    actual_summary: Words = ''
     """Brief summary of the actual output produced."""
 
-    error: str | None = None
+    error: Words | None = None
     """Error message if the test case raised an exception."""
 
     execution_time_ms: float = 0.0
     """Execution time for this specific test case in milliseconds."""
+
+    @field_validator('error', mode='before')
+    @classmethod
+    def no_error(cls, value: object) -> object:
+        """Take False, 0 or an empty list for no error, as a case that gives one names no reason."""
+        return value if isinstance(value, str) else value or None
 
     @field_validator('execution_time_ms')
     @classmethod
@@ -443,7 +462,7 @@ class VerifierResult(_GradingRun, BaseModel):
     Verifiers must print a JSON object to stdout conforming to this schema.
     """
 
-    schema_version: str = '1.0'
+    schema_version: Words = '1.0'
     """Protocol version for forward compatibility."""
 
     score: float = Field(ge=0.0, le=1.0)
@@ -452,7 +471,7 @@ class VerifierResult(_GradingRun, BaseModel):
     passed: bool
     """Whether the solution passed the verifier's acceptance criteria."""
 
-    details: str | None = None
+    details: Words | None = None
     """Optional human-readable explanation."""
 
     reward_components: dict[str, float] | None = None

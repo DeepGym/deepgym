@@ -22,7 +22,7 @@ from deepgym.sandbox import (
     parse_verifier_output,
 )
 from deepgym.session_env import SOLUTION_FILE, as_session_env
-from deepgym.verifier_template import prepare_verifier, wrap_verifier
+from deepgym.verifier_template import NO_VALID_VERDICT, prepare_verifier, wrap_verifier
 
 _LOG = '{"level": 30, "msg": "request completed"}\n'
 SAYS_IT_PASSED = '{"score": 1.0, "passed": true}'
@@ -191,14 +191,14 @@ def verify(solution_path, test_cases_path=None):
         ),
         (
             "{'score': len(open(solution_path).read())}",
-            (0.0, 'solution_error', 'Invalid result from the solution: invalid score 5.0'),
+            (0.0, 'solution_error', f'{NO_VALID_VERDICT}: invalid score 5.0'),
         ),
         (
             'print(open(solution_path).read())',
             (
                 0.0,
                 'solution_error',
-                'Invalid result from the solution: the verifier ended without a result',
+                f'{NO_VALID_VERDICT}: the verifier ended without a result',
             ),
         ),
     ],

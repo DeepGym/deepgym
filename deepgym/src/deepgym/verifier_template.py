@@ -11,9 +11,10 @@ or detected by parsing the source (never by text search):
   Its return value is normalized; ``from __future__`` imports are hoisted.
 
 Normalized output: one JSON object on stdout; exit 0 passed, 1 failed, 2 verifier error.
-A number passed from 0.5 on, a dict without ``passed`` with full marks only.
+A number passed from 0.5 on, a dict without ``passed`` with full marks only. numpy's
+numbers and bools count as Python's own (see :mod:`deepgym.return_values`).
 A return value that isn't a float, bool or dict, or a dict whose ``passed`` or
-``truncated`` isn't a real bool, is a verifier error, or the solution's judged 0
+``truncated`` isn't a bool, is a verifier error, or the solution's judged 0
 (``solution_error``) once its output is in play. So is no result at all, unless the source
 shows that no solution can get one (see :mod:`deepgym.no_result`): then it is a verifier error.
 In every shape, an uncaught exception overrides whatever was printed before it (see
@@ -29,8 +30,12 @@ from typing import Literal
 
 from deepgym.models import VerifierMode
 from deepgym.own_print import OWN_VERDICT
+from deepgym.return_values import READ_RETURNED
 
 ResolvedMode = Literal['script', 'verify_function', 'body']
+
+NO_VALID_VERDICT = 'The judge gave no valid verdict after the solution ran'
+"""What the details of a judged 0 begin with if the verifier's result could not be read."""
 
 # The kinds of node that a string can be; the last one is new in Python 3.14.
 _STRINGS = (ast.Constant, ast.JoinedStr, getattr(ast, 'TemplateStr', ast.JoinedStr))
@@ -149,9 +154,14 @@ _REPORT = textwrap.dedent('''\
         _dg_os._exit(exit_code)
 ''')
 
-_OWN_REPORT = _REPORT.replace('print(', '_dg_say(').replace(
-    '    exit_code = 0\n    try:',
-    '    if result is None:\n        _dg_no_result()\n    exit_code = 0\n    try:',
+_OWN_REPORT = (
+    _REPORT.replace('print(', '_dg_say(')
+    .replace('Invalid result from the solution', NO_VALID_VERDICT)
+    .replace(
+        '    exit_code = 0\n    try:',
+        '    if result is None:\n        _dg_no_result()\n    exit_code = 0\n    try:\n'
+        '        result = _dg_read(result)',
+    )
 )
 """What :func:`guard_crashes` puts in its place, so the host knows the line it prints, and says what
 to write to the author of a verifier that ended without a result."""
@@ -166,7 +176,7 @@ def _dg_no_result():
         "passed": False,
         "truncated": False,
         "error_type": "solution_error" if by_solution else "verifier_error",
-        "details": ("Invalid result from the solution" if by_solution else "Verifier error")
+        "details": (NO_VALID_VERDICT if by_solution else "Verifier error")
         + ": the verifier ended without a result. End it with a `return`, as in `return 1.0 if ok "
         "else 0.0`, or define `verify(solution_path)` that returns one; a verdict that it prints "
         "counts only under `if __name__ == '__main__':`.",
@@ -177,7 +187,7 @@ def _dg_no_result():
     _dg_os._exit(1 if by_solution else 2)
 
 
-'''
+'''.replace('NO_VALID_VERDICT', repr(NO_VALID_VERDICT))
 """Goes in front of :data:`_OWN_REPORT`."""
 
 _BODY_TEMPLATE = '''\
@@ -605,7 +615,7 @@ def guard_crashes(source: str, prelude: str = '', *, no_result: bool = False) ->
     future, rest = split_future_imports(source)
     ending = _NO_RESULT.replace('_dg_consulted()', 'False') if no_result else _NO_RESULT
     rest = rest.replace(_REPORT, ending + _OWN_REPORT)
-    return f'{future}{_CRASH_GUARD}{OWN_VERDICT}{prelude}{rest}'
+    return f'{future}{_CRASH_GUARD}{READ_RETURNED}{OWN_VERDICT}{prelude}{rest}'
 
 
 def run_first(script: str, lines: str) -> str:

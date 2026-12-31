@@ -44,15 +44,15 @@ from deepgym.process_groups import Held, kill_group_of
 from deepgym.process_output import Printed, as_text, async_output_of, output_of
 from deepgym.sandboxes import TRUSTED_PATH, Sandbox, SandboxDiedError, SandboxTimeoutError
 from deepgym.sandboxes.image_steps import setup_failure
+from deepgym.verifier_template import NO_VALID_VERDICT
 
 logger = logging.getLogger(__name__)
 
 _ENV_KEY_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
-NO_VALID_VERDICT = 'The judge gave no valid verdict after the solution ran'
-"""What the details of a judged 0 begin with if the verifier's output could not be read."""
 FAILED_AFTER_READING = "The verifier failed after reading the agent's output"
-"""The same after a session."""
+"""What the details of a session's judged 0 begin with if the verifier's output could not be read
+(:data:`~deepgym.verifier_template.NO_VALID_VERDICT` after a run)."""
 
 
 def _validate_env_vars(env_vars: dict[str, str] | None) -> None:
@@ -431,7 +431,8 @@ def parse_verifier_output(stdout: str, context: str = '') -> VerifierResult:
     try:
         data = read_json_whole(json_str)  # accepts NaN/Infinity, so they're caught below
     except ValueError as exc:
-        raise VerifierError(f'Failed to parse verifier JSON: {exc}. Raw: {json_str!r}') from exc
+        message = f'Failed to parse verifier JSON: {exc}. Print it with json.dumps'
+        raise VerifierError(f'{message}. Raw: {json_str!r}') from exc
     if not isinstance(data, dict):
         raise VerifierError(f'Verifier JSON is not an object. Raw: {json_str!r}')
     if data.get('error_type') == 'invalid_score':

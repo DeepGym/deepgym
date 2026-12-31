@@ -29,21 +29,20 @@ RELAY = ['--agent', 'claude-code', '--mode', 'e2b', '--host-relay']
 pytestmark = pytest.mark.usefixtures('keys')
 
 
-def _prints_details_as_a_dict(reads: str) -> str:
+def _prints_a_python_dict(reads: str) -> str:
     """A session's final verifier that reads the work with *reads* and passes whatever it
-    saw, but prints its details as a dict, not a string, so its verdict never parses."""
+    saw, but prints its verdict without ``json.dumps``, so that never parses."""
     return (
-        f'import json, os\nseen = {reads}\n'
-        "print(json.dumps({'score': float(bool(seen)), 'passed': bool(seen),"
-        " 'details': {'seen': seen}}))\n"
+        f'import os\nseen = {reads}\n'
+        "print({'score': float(bool(seen)), 'passed': bool(seen), 'details': str(seen)})\n"
     )
 
 
-DETAILS_DICT = _prints_details_as_a_dict(
+PYTHON_DICT = _prints_a_python_dict(
     "open('answer.txt').read() if os.path.exists('answer.txt') else ''"
 )
-READS_START_FILE = _prints_details_as_a_dict("open('notes.txt').read()")
-LISTS_WORK_FOLDER = _prints_details_as_a_dict("sorted(os.listdir('.'))")
+READS_START_FILE = _prints_a_python_dict("open('notes.txt').read()")
+LISTS_WORK_FOLDER = _prints_a_python_dict("sorted(os.listdir('.'))")
 ZERO_VERDICT = "import json\nprint(json.dumps({'score': 0.0, 'passed': False}))\n"
 ENVS = f"""
 from deepgym import Environment, MultiTurnEnvironment
@@ -56,8 +55,8 @@ READS_THEN_CRASHES = Environment(
     task='reads then crashes',
     verifier_code="open(solution_path).read()\\nraise RuntimeError('no network for its tools')",
 )
-DETAILS_DICT = MultiTurnEnvironment(
-    task='Write answer.txt.', final_verifier_code={DETAILS_DICT!r}, cli_provider_egress=True
+PYTHON_DICT = MultiTurnEnvironment(
+    task='Write answer.txt.', final_verifier_code={PYTHON_DICT!r}, cli_provider_egress=True
 )
 READS_START_FILE = MultiTurnEnvironment(
     task='Edit notes.txt.', files={{'notes.txt': 'draft'}}, cli_provider_egress=True,
@@ -203,7 +202,7 @@ def test_skipping_the_start_state_spends_attempts_on_a_task_that_is_already_solv
     assert sorted(calls) == [('solved', 1), ('solved', 2)] and row['start_state'] is None
 
 
-def test_a_session_whose_verifier_prints_details_as_a_dict_stops_before_any_attempt(
+def test_a_session_whose_verifier_prints_no_json_stops_before_any_attempt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -211,7 +210,7 @@ def test_a_session_whose_verifier_prints_details_as_a_dict_stops_before_any_atte
 ) -> None:
     monkeypatch.setattr('deepgym.DeepGym', lambda mode: local_dg)  # grades where E2B would
     # Each reads the work first: a file that is missing, one the start state has, the folder.
-    names = ['DETAILS_DICT', 'READS_START_FILE', 'LISTS_WORK_FOLDER']
+    names = ['PYTHON_DICT', 'READS_START_FILE', 'LISTS_WORK_FOLDER']
     rows, calls = _screen_cli(tmp_path, monkeypatch, names, *RELAY)
 
     assert calls == [] and [row['attempts'] for row in rows] == [[], [], []]
@@ -219,11 +218,11 @@ def test_a_session_whose_verifier_prints_details_as_a_dict_stops_before_any_atte
     shown = capsys.readouterr().out
     for row in rows:
         assert row['start_state']['stopped'].startswith(reason)
-        assert 'details\n  Input should be a valid string' in row['start_state']['details']
+        assert 'Print it with json.dumps' in row['start_state']['details']
         assert f'{row["task_id"]}\tstopped: {reason}' in shown
 
     # The score rule is unchanged: an agent that acts, and so breaks the verifier, gets a 0.
-    env = MultiTurnEnvironment(task='Write answer.txt.', final_verifier_code=DETAILS_DICT)
+    env = MultiTurnEnvironment(task='Write answer.txt.', final_verifier_code=PYTHON_DICT)
     acted = episode(env, [Action(action_type='bash', content='echo done > answer.txt')], local_dg)
     assert (acted.has_verdict, acted.score, acted.error_type) == (True, 0.0, 'solution_error')
 

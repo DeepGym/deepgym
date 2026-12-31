@@ -13,6 +13,7 @@ from deepgym.models import Action, Environment
 from deepgym.qa import QAOptions, run_qa
 from deepgym.qa.checks import episode
 from deepgym.session_env import SOLUTION_FILE, as_session_env
+from deepgym.verifier_template import NO_VALID_VERDICT
 
 RIGHT = 'def add(a, b):\n    return a + b\n'
 WRONG = 'def add(a, b):\n    return a - b\n'
@@ -159,7 +160,7 @@ def test_a_wrong_answer_keeps_its_0_if_a_right_one_has_a_way_to_a_result(
     assert local_dg.run(env, RIGHT).score == 1.0
     wrong = local_dg.run(env, WRONG)
     assert (wrong.has_verdict, wrong.score, wrong.error_type) == (True, 0.0, 'solution_error')
-    assert wrong.output == f'Invalid result from the solution: {CURE}'
+    assert wrong.output == f'{NO_VALID_VERDICT}: {CURE}'
 
 
 _PART = 'print(json.dumps({"score": 0.7 if ok else 0.0, "passed": False}), file=out, flush=True)'
@@ -244,7 +245,7 @@ def test_a_session_counts_it_as_the_agents(local_dg: DeepGym) -> None:
     )
 
     assert (result.score, result.error_type) == (0.0, 'solution_error')
-    assert result.output == f'Invalid result from the solution: {CURE}'
+    assert result.output == f'{NO_VALID_VERDICT}: {CURE}'
 
 
 @pytest.mark.parametrize('first', ['', 'import argparse\n'], ids=['no way', 'maybe one'])

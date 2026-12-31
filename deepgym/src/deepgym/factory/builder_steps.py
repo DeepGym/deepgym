@@ -3,6 +3,7 @@ workspace, run the agent's CLI in it, and check the gym that it leaves."""
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
@@ -15,8 +16,9 @@ from subprocess import CompletedProcess
 from pydantic import JsonValue
 
 from deepgym.cli_codex_login import codex_metrics_off
+from deepgym.cli_interrupt import caused
 from deepgym.factory.build_again import moved_from, session_id
-from deepgym.factory.build_ending import ending, unchecked
+from deepgym.factory.build_ending import after_a_stop, ending, unchecked
 from deepgym.factory.build_record import BadGymError, BuildRecord, NoGymError
 from deepgym.factory.build_store import (
     BuildLog,
@@ -87,6 +89,17 @@ class Opened:
 
 
 @contextmanager
+def _says_how_to_go_on(log: BuildLog) -> Iterator[None]:
+    """Say how to go on later with the build of *log* if it is stopped in the block."""
+    try:
+        yield
+    except BaseException as exc:
+        if caused(exc) and (how := after_a_stop(log.record)):
+            print(how, file=sys.stderr)
+        raise
+
+
+@contextmanager
 def opened(
     source: str,
     cli: tuple[str, HostCredential],
@@ -120,7 +133,7 @@ def opened(
         started_at=datetime.now(timezone.utc),
         **asked,
     )
-    with BuildLog.start(record, scrub) as log:
+    with BuildLog.start(record, scrub) as log, _says_how_to_go_on(log):
         yield Opened(log, source, guide, log.agent_home(), cli, secrets, scrub)
 
 
@@ -134,7 +147,7 @@ def reopened(record: BuildRecord, cli: tuple[str, HostCredential]) -> Iterator[O
     guide = _GUIDE.read_text(encoding='utf-8')
     secrets = set(cli[1].secrets)
     scrub = trace_scrubber(record.source, secrets)
-    with BuildLog.start(record.goes_on(), scrub, again=True) as log:
+    with BuildLog.start(record.goes_on(), scrub, again=True) as log, _says_how_to_go_on(log):
         rmtree(Path(record.workspace, PREVIEW_DIR), ignore_errors=True)  # Each run makes its own.
         Path(record.workspace, 'envs').mkdir(exist_ok=True)
         home = agent_home(builds_dir(), record.id)

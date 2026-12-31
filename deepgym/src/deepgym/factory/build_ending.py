@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 
 from deepgym.console.job_agents import misfit
-from deepgym.factory.build_again import again
+from deepgym.factory.build_again import again, why_not
 from deepgym.factory.build_record import BuildRecord
 from deepgym.factory.builder_gate import EVIDENCE_CHECK
 from deepgym.models import MultiTurnEnvironment
@@ -49,7 +49,9 @@ def ending(record: BuildRecord) -> str:
         if not gym:
             return f'Next: {again(record)}'
         check = ', check the repaired copy' if record.repair else ''
-        return f'Next, once that works{check}: {qa_command(gym, record.mode)}'
+        # While the build is open, its gate has just failed to run, and the line above says why.
+        once = ', once that works' if record.status == 'running' else ''
+        return f'Next{once}{check}: {qa_command(gym, record.mode)}'
     if report.passed:
         ran, reasons = len(report.ran), Path(gym, EQUIVALENT_FILE)
         excused = f', and the reasons in {shlex.quote(str(reasons))}' if reasons.is_file() else ''
@@ -90,6 +92,15 @@ def ending(record: BuildRecord) -> str:
         why = _why(stopped)
         first = _FIRST.get(stopped.name, '')
     return f'Gate inconclusive: {report.environment}. {why}{kept}Next: {first}{qa}'
+
+
+def after_a_stop(record: BuildRecord) -> str:
+    """How to go on later with the build *record*, which was stopped: check its gym if there is one,
+    or else let its agent go on. '' if the build can only start again."""
+    if record.gym_path:
+        made = 'the repaired copy' if record.repair else 'its gym'
+        return f'To check {made} later: {qa_command(record.gym_path, record.mode)}'
+    return '' if why_not(record) else f'To go on with this build later: {again(record)}'
 
 
 def unchecked(record: BuildRecord, gym: str) -> str:

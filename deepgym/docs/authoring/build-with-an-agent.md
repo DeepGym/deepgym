@@ -381,6 +381,9 @@ process: wait until that has ended, or end it. What it did alone is in the works
 A build in a terminal, one with Codex, a repair, and a build that was stopped before its agent had done
 anything cannot go on. `--resume` then names the command that starts them again.
 
+A build that you stop while it checks its gym needs no agent any more. It prints the `deepgym qa` command
+that checks the gym, and `--resume` names the same one.
+
 ### Agent sandbox
 
 The builder starts a CLI only in a sandbox the agent cannot widen: writes stay in the

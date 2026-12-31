@@ -9,7 +9,6 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from deepgym.factory.build_again import again, why_not
 from deepgym.factory.build_ending import qa_command, without_gym
 from deepgym.factory.build_record import (
     AgentStoppedError,
@@ -182,33 +181,28 @@ def author_gym(build: Opened, limits: str) -> None:
     mode, image = asked.mode, asked.image
     repo = repository(source)
     fix = repo is not None or github_repository(source) is not None
-    try:
-        last_words = run_agent(
-            build,
-            lambda history: launch_prompt(
-                asked.guide,
-                asked.agent,
-                source,
-                mode,
-                history,
-                asked.headless,
-                limits,
-                requested=bool(asked.request),
-            ),
-            source_history(repo, build.home.parent),
-            preview_channel(
-                build.workspace,
-                mode,
-                unsafe_local_qa=asked.unsafe_local_qa,
-                fix=fix,
-                repo=repo,
-                image=image,
-            ),
-        )
-    except KeyboardInterrupt:
-        if not why_not(log.record):
-            print(f'To go on with this build later: {again(log.record)}', file=sys.stderr)
-        raise
+    last_words = run_agent(
+        build,
+        lambda history: launch_prompt(
+            asked.guide,
+            asked.agent,
+            source,
+            mode,
+            history,
+            asked.headless,
+            limits,
+            requested=bool(asked.request),
+        ),
+        source_history(repo, build.home.parent),
+        preview_channel(
+            build.workspace,
+            mode,
+            unsafe_local_qa=asked.unsafe_local_qa,
+            fix=fix,
+            repo=repo,
+            image=image,
+        ),
+    )
     if image:
         name_image(envs, image)
     try:

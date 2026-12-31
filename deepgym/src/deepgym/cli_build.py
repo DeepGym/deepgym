@@ -28,9 +28,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         '--resume',
         type=Path,
         metavar='WORKSPACE',
-        help='In place of a source: the workspace of a --headless build with Claude Code that was '
-        'stopped or left no gym. The agent goes on there. Takes no other option but --image and '
-        '--unsafe-local-qa: the rest stays as it was',
+        help='In place of a source: the workspace of a --headless build with Claude Code that '
+        'ended without a gym, such as one that you stopped. The agent goes on there. Takes no '
+        'other option but --image and --unsafe-local-qa: the rest stays as it was',
     )
     parser.add_argument(
         '--agent',

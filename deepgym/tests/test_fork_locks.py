@@ -244,14 +244,24 @@ def test_a_worker_that_a_verifier_forks_during_it_can_start_solutions(
     subprocess.run([sys.executable, '-c', script], env=os.environ | given, check=True, timeout=60)
 
 
-@pytest.mark.parametrize('it', ['_inputs.add', '_feed', '_inputs.discard'])
+@pytest.mark.parametrize(
+    ('it', 'size'),
+    [
+        *(('_give_input', 9), ('_watch_group', 9)),
+        *(('_inputs.add', 10**6), ('_feed', 10**6), ('_inputs.discard', 10**6)),
+    ],
+)
 def test_a_script_gets_the_end_of_its_input_while_a_forked_process_lives(
-    tmp_path: Path, it: str
+    tmp_path: Path, it: str, size: int
 ) -> None:
-    """Whether the fork comes as the input is noted, before it is written, or as it is closed."""
-    (tmp_path / 'solution.py').write_text('import sys; print(sys.stdin.read())')
+    """Whether the fork comes before the input is written or after it. A pipe holds a small one by
+    itself, so the script has its end even if the forked process never gets a CPU. One that is too
+    large for that may be noted then, be on its way, or be closed."""
+    (tmp_path / 'solution.py').write_text('import sys; print(len(sys.stdin.read()))')
     script = f"""
 import os, sys, threading, time
+if {size < 10**6}:
+    os.register_at_fork(after_in_child=lambda: time.sleep(60))  # before what the runtime does then
 from deepgym import solution_runtime as runtime
 
 def slow(*args):
@@ -261,11 +271,11 @@ def slow(*args):
     forks.wait(10)
     time.sleep(0.3)  # The fork has begun by then.
     if {it != '_inputs.discard'}:
-        real(*args)
+        return real(*args)
 
 real, runtime.{it} = runtime.{it}, slow
 begun, forks, ran = threading.Event(), threading.Event(), []
-run = lambda: ran.append(runtime.run_solution(sys.argv[1], input='all of it', timeout=10))
+run = lambda: ran.append(runtime.run_solution(sys.argv[1], input='x' * {size}, timeout=10))
 thread = threading.Thread(target=run)
 thread.start()
 assert begun.wait(10)
@@ -275,7 +285,7 @@ if not (child := os.fork()):
     os._exit(0)
 thread.join()
 os.kill(child, 9)
-assert [each.stdout for each in ran] == ['all of it\\n']
+assert [each.stdout for each in ran] == ['{size}\\n']
 """
     command = [sys.executable, '-W', 'ignore', '-c', script, str(tmp_path / 'solution.py')]
     given = {'TMPDIR': str(tmp_path), 'DEEPGYM_ISOLATION': json.dumps({'kind': 'none'})}

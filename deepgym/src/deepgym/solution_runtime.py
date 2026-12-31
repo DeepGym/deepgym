@@ -694,8 +694,9 @@ one would inherit its pipes, and whoever waits for these to close would wait for
 fork may wait long for this lock. The clock goes on meanwhile, as that takes the others later."""
 
 _inputs: weakref.WeakSet[IO[bytes]] = weakref.WeakSet()
-"""The pipes through which scripts still get their input. One comes in while :data:`_start_lock` is
-held, and is closed while :data:`_first_lock` is."""
+"""The pipes through which scripts still get their input, those that hold no more until the script
+reads (see :func:`_give_input`). One comes in while :data:`_start_lock` is held, and is closed while
+:data:`_first_lock` is."""
 
 
 def _leave_inputs() -> None:
@@ -2593,6 +2594,7 @@ def _run_solution(
     if _spent():
         raise _marked(subprocess.TimeoutExpired, SolutionTimeoutError)(command, 0.0)
     witness = _witness_id(path) if nonce else None
+    data = None if input is None else input.encode()
     _clock.starts()
     with contextlib.ExitStack() as stack:
         with _launching():
@@ -2611,7 +2613,7 @@ def _run_solution(
             with _start_lock:
                 proc = _popen(
                     argv,
-                    stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                    stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
                     stdout=out,
                     stderr=err,
                     cwd=workdir,
@@ -2619,14 +2621,13 @@ def _run_solution(
                     start_new_session=True,
                     pass_fds=signal_fds,
                 )
-                if input is not None:
-                    _inputs.add(proc.stdin)
+                rest = None if data is None else _give_input(proc.stdin, data)
             meter = _Meter(proc.pid)
             with _held(proc, meter):
                 _watch_group(proc.pid)
-                if input is not None:
-                    _open_by_path(proc.stdin)
-                    _thread.start_new_thread(_feed, (proc.stdin, input.encode()))
+                if rest:
+                    _thread.start_new_thread(_feed, (proc.stdin, rest))
+            del data, rest  # They may be large, and the script may run for long.
         with _held(proc, meter):
             _await_start(proc, up, meter, err)
             with _launching():
@@ -2718,8 +2719,29 @@ def _await_start(
     _clock.started(meter)
 
 
-def _feed(pipe: IO[bytes], data: bytes) -> None:
-    """Write a script's input, however late it reads it, or until it ends."""
+def _give_input(pipe: IO[bytes], data: bytes) -> memoryview:
+    """Write to *pipe*, which is new, as much of a script's input as it holds. If that is all, close
+    it. Return the rest, for :func:`_feed`.
+
+    :data:`_start_lock` is held. A process that is forked while the pipe is open has it too, and the
+    script would wait for the end of its input until that process gets to :func:`_leave_inputs`,
+    which takes long without a free CPU. How much a pipe holds is known to the system alone, so it
+    is asked by a write that does not wait.
+    """
+    _open_by_path(pipe)
+    fd = pipe.fileno()
+    os.set_blocking(fd, False)
+    rest = memoryview(data)[_ask(lambda: os.write(fd, data)) or 0 :]
+    if rest:  # It is full, or the launcher has ended.
+        os.set_blocking(fd, True)
+        _inputs.add(pipe)
+    else:
+        pipe.close()
+    return rest
+
+
+def _feed(pipe: IO[bytes], data: memoryview) -> None:
+    """Write the rest of a script's input, however late it reads it, or until it ends."""
     with contextlib.suppress(OSError):
         pipe.write(data)
         pipe.flush()

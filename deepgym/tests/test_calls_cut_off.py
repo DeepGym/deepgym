@@ -245,6 +245,7 @@ def test_it_may_go_off_while_a_module_ends(answer: str, rings_in: RingsIn, momen
         '_fill_standard_files',
         '_output_file',
         '_launch_argv',
+        'os.write',  # of its input
         '_watch_group',
         '_await_start',
         '_announce',
@@ -257,11 +258,11 @@ def test_it_may_go_off_while_a_module_ends(answer: str, rings_in: RingsIn, momen
 def test_it_may_go_off_while_a_script_starts_or_ends(
     answer: str, rings_in: RingsIn, moment: str
 ) -> None:
-    runtime.run_solution(answer)
+    runtime.run_solution(answer, input='1')
     rings_in(moment)
     with _its_own():
-        runtime.run_solution(answer)
-    assert runtime.run_solution(answer).stdout == 'ran\n'
+        runtime.run_solution(answer, input='1')
+    assert runtime.run_solution(answer, input='1').stdout == 'ran\n'
 
 
 def _opens_a_port(path: str) -> None:
@@ -272,7 +273,7 @@ def _opens_a_port(path: str) -> None:
 @pytest.mark.parametrize(
     ('runs', 'gives'),
     [
-        (lambda path: runtime.run_solution(path, input='1').stdout, 'ran\n'),
+        (lambda path: runtime.run_solution(path, input='1' * 10**6).stdout, 'ran\n'),
         (lambda path: runtime.load_solution(path).count(), 1),
         (_opens_a_port, None),
     ],

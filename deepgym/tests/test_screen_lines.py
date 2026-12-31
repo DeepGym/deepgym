@@ -133,7 +133,8 @@ def test_the_end_tells_a_cut_answer_from_a_wrong_one(
     assert not any(line.startswith('Cut off') for line in before)
     if not gate:  # What a gate shows is provisional.
         assert before[-1] == (
-            'Difficulty, going by haiku: not measured because the model finished no answer.'
+            'Difficulty, going by haiku: not measured because the model finished no answer. '
+            'Try --effort high.'
         )
 
 

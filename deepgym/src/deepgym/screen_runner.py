@@ -6,7 +6,6 @@ import re
 import threading
 from collections.abc import Callable
 from functools import cache, partial
-from typing import TYPE_CHECKING, cast
 
 from deepgym.agents import (
     AnthropicComputerAgent,
@@ -20,31 +19,20 @@ from deepgym.agents import (
 )
 from deepgym.agents.base import play_episode
 from deepgym.agents.completion import anthropic_reply, openai_reply
-from deepgym.agents.providers import (
-    SDK_RETRIES,
-    AnthropicEffort,
-    OpenAIMaximum,
-    anthropic_client,
-    api_error,
-)
+from deepgym.agents.providers import AnthropicEffort, OpenAIMaximum
 from deepgym.claude_code_reply import MOST_OUTPUT_TOKENS, SYSTEM_PROMPT, OwnClaudeCode
-from deepgym.cli_host_login import trusted_context
 from deepgym.console.job_agents import AGENTS, session_agent, single_reply
 from deepgym.console.schemas import AgentKind
 from deepgym.core import DeepGym
 from deepgym.factory.builder_credentials import host_credential
 from deepgym.models import Environment
 from deepgym.screen import ScreenAttempt, Task, observed_models
+from deepgym.screen_effort import anthropic_limits
 from deepgym.screen_failure import ungraded, without_steps
 from deepgym.screen_ready import host_login, own_claude_code
 from deepgym.traces import AgentMeta, write_trace
 from deepgym.traces.completion import grade_and_trace, single_turn_prompt
 from deepgym.who_waits import when_free
-
-if TYPE_CHECKING:
-    from anthropic import Anthropic
-
-    from deepgym.cli_host_login import HostRelay
 
 # A name that a reply repeats as it is, such as claude-opus-5-6. What an alias stands for, or a name
 # with more to it such as [1m], is not known here.
@@ -59,49 +47,12 @@ _LOGIN_MAXIMUM = (
 def _anthropic_maximum(
     model: str, host_relay: bool = False
 ) -> tuple[str, AnthropicEffort, int] | None:
-    """Anthropic requires max_tokens even when the caller sets no output limit. With
-    *host_relay*, ask with the key the host's Claude Code calls the model API with
-    (:func:`_as_host_claude_code`). None for a host with only a login: it carries Claude
-    Code's own calls, never one of DeepGym's."""
-    if host_relay:
-        relay = host_login('anthropic')
-        if relay.billing:
-            return None
-        asking = _as_host_claude_code(relay)
-    else:
-        asking = anthropic_client(max_retries=SDK_RETRIES)
-    from anthropic import APIError
-
-    with asking as client:
-        try:
-            info = client.models.retrieve(model)
-        except APIError as exc:
-            raise ValueError(f'Anthropic {api_error(exc)}') from exc
-    efforts = info.capabilities.effort if info.capabilities else None
-    if info.max_tokens and efforts and efforts.supported:
-        for level in ('max', 'xhigh', 'high', 'medium', 'low'):
-            if getattr(getattr(efforts, level, None), 'supported', False):
-                return info.id, cast(AnthropicEffort, level), info.max_tokens
-    raise ValueError(f'{model}: Anthropic did not declare a maximum output and effort level')
-
-
-def _as_host_claude_code(relay: HostRelay) -> Anthropic:
-    """An Anthropic client that calls the model API with the key the host's Claude Code calls it
-    with, through its endpoint and network path (*relay*, from
-    :func:`~deepgym.cli_host_login.claude_login`). Only a key names a workspace, as in the
-    relay."""
-    from anthropic import DefaultHttpxClient
-
-    signed = {name: value.removeprefix('Bearer ') for name, value in relay.headers.items()}
-    path = {'proxy': relay.proxy, 'verify': trusted_context(relay.trust), 'trust_env': False}
-    options = {
-        'base_url': relay.upstream,
-        'api_key': signed.get('x-api-key'),
-        'auth_token': signed.get('authorization'),
-        'http_client': DefaultHttpxClient(**path),
-        'max_retries': SDK_RETRIES,
-    }
-    return anthropic_client(**options)
+    """The own name of *model*, its highest effort and its most output, or None (see
+    :func:`anthropic_limits`)."""
+    if (found := anthropic_limits(model, host_relay)) is None:
+        return None
+    name, (highest, *_), tokens = found
+    return name, highest, tokens
 
 
 def make_runner(
@@ -111,6 +62,7 @@ def make_runner(
     allow_model_credentials: bool = False,
     host_relay: bool = False,
     prices: TokenPrices | None = None,
+    effort: AnthropicEffort | None = None,
 ) -> Callable[[Task, str, int], ScreenAttempt]:
     """Build the runner of a screen's attempts. Capability discovery is scoped to this screen.
 
@@ -125,6 +77,7 @@ def make_runner(
             its cost is unknown, in its trace and on its attempt.
         prices: The model's list prices. The harness costs its replies with them, and an
             attempt's cost is the one its trace records.
+        effort: The level to ask for in place of the model's highest. Codex takes none.
 
     Returns:
         A function that runs one attempt of a task with a model and returns what it recorded. A
@@ -143,10 +96,9 @@ def make_runner(
 
     def run_attempt(env: Task, model: str, attempt: int) -> ScreenAttempt:
         if agent_kind == 'claude-code' and single_reply(env, agent_kind):
-            return _own_answer(dg, env, model, attempt, found_claude, prices)
-        meta = AgentMeta(
-            name=agent_kind, model=model, sampling={'effort': 'maximum', 'attempt': attempt}
-        )
+            return _own_answer(dg, env, model, attempt, found_claude, prices, effort or 'max')
+        sampling = {'effort': effort or 'maximum', 'attempt': attempt}
+        meta = AgentMeta(name=agent_kind, model=model, sampling=sampling)
         traced = None
         resolved_model = None
         selected_effort = None
@@ -156,15 +108,15 @@ def make_runner(
                 unknown_cost = host_login(provider).billing
             if unknown_cost:
                 meta = _sampled(meta, cost=f'unknown: {unknown_cost}')
-            effort = openai_maxima.setdefault(model, OpenAIMaximum())
+            maximum = openai_maxima.setdefault(model, OpenAIMaximum())
             if provider == 'anthropic':
                 with looking_up:  # attempts that start together share one lookup
                     found = anthropic_maximum(model)
                 if found is None:  # the host login
                     meta = _sampled(meta, max_tokens=_LOGIN_MAXIMUM)
                 else:
-                    resolved_model, level, tokens = found
-                    selected_effort = level
+                    resolved_model, highest, tokens = found
+                    level = selected_effort = effort or highest
                     meta = _sampled(meta, effort=level, max_tokens=tokens)
             if single_reply(env, agent_kind):
                 provenance = dg.provenance(env, meta)
@@ -172,10 +124,10 @@ def make_runner(
                 answer = (
                     anthropic_reply(model, prompt, effort=level, max_tokens=tokens)
                     if provider == 'anthropic'
-                    else openai_reply(model, prompt, effort=effort)
+                    else openai_reply(model, prompt, effort=effort or maximum)
                 )
-                if effort.selected:
-                    meta = _sampled(meta, effort=effort.selected)
+                if maximum.selected:
+                    meta = _sampled(meta, effort=maximum.selected)
                     provenance = provenance.model_copy(update={'agent': meta})
                 trace, grade = grade_and_trace(
                     dg, env, provenance, answer, provider, prices, prompt=prompt
@@ -194,7 +146,10 @@ def make_runner(
                     looked_up = (
                         {'anthropic_effort': level, 'anthropic_output_tokens': tokens}
                         if found
-                        else {'anthropic_output_tokens': MOST_OUTPUT_TOKENS}
+                        else {
+                            'anthropic_effort': effort or 'max',
+                            'anthropic_output_tokens': MOST_OUTPUT_TOKENS,
+                        }
                     )
                     harness = harness.model_copy(update={'maximum_effort': True, **looked_up})
                 elif isinstance(harness, CodexAgent):
@@ -202,7 +157,7 @@ def make_runner(
                 elif isinstance(harness, (AnthropicToolAgent, AnthropicComputerAgent)):
                     harness.effort, harness.max_tokens = level, tokens
                 elif isinstance(harness, (OpenAIToolAgent, OpenAIComputerAgent)):
-                    harness.effort = effort
+                    harness.effort = effort or maximum
                 traced = when_free(dg.trace, env, meta)
                 with traced:
                     result, grade = play_episode(traced, harness, task=env.task, budget=budget)
@@ -236,7 +191,7 @@ def make_runner(
             served_models=served,
             requested_model=model,
             resolved_model=resolved_model,
-            effort=selected_effort or effort.selected,
+            effort=selected_effort or effort or maximum.selected,
             cost_usd=trace.cost_usd,
             unknown_cost_reason=unknown_cost,
         )
@@ -251,18 +206,19 @@ def _own_answer(
     attempt: int,
     found_claude: Callable[[], str],
     prices: TokenPrices | None,
+    effort: AnthropicEffort,
 ) -> ScreenAttempt:
     """One attempt at *env* by the host's own Claude Code, whose program *found_claude* gives. The
     login is read for each one anew, since the host's Claude Code renews it."""
     asked = {'attempt': attempt, 'max_tokens': _LOGIN_MAXIMUM, 'system_prompt': SYSTEM_PROMPT}
-    meta = AgentMeta(name='claude-code', model=model, sampling={'effort': 'max', **asked})
+    meta = AgentMeta(name='claude-code', model=model, sampling={'effort': effort, **asked})
     unknown_cost = None
     try:
         claude = OwnClaudeCode(found_claude(), host_credential('claude'))
         if unknown_cost := claude.unknown_cost:
             meta = _sampled(meta, cost=f'unknown: {unknown_cost}')
         provenance = dg.provenance(env, meta)
-        answer, prompt, version = claude.answer(model, single_turn_prompt(env))
+        answer, prompt, version = claude.answer(model, single_turn_prompt(env), effort)
         served = observed_models('claude-code', response=answer.response)
         update = {'version': version, 'served_models': tuple(filter(None, served))}
         provenance = provenance.model_copy(update={'agent': meta.model_copy(update=update)})
@@ -279,7 +235,7 @@ def _own_answer(
         served_models=served,
         requested_model=model,
         resolved_model=model if _FULL_NAME.fullmatch(model) else None,
-        effort='max',
+        effort=effort,
         cost_usd=trace.cost_usd,
         unknown_cost_reason=unknown_cost,
     )

@@ -1,0 +1,93 @@
+"""What Anthropic says of a model before a screen asks it: its effort levels and its most output."""
+
+from __future__ import annotations
+
+from argparse import Namespace
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, get_args
+
+from deepgym.agents.providers import SDK_RETRIES, AnthropicEffort, anthropic_client, api_error
+from deepgym.cli_host_login import trusted_context
+from deepgym.console.job_agents import AGENTS, single_reply
+from deepgym.console.schemas import CLI_AGENTS, AgentKind
+from deepgym.screen_ready import host_login
+
+if TYPE_CHECKING:
+    from anthropic import Anthropic
+
+    from deepgym.cli_host_login import HostRelay
+    from deepgym.screen import Task
+
+
+def check_effort(
+    args: Namespace, tasks: Mapping[str, Task], models: Mapping[str, AgentKind]
+) -> None:
+    """Make sure that each of *models* has the effort level that *args* ask for, if they do, where
+    Anthropic says which ones it has: to a key, and not to a login.
+
+    Raises:
+        ValueError: With the levels of the first one that lacks it.
+    """
+    for model, kind in models.items() if args.effort else ():
+        if AGENTS[kind].provider != 'anthropic':
+            continue
+        own = kind == 'claude-code' and all(single_reply(env, kind) for env in tasks.values())
+        try:
+            found = anthropic_limits(model, own or (kind in CLI_AGENTS and args.host_relay))
+        except Exception:  # Each attempt will say what is wrong, as without a level.
+            continue
+        if found and args.effort not in (levels := found[1]):
+            raise ValueError(f'{model} has no effort {args.effort}. It has {", ".join(levels)}')
+
+
+def anthropic_limits(
+    model: str, host_relay: bool = False
+) -> tuple[str, list[AnthropicEffort], int] | None:
+    """The own name of *model*, its effort levels from the highest on, and its most output:
+    Anthropic requires max_tokens even when the caller sets no output limit. With
+    *host_relay*, ask with the key the host's Claude Code calls the model API with
+    (:func:`_as_host_claude_code`). None for a host with only a login: it carries Claude
+    Code's own calls, never one of DeepGym's."""
+    if host_relay:
+        relay = host_login('anthropic')
+        if relay.billing:
+            return None
+        asking = _as_host_claude_code(relay)
+    else:
+        asking = anthropic_client(max_retries=SDK_RETRIES)
+    from anthropic import APIError
+
+    with asking as client:
+        try:
+            info = client.models.retrieve(model)
+        except APIError as exc:
+            raise ValueError(f'Anthropic {api_error(exc)}') from exc
+    efforts = info.capabilities.effort if info.capabilities else None
+    if info.max_tokens and efforts and efforts.supported:
+        levels = [
+            level
+            for level in reversed(get_args(AnthropicEffort))
+            if getattr(getattr(efforts, level, None), 'supported', False)
+        ]
+        if levels:
+            return info.id, levels, info.max_tokens
+    raise ValueError(f'{model}: Anthropic did not declare a maximum output and effort level')
+
+
+def _as_host_claude_code(relay: HostRelay) -> Anthropic:
+    """An Anthropic client that calls the model API with the key the host's Claude Code calls it
+    with, through its endpoint and network path (*relay*, from
+    :func:`~deepgym.cli_host_login.claude_login`). Only a key names a workspace, as in the
+    relay."""
+    from anthropic import DefaultHttpxClient
+
+    signed = {name: value.removeprefix('Bearer ') for name, value in relay.headers.items()}
+    path = {'proxy': relay.proxy, 'verify': trusted_context(relay.trust), 'trust_env': False}
+    options = {
+        'base_url': relay.upstream,
+        'api_key': signed.get('x-api-key'),
+        'auth_token': signed.get('authorization'),
+        'http_client': DefaultHttpxClient(**path),
+        'max_retries': SDK_RETRIES,
+    }
+    return anthropic_client(**options)

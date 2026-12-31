@@ -240,18 +240,20 @@ _NO_ANSWER = 'not measured because the model finished no answer'
     ],
 )
 def test_a_task_is_not_hard_because_no_answer_came(stopped: dict[str, int], words: str) -> None:
-    line = difficulty_line(_rows('out_of_reach', **stopped), 'some-model', harbor=True)
-    assert line == f'Difficulty, going by some-model: {words}.'
+    rows = _rows('out_of_reach', **stopped)
+    line = difficulty_line(rows, 'some-model', harbor=True, effort='high')
+    assert line == f'Difficulty, going by some-model at effort high: {words}.'
 
 
 def test_a_task_without_an_answer_stands_beside_those_that_were_measured() -> None:
     unanswered = _rows('out_of_reach', output_limit=3)
     assert difficulty_line([*unanswered, *_rows('solved', 'solved')], 'some-model') == (
         f'Difficulty, going by some-model: easy where it says solved (2), {_NO_ANSWER}: cut-off. '
-        'To let a gym say so, put the word into its metadata.json before you approve it.'
+        'Try --effort high. To let a gym say so, put the word into its metadata.json before you '
+        'approve it.'
     )
-    line = difficulty_line([*unanswered, *_rows('out_of_reach')], 'some-model', harbor=True)
-    assert line.endswith(f' hard where it says out_of_reach (1), {_NO_ANSWER}: cut-off.')
+    line = difficulty_line([*unanswered, *_rows('out_of_reach')], 'some-model', agent='codex')
+    assert f' hard where it says out_of_reach (1), {_NO_ANSWER}: cut-off. To let ' in line
 
 
 def test_a_screen_that_measured_nothing_has_no_word() -> None:

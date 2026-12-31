@@ -113,6 +113,31 @@ def test_only_a_cli_agent_in_a_sandbox_needs_a_credential_choice(
     assert said == f'Error: {why}' if why else CREDENTIAL not in said
 
 
+@pytest.mark.parametrize(
+    ('gym', 'agent', 'flags', 'why'),
+    [
+        (
+            ONE_ANSWER,
+            'claude-code',
+            ['--gate'],
+            '--effort and --gate do not go together: a gate asks for the highest effort',
+        ),
+        (
+            SESSION,
+            'codex',
+            ['--host-relay'],
+            'codex takes no --effort: its CLI picks the highest level by itself',
+        ),
+    ],
+    ids=['gate', 'codex'],
+)
+def test_an_effort_that_cannot_be_asked_for_is_refused(
+    gym: str, agent: str, flags: list[str], why: str, says
+) -> None:
+    """Before anything that a further option or a key would help against."""
+    assert says(gym, '--agent', agent, *flags, '--effort', 'low') == f'Error: {why}'
+
+
 def test_a_cli_agents_sandbox_is_never_this_machine(says, signed_in: None) -> None:
     said = says(SESSION, '--agent', 'claude-code', '--host-relay', *LOCAL)
     assert said == 'Error: CLI agents require an isolated sandbox provider'

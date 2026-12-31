@@ -49,6 +49,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         'a session, openai-computer or anthropic-computer for a desktop',
     )
     parser.add_argument('--model', required=True, help='Model ID, preferably a pinned revision')
+    levels = ('low', 'medium', 'high', 'xhigh', 'max')
+    parser.add_argument('--effort', choices=levels, help='How hard it thinks (default: the most)')
     parser.add_argument(
         '--mode',
         '--provider',
@@ -141,6 +143,7 @@ def run(args: argparse.Namespace) -> None:
     from deepgym.sandboxes.protocol import LIFETIMES_S
     from deepgym.screen import policy_outcomes, validate_screen_config
     from deepgym.screen_batch import Spend, screen_batch
+    from deepgym.screen_effort import check_effort
     from deepgym.screen_ready import check_fit, check_machine, check_options
     from deepgym.screen_runner import make_runner
     from deepgym.screen_start import grade_start_state
@@ -192,6 +195,7 @@ def run(args: argparse.Namespace) -> None:
             ):
                 raise ValueError(f'{task_id}: Harbor needs a sandbox image this provider can boot')
     check_machine(args, tasks, models)  # after the tasks: a task's Python file may load the key
+    check_effort(args, tasks, models)
     outputs = [args.out] if args.keep is None else [args.out, args.keep]
     if len({path.resolve() for path in outputs}) != len(outputs):
         raise ValueError('--out and --keep must name different files')
@@ -207,6 +211,7 @@ def run(args: argparse.Namespace) -> None:
             allow_model_credentials=kind in CLI_AGENTS and args.allow_model_credentials,
             host_relay=kind in CLI_AGENTS and args.host_relay,
             prices=prices[model] if prices else None,
+            effort=args.effort,
         )
         for model, kind in models.items()
     }
@@ -226,7 +231,7 @@ def run(args: argparse.Namespace) -> None:
         'provider': dg.backend,
         'attempts_per_model': attempts,
         'min_valid': config['min_valid'],
-        'sampling': {'effort': 'maximum', 'output': 'provider maximum'},
+        'sampling': {'effort': args.effort or 'maximum', 'output': 'provider maximum'},
         'concurrency': args.concurrency,
         'max_spend_usd': args.max_spend,
         'prices': {model: rates.model_dump() for model, rates in prices.items()}
@@ -279,10 +284,10 @@ def run(args: argparse.Namespace) -> None:
             print(json.dumps(summary, allow_nan=False), file=report, flush=True)
         finally:  # a screen that stopped early has spent money too
             print(*cost_lines(spend.summary(), priced=priced, max_spend=args.max_spend), sep='\n')
-            # What a gate shows is provisional.
-            if not args.gate and (
-                difficulty := difficulty_line(rows, args.model, harbor=bool(harbor))
-            ):
+            difficulty = difficulty_line(
+                rows, args.model, harbor=bool(harbor), effort=args.effort, agent=args.agent
+            )
+            if difficulty and not args.gate:  # What a gate shows is provisional.
                 print(difficulty)
             if cut_off := cut_off_line(rows):
                 print(cut_off)

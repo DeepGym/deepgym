@@ -116,11 +116,19 @@ def _unanswered(row: dict) -> bool:
     return row['band'] == 'out_of_reach' and sum(row['policy_failures'].values()) == row['valid']
 
 
-def difficulty_line(rows: Sequence[dict], model: str, *, harbor: bool = False) -> str | None:
+def difficulty_line(
+    rows: Sequence[dict],
+    model: str,
+    *,
+    harbor: bool = False,
+    effort: str | None = None,
+    agent: str | None = None,
+) -> str | None:
     """Say which word for its difficulty each of the finished tasks *rows* earned with *model*, None
     if none ran often enough. A person puts it into a gym's metadata: no program writes it there.
-    With *harbor* some of them are tasks of Harbor's, which have none."""
-    unanswered = [row['task_id'] for row in rows if _unanswered(row)]
+    With *harbor* some of them are tasks of Harbor's, which have none. *effort* is the level that
+    was asked for, if one was. The *agent* codex takes none."""
+    unanswered = [row for row in rows if _unanswered(row)]
     bands = Counter(row['band'] for row in rows if not _unanswered(row))
     found = {band: word for band, word in _DIFFICULTY.items() if bands[band]}
     several = len(found) + bool(unanswered) > 1
@@ -129,11 +137,15 @@ def difficulty_line(rows: Sequence[dict], model: str, *, harbor: bool = False) -
         for band, word in found.items()
     ]
     if unanswered:  # Their rows say out_of_reach as well, so they are named.
-        which = f': {", ".join(unanswered)}' if several else ''
+        which = f': {", ".join(row["task_id"] for row in unanswered)}' if several else ''
         words.append(f'not measured because the model finished no answer{which}')
     if not words:
         return None
-    said = f'Difficulty, going by {model}: {", ".join(words)}.'
+    by = f'{model} at effort {effort}' if effort else model
+    said = f'Difficulty, going by {by}: {", ".join(words)}.'
+    cut_off = any('output_limit' in row['policy_failures'] for row in unanswered)
+    if cut_off and not effort and agent != 'codex':
+        said += ' Try --effort high.'
     how = 'To let a gym say so, put the word into its metadata.json before you approve it.'
     return f'{said} {how}' if found and not harbor else said
 

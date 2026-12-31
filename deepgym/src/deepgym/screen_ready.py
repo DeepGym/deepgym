@@ -107,6 +107,12 @@ def check_options(
     """
     from deepgym.cli import _guard_local_model_code
 
+    if args.effort and args.gate:
+        raise ValueError(
+            '--effort and --gate do not go together: a gate asks for the highest effort'
+        )
+    if args.effort and 'codex' in models.values():
+        raise ValueError('codex takes no --effort: its CLI picks the highest level by itself')
     if args.mode is None:
         raise ValueError(
             f'--mode is missing. It says where the answers are graded: {", ".join(PROVIDERS)} or '

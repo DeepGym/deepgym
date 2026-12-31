@@ -104,6 +104,14 @@ def test_the_model_gets_the_prompt_no_tool_and_the_most_output(tmp_path) -> None
     assert said == [f'\n{prompt}'] and 'of the host' not in json.dumps(request)
 
 
+def test_the_model_is_asked_at_the_effort_given() -> None:
+    with asked_of(says(CODE)) as (claude, asked):
+        claude.answer(MODEL, 'Double it.', 'high')
+
+    (request,) = asked
+    assert request['output_config']['effort'] == 'high'
+
+
 @pytest.mark.parametrize(
     ('reply', 'termination'),
     [

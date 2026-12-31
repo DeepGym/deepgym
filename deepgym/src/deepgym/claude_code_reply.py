@@ -21,7 +21,7 @@ from typing import Any, NamedTuple
 
 from deepgym.agents.cli_failures import CLAUDE_BILLING, failed_call
 from deepgym.agents.completion import Reply, anthropic_answer
-from deepgym.agents.providers import OUTPUT_BLOCKED
+from deepgym.agents.providers import OUTPUT_BLOCKED, AnthropicEffort
 from deepgym.cli_host_login import LOGIN_BILLING
 from deepgym.exceptions import LoginLimitError
 from deepgym.factory.builder_credentials import HostCredential, authoring_env
@@ -40,7 +40,7 @@ SYSTEM_PROMPT = (
 """What a trace says of the system prompt of such an answer."""
 _ARGS = (
     *('--print', '--verbose', '--output-format', 'stream-json', '--include-partial-messages'),
-    *('--no-session-persistence', '--effort', 'max', '--system-prompt', '', '--tools', ''),
+    *('--no-session-persistence', '--system-prompt', '', '--tools', ''),
     # Nothing that the user set up: no settings, hooks, plugins, skills or MCP servers.
     *('--safe-mode', '--setting-sources', '', '--strict-mcp-config'),
 )
@@ -68,8 +68,8 @@ class OwnClaudeCode:
         """Why an answer has no known cost: a login has no price per token, and a key has."""
         return LOGIN_BILLING if 'CLAUDE_CODE_OAUTH_TOKEN' in self.credential.env else None
 
-    def answer(self, model: str, prompt: str) -> Answered:
-        """Ask *model* for one answer to *prompt*, at the most output and effort.
+    def answer(self, model: str, prompt: str, effort: AnthropicEffort = 'max') -> Answered:
+        """Ask *model* for one answer to *prompt*, at the most output.
 
         Raises:
             LoginLimitError: If the login has reached its limit.
@@ -88,7 +88,8 @@ class OwnClaudeCode:
             env['CLAUDE_CODE_DISABLE_ATTACHMENTS'] = '1'
             asked = Path(root, 'prompt')
             asked.write_text(prompt, encoding='utf-8', newline='')
-            heard = _ask([self.binary, *_ARGS, '--model', model], workspace, env, asked)
+            argv = [self.binary, *_ARGS, '--effort', effort, '--model', model]
+            heard = _ask(argv, workspace, env, asked)
         return Answered(heard.reply(self.credential.renew), prompt, heard.version)
 
 

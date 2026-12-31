@@ -115,9 +115,17 @@ Claude Code's upper limit applies. Codex uses the sandbox CLI's bundled model ca
 OpenAI API harnesses try effort levels in descending order when the provider
 explicitly rejects the requested effort setting.
 
-Screening requests maximum model effort and gives the agent no turn, time, cost
-or session step budget. Provider output ceilings, task grading deadlines and
-sandbox lifetimes still apply. The SDKs retain their existing four transport retries.
+Screening requests maximum model effort unless `--effort` names a level: `low`, `medium`,
+`high`, `xhigh` or `max`. At its highest effort a model can think until it reaches its output
+limit and never finish an answer. If that happens, try `--effort high`. The report, each trace
+and the line on the difficulty name the level. Compare only screens at the same one:
+`deepgym compare` does not look at it. With an Anthropic API key, a level that the model lacks
+is an error before the first attempt. With a login, Claude Code takes the next lower one.
+`--gate` and `codex` always use the highest.
+
+Screening gives the agent no turn, time, cost or session step budget. Provider output
+ceilings, task grading deadlines and sandbox lifetimes still apply. The SDKs retain their
+existing four transport retries.
 The CLI supervisor's 256 MiB transcript limit ends an oversized capture with
 `output_limit`. The attempt earns zero and records `truncated: true`.
 Each attempt has its own trace. The task fingerprint covers the effective environment
@@ -134,8 +142,8 @@ Code still applies: its settings and what its hooks add reach the model.
 
 Claude Code signs in as you do. If `ANTHROPIC_API_KEY` is set in your terminal, it uses that instead,
 and the provider bills each attempt. It gets the prompt that the other harnesses send, at effort `max`
-and the model's upper output limit. The answer is then graded where `--mode` says, and no sandbox sees
-the login.
+or the one you name, and the model's upper output limit. The answer is then graded where `--mode`
+says, and no sandbox sees the login.
 
 - **It isn't quite the bare API.** Claude Code adds a line on what the model is, and after the prompt
   its notes on the folder, the system, the model and the date. So don't mix pass rates of
@@ -358,7 +366,8 @@ For smaller batches the default minimum is the number requested.
 A line at the end turns the band into a word for the `difficulty` of the gym, going by this model:
 `easy` for `solved`, `medium` for `learnable`, and `hard` for `out_of_reach` and `flat_partial`.
 If the model finished no answer to a task, for example because each attempt reached its output
-limit, the line says `not measured` for it. Such a task may still be easy: try another model.
+limit, the line says `not measured` for it. Such a task may still be easy: add `--effort high`, or
+try another model.
 
 ```
 Difficulty, going by claude-opus-5-6: medium. To let a gym say so, put the word into its metadata.json before you approve it.

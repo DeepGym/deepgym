@@ -37,6 +37,9 @@ Tasks are paired by their name, or by their content if only the name differs.
   say the same of others. One or two tasks always are.
 - The pass rate is the average over the tasks. An attempt counts if the verifier passed it, also
   with a partial score, while `pass_rate` in the report of a screen counts full marks only.
+- **An attempt that a limit cut off counts as not solved, unless the verifier passed what was
+  there.** A line at the end says how many weren't solved on each side. The model may have known
+  the answer: its output limit is such a limit.
 - In place of a report, `A` and `B` can be the traces of a run: a folder of them, as each run with
   a `DEEPGYM_TRACES_DIR` of its own writes one, or a file from
   `deepgym traces export --format jsonl`.

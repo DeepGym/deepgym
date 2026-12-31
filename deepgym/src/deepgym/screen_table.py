@@ -19,6 +19,9 @@ _DIFFICULTY = {
 }
 """Which word for its difficulty fits a task in each band that was measured."""
 
+CUT_OFF = "Cut off by a limit, such as the model's output limit, and counted as not solved"
+"""What some attempts without a pass are. No score and no rate tells them from wrong answers."""
+
 
 def _usd(cost: float | None) -> str:
     """Write a cost to the millionth of a dollar; an unknown cost never reads as 0."""
@@ -122,6 +125,13 @@ def difficulty_line(rows: Sequence[dict], model: str, *, harbor: bool = False) -
     said = f'Difficulty, going by {model}: {", ".join(words)}.'
     how = 'To let a gym say so, put the word into its metadata.json before you approve it.'
     return said if harbor else f'{said} {how}'
+
+
+def cut_off_line(rows: Sequence[dict]) -> str | None:
+    """Say how many attempts at the finished tasks *rows* a limit cut off, None if it was none."""
+    attempts = [attempt for row in rows for attempt in row['attempts']]
+    cut = sum(attempt['truncated'] and attempt['passed'] is False for attempt in attempts)
+    return f'{CUT_OFF}: {cut} of {len(attempts)} attempts' if cut else None
 
 
 def no_verdict_lines(rows: Sequence[dict]) -> list[str]:

@@ -384,6 +384,7 @@ def test_trace_adapter_keys_results_and_verdicts() -> None:
         _trace('crashed', _result(0.0, exit_code=2)),
         _trace('unscored', None),
         _trace('timed_out', _result(0.0, error_type='solution_timeout')),  # the model's fault
+        _trace('cut_off', _result(0.0, truncated=True)),
         _trace('anonymous', _result(1.0), unnamed),
     ]
 
@@ -398,9 +399,11 @@ def test_trace_adapter_keys_results_and_verdicts() -> None:
         ('["todo_list", 0]', 0.0, False, False, None),
         ('["todo_list", 0]', 0.0, False, False, 'incomplete'),
         ('["todo_list", 0]', 0.0, True, False, 'solution_timeout'),
+        ('["todo_list", 0]', 0.0, True, False, None),
         (json.dumps([None, 0, task_sha]), 1.0, True, True, None),
     ]
     assert attempts[0].fingerprint == EnvFingerprint.of(ENV).environment_sha256
+    assert [trace.trace_id for trace, a in zip(traces, attempts) if a.truncated] == ['cut_off']
 
 
 def test_trace_keys_cannot_collide() -> None:

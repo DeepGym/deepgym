@@ -16,6 +16,7 @@ from deepgym.sandboxes import PROVIDERS
 from deepgym.screen_table import (
     attempt_line,
     cost_lines,
+    cut_off_line,
     difficulty_line,
     no_verdict_lines,
     start_line,
@@ -283,6 +284,8 @@ def run(args: argparse.Namespace) -> None:
                 difficulty := difficulty_line(rows, args.model, harbor=bool(harbor))
             ):
                 print(difficulty)
+            if cut_off := cut_off_line(rows):
+                print(cut_off)
             sys.stdout.flush()
             for line in no_verdict_lines(rows):
                 print(line, file=sys.stderr)

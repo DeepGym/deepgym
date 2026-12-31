@@ -85,6 +85,7 @@ def _from_screen(path: Path, lines: Sequence[str]) -> Side:
             error_type=attempt['reason'],
             fingerprint=row['environment_sha256'],
             by_old_rule=old,
+            truncated=attempt['truncated'],
         )
         for row in rows
         if row['type'] == 'task'

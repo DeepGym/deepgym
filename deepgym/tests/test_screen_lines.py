@@ -1,5 +1,5 @@
-"""What ``deepgym screen`` says at a terminal while its attempts run. A task's own line comes once
-all of them have ended, which can take many minutes."""
+"""What ``deepgym screen`` says at a terminal while its attempts run, and of those that a limit cut
+off at its end. A task's own line comes once all of them have ended, which can take many minutes."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from deepgym.screen_table import cut_off_line
 from tests.claude_answers import Event, answer, failed, given, own_claude, started
 from tests.test_screen_own_claude import SOLVES, screen
 from tests.test_screen_own_claude import host as host_fixture  # noqa: F401
@@ -110,3 +111,23 @@ def test_a_terminal_that_is_gone_costs_no_attempt(
     code, (row,), _ = screen('fizzbuzz', '--attempts', '2')
 
     assert (code, row['solved']) == (0, 2)
+
+
+@pytest.mark.parametrize('gate', [(), ('--gate',)], ids=['screen', 'gate'])
+def test_the_end_tells_a_cut_answer_from_a_wrong_one(
+    gate: tuple[str, ...], host: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    own_claude(host, [*started(), *answer(SOLVES[:40], 'max_tokens')])
+
+    screen('fizzbuzz', 'reverse_string', '--attempts', '2', *gate)
+
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "Cut off by a limit, such as the model's output limit, and counted as not solved: "
+        '4 of 4 attempts'
+    )
+
+
+def test_only_attempts_with_a_failed_verdict_count_as_cut_off() -> None:
+    ended = [(True, None), (True, True), (True, False), (False, False)]
+    attempts = [{'truncated': truncated, 'passed': passed} for truncated, passed in ended]
+    assert cut_off_line([{'attempts': attempts}]).endswith(': 1 of 4 attempts')

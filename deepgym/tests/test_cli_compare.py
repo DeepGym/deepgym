@@ -42,9 +42,9 @@ def said(
     return run
 
 
-def _screen(name: str, tasks: Counts, *, lacking: int = 0, **header: object) -> str:
+def _screen(name: str, tasks: Counts, *, lacking: int = 0, cut: int = 0, **header: object) -> str:
     """Write the report of a screen of *name* as `<name>.jsonl`, each task with *lacking* more
-    attempts that got no verdict."""
+    attempts that got no verdict. The model's output limit cut off the last *cut* of each task."""
     start = {'type': 'header', 'protocol': 'reward-spread', 'primary_model': name,
              'models': {name: 'openai-completion'}, 'provider': 'docker',
              'deepgym_version': '0.8.22'}  # fmt: skip
@@ -53,8 +53,9 @@ def _screen(name: str, tasks: Counts, *, lacking: int = 0, **header: object) -> 
         scores = [1.0] * solved + [0.0] * (attempts - solved) + [None] * lacking
         judged = [
             {'score': score, 'passed': None if score is None else score == 1,
-             'reason': 'provider_error' if score is None else None}
-            for score in scores
+             'reason': 'provider_error' if score is None else None,
+             'truncated': number >= len(scores) - cut}
+            for number, score in enumerate(scores)
         ]  # fmt: skip
         rows.append({'type': 'task', 'task_id': task, 'environment_sha256': f'hash of {task}',
                      'attempts': judged})  # fmt: skip
@@ -310,6 +311,23 @@ def test_a_copy_under_another_name_is_a_task_of_its_own(said: Said) -> None:
         'new solved more than old on these 2 tasks (3 of 8 attempts against 1 of 8)'
     )
     assert 'only in B: third\n' in out
+
+
+def test_attempts_that_a_limit_cut_off_are_told_from_wrong_answers(said: Said) -> None:
+    """The model may know the answer. Those that passed all the same and those without a verdict
+    are no part of it, nor is a task that only one side has."""
+    a = _screen('small', {'t0': (0, 3), 't1': (0, 3), 'gone': (0, 3)}, cut=3)
+    b = _screen('large', {'t0': (1, 3), 't1': (3, 3)}, cut=1)
+    line = "Cut off by a limit, such as the model's output limit, and counted as not solved: "
+
+    _, out, _ = said('compare', a, b)
+    assert out.splitlines()[-1] == f'{line}6 of 6 attempts in A, 1 of 6 attempts in B'
+
+    _, out, _ = said('compare', _screen('none', {'t0': (0, 3)}, lacking=1, cut=1), b)
+    assert out.splitlines()[-1] == f'{line}1 of 3 attempts in B'
+
+    _, out, _ = said('compare', _screen('none', {'t1': (0, 3)}), b)
+    assert 'Cut off' not in out
 
 
 def test_a_gym_without_a_hash_is_paired_by_its_name_only() -> None:

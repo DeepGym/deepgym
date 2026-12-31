@@ -72,6 +72,9 @@ class Attempt(BaseModel):
     """Whether DeepGym up to 0.8.21 recorded it, or can have: it failed every answer whose verifier
     returned no ``passed``, whatever the score."""
 
+    truncated: bool = False
+    """Whether a limit, such as the model's output limit, ended it before the agent was done."""
+
     @model_validator(mode='after')
     def check_solved(self) -> Attempt:
         """Reject an attempt solved without a verdict."""
@@ -303,6 +306,7 @@ def _trace_attempt(trace: Trace) -> Attempt:
         error_type='incomplete' if result is None else result.error_type,
         fingerprint=env.environment_sha256,
         by_old_rule=not from_score and by_old_rule(trace.provenance.deepgym_version),
+        truncated=result is not None and result.truncated,
     )
 
 

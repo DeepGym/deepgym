@@ -295,7 +295,9 @@ count toward the pass rate, reward variance and gate. To tell them from wrong
 answers, each model's counts give `policy_failures`, the zeros per reason
 (`refusal`, `safety_check`, `output_limit` or `error`), and `truncated`, the attempts
 cut off with or without a verdict. The task's line shows both when they are not zero,
-and the summary record adds them up over every task and model. A session trace can retain
+and the summary record adds them up over every task and model. If a limit cut off attempts,
+a line at the end says how many of them count as not solved. If only these make a task look
+hard, try it with a model that has a higher output limit. A session trace can retain
 a verifier grade for the workspace the agent left behind. Use the screen row for
 the attempt's reward under the screening protocol.
 

@@ -5,12 +5,14 @@ from __future__ import annotations
 import argparse
 import math
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Sequence, Set
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from deepgym.screen_table import CUT_OFF
+
 if TYPE_CHECKING:
-    from deepgym.compare import CompareReport, SideSummary, TaskComparison, TaskSide
+    from deepgym.compare import Attempt, CompareReport, SideSummary, TaskComparison, TaskSide
     from deepgym.compare_files import Side
 
 CHANCE = 0.05
@@ -41,12 +43,15 @@ def run(args: argparse.Namespace) -> None:
 
     a, b = read_side(args.a), read_side(args.b)
     one, other, reworded, unknown = with_any_difficulty(a.attempts, b.attempts)
-    report = compare(one, with_names_of(one, other))
+    other = with_names_of(one, other)
+    report = compare(one, other)
     if args.json:
         print(report.model_dump_json(indent=2))
     else:
         print(*_lines(report, (a, b), (args.a, args.b)), sep='\n')
         compared = {task.key for task in report.tasks if task.status == 'compared'}
+        if cut := [*_cut_off('A', one, compared), *_cut_off('B', other, compared)]:
+            print(f'{CUT_OFF}: {", ".join(cut)}')
         if names := ', '.join(name for name in reworded if name in compared):
             print(f'Compared all the same, as only the difficulty was changed in between: {names}')
         if gone := [task for task in (*report.changed, *report.ambiguous) if task in unknown]:
@@ -88,6 +93,13 @@ def _lines(
     if compared:
         yield ''
         yield from _answers(report, *called)
+
+
+def _cut_off(letter: str, side: Sequence[Attempt], compared: Set[str]) -> Iterator[str]:
+    """How many attempts of a *side* at the *compared* tasks a limit cut off, if there is one."""
+    judged = [attempt for attempt in side if attempt.key in compared and attempt.has_verdict]
+    if cut := sum(attempt.truncated and not attempt.solved for attempt in judged):
+        yield f'{cut} of {len(judged)} attempts in {letter}'
 
 
 def _numbers(side: SideSummary, tasks: Sequence[TaskSide]) -> str:

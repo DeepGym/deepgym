@@ -19,11 +19,26 @@ from pathlib import Path
 # The keychain account Claude Code 2.1.337 files its login under: $USER, else the account's
 # name, when it is made of these characters; else its own fixed name.
 _KEYCHAIN_ACCOUNT = re.compile(r'[a-zA-Z0-9._-]+')
+# What keeps Claude Code from sending metrics, to Anthropic and others, besides its requests
+# (https://code.claude.com/docs/en/data-usage).
+_METRICS_OFF = (
+    'DISABLE_TELEMETRY',
+    'DISABLE_ERROR_REPORTING',
+    'DO_NOT_TRACK',
+    'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
+)
 
 
 def claude_env() -> dict[str, str]:
     """The host Claude Code's environment, with its user settings' ``env`` over it."""
     return _setup(os.environ, None)[2]
+
+
+def claude_metrics_off() -> dict[str, str]:
+    """The variables that keep another Claude Code from sending the metrics that the host's own
+    doesn't send, as the host sets them: some are on for any value, 0 too."""
+    host = claude_env()
+    return {name: host[name] for name in _METRICS_OFF if name in host}
 
 
 def claude_credential() -> dict[str, str]:

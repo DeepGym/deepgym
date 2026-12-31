@@ -14,6 +14,7 @@ from subprocess import CompletedProcess
 
 from pydantic import JsonValue
 
+from deepgym.cli_codex_login import codex_metrics_off
 from deepgym.factory.build_again import moved_from, session_id
 from deepgym.factory.build_ending import ending, unchecked
 from deepgym.factory.build_record import BadGymError, BuildRecord, NoGymError
@@ -192,7 +193,7 @@ def run_agent(
         if agent == 'claude':
             argv.extend(['--effort', 'max'])
         else:
-            argv.extend(['-c', 'model_reasoning_effort="ultra"'])
+            argv.extend(['-c', 'model_reasoning_effort="ultra"', *codex_metrics_off()])
         child_env['DEEPGYM_BUILD_CHANNEL'] = place
         if past:
             child_env[HISTORY_ENV] = str(past)

@@ -601,6 +601,12 @@ Claude Code with your system. In a Git repository around the workspace it still
 creates `.claude/` and `.claude/.cc-writes/` at the top, and five empty folders in `.git`:
 `branches`, `glab-cli`, `objects/info/commit-graphs`, `remotes` and `worktrees`.
 
+Claude Code and Codex send usage metrics to their makers, in a build as in your own sessions. If
+you have switched that off, it is off in a build too: with `DISABLE_TELEMETRY`,
+`DISABLE_ERROR_REPORTING`, `DO_NOT_TRACK` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, in your
+environment or under `env` in Claude Code's user settings, or with `enabled = false` under
+`[analytics]` in Codex's `config.toml`.
+
 The CLI's `PATH` is `<id>/bin`, then `/usr/bin:/bin:/usr/sbin:/sbin`, and Codex puts only its
 own folders ahead of it for the agent's commands. `<id>/bin` holds
 launchers for the `deepgym` of the Python that runs the build, that Python as `python` and

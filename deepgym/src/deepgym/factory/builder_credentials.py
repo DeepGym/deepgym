@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import unquote, unquote_plus, urlsplit
 
-from deepgym.cli_claude_login import claude_credential, claude_env
+from deepgym.cli_claude_login import claude_credential, claude_env, claude_metrics_off
 from deepgym.cli_codex_login import chatgpt_login, codex_home, openai_key
 from deepgym.factory.build_store import builds_dir, left_in_homes
 from deepgym.factory.builder_git import ENV as GIT_ENV
@@ -243,7 +243,8 @@ def authoring_env(
     credential helper and commits as the builder. Codex filters its shell environment in its own
     arguments. The commands of both CLIs keep their temporary files in the workspace's ``.tmp``
     (see :func:`temp_env`). Neither CLI's git looks above the workspace, so a workspace inside
-    the source's repository never reads that repository's config.
+    the source's repository never reads that repository's config. Claude Code sends no metrics
+    that the host's own doesn't send.
     """
     child = {name: os.environ[name] for name in _RUNTIME if name in os.environ}
     child['HOME'] = child[_HOMES[agent]] = str(home)
@@ -253,6 +254,7 @@ def authoring_env(
     child.update(GIT_IDENTITY)
     write_config(home)
     if agent == 'claude':
+        child.update(claude_metrics_off())
         child.update(_CLAUDE)
     child.update(temp_env(agent, workspace, home))
     child['GIT_CEILING_DIRECTORIES'] = str(workspace.parent)

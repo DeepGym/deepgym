@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 from deepgym._cli_worker import toml_string
 from deepgym.cli_host_login import DUMMY, ENDPOINT, HostRelay, relay_for
@@ -74,10 +75,30 @@ def codex_home(environ: Mapping[str, str], home: Path | None = None) -> Path:
     return Path(environ.get('CODEX_HOME') or (home or Path.home()) / '.codex')
 
 
+def codex_metrics_off() -> list[str]:
+    """The options that keep another Codex from sending OpenAI the metrics that the host's own
+    doesn't send, as its ``config.toml`` says."""
+    try:
+        config = _config(codex_home(os.environ) / 'config.toml')
+    except (OSError, ValueError):  # Codex may read one that Python can't. Then none are sent.
+        config = {'analytics': {'enabled': False}}
+    match config:
+        case {'analytics': {'enabled': False}}:  # The metrics and all else that Codex reports.
+            return ['-c', 'analytics.enabled=false']
+        case {'otel': {'metrics_exporter': 'none'}}:
+            return ['-c', 'otel.metrics_exporter="none"']
+    return []
+
+
+def _config(path: Path) -> dict[str, Any]:
+    """The settings in the ``config.toml`` at *path*, or none."""
+    return tomllib.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+
+
 def _codex_login(api_key: str | None, environ: Mapping[str, str], home: Path | None) -> HostRelay:
     folder = codex_home(environ, home)
     path = folder / 'config.toml'
-    config = tomllib.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+    config = _config(path)
     if 'profile' in config:  # Codex 0.172 refuses it too: never guess which provider it meant
         raise ValueError(
             f'{path} names a profile with the legacy top-level profile key, which Codex no '

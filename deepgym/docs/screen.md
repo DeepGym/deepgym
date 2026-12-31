@@ -171,6 +171,8 @@ says, and no sandbox sees the login.
   answered, the effort it was asked for and the system prompt.
 - **If you name the model in full,** such as `claude-opus-5-6`, an answer from another model has no
   verdict (`model_mismatch`). With an alias such as `opus` that can't be checked.
+- **If you have switched off Claude Code's usage metrics** with one of
+  [these switches](authoring/build-with-an-agent.md#agent-home), they are off here too.
 - **When the login's limit is reached,** that attempt has no verdict (`login_limit`), no further one
   starts, and the command repeats what Claude Code said, such as when the limit ends. The attempts
   left out are in `not_run`.

@@ -267,7 +267,7 @@ def _with_controls(
     checks: list[QACheck],
     target: str | Path,
     env: Environment | MultiTurnEnvironment,
-    dg: DeepGym,
+    dg: QAClient,
     options: QAOptions,
     references: Sequence[RunResult] = (),
     empty_result: RunResult | None = None,

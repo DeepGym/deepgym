@@ -10,6 +10,7 @@ from deepgym.models import SCORE_TOLERANCE, Action, MultiTurnEnvironment
 from deepgym.qa import shortcut_baseline, shortcut_check
 from deepgym.qa.checks import replay_episode, replay_problem
 from deepgym.qa.controls import controls_check
+from deepgym.qa.outage import QAClient
 from deepgym.registry import load_environment_dir, parse_actions
 from tests.http_app import App, app_env
 
@@ -41,7 +42,7 @@ def test_must_zero_checks_each_judged_step_reward(
     assert trajectory.total_reward == sum(rewards)
     assert result.score == 0 and result.has_verdict == (len(rewards) == 2)
     direct = shortcut_check(control.name, actions, result, starting=starting, trajectory=trajectory)
-    gate = controls_check(env, folder, local_dg, runs=2, require_must_zero=True)
+    gate = controls_check(env, folder, QAClient(local_dg), runs=2, require_must_zero=True)
     assert gate is not None
     assert (direct.status, gate.status) == (status, status)
     if status == 'fail':

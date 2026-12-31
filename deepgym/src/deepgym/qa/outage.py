@@ -31,6 +31,9 @@ only."""
 _RUNS = 10
 """How many runs QA makes at once where each has a sandbox of its own."""
 
+_EPISODES = 4
+"""How many episodes QA plays at once where each has a machine of its own."""
+
 _ACTED = RunResult(
     score=1.0,
     passed=True,
@@ -115,20 +118,23 @@ class QAClient:
         return self._single(env, play, itemgetter(1))
 
     def run_episodes(
-        self, env: MultiTurnEnvironment, plans: Sequence[Sequence[Action]], at_once: int
+        self, env: MultiTurnEnvironment, plans: Sequence[Sequence[Action]]
     ) -> list[tuple[Trajectory | None, RunResult]]:
         """An episode for each of *plans*, which takes its actions, in their order. One that got
         lost has no trajectory.
 
-        No more than *at_once* are played at a time, and in local mode only one. The next ones start
-        when all of these are over: then a provider that fails is asked before more runs are lost.
+        No more than :data:`_EPISODES` are played at a time, and in local mode only one. The next
+        ones start when all of these are over: then a provider that fails is asked before more runs
+        are lost. Those that are made once more go one at a time.
         """
-        if self._dg.backend == 'local':
-            at_once = 1  # all of them have the ports and the files of this machine
+        # In local mode all of them have the ports and the files of this machine.
+        at_once = 1 if self._dg.backend == 'local' else _EPISODES
         trajectories: dict[int, Trajectory | None] = {}
 
         def make(some: Sequence[int]) -> list[RunResult]:
-            with WorkerPool(at_once) as pool:
+            # The first try may have got lost because the account allows fewer sandboxes at once.
+            again = some[0] in trajectories
+            with WorkerPool(1 if again else at_once) as pool:
                 played = pool.map(lambda at: play_actions(env, plans[at], self._dg), some)
             trajectories.update(zip(some, (trajectory for trajectory, _ in played)))
             return [result for _, result in played]

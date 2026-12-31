@@ -11,7 +11,7 @@ from deepgym.models import Action, MultiTurnEnvironment, RunResult, Trajectory
 from deepgym.qa.checks import replay_problem, solved
 from deepgym.qa.evidence import as_evidence
 from deepgym.qa.file_changes import file_changes
-from deepgym.qa.mutants import MUTATION_WORKERS, mutants, mutation_runner
+from deepgym.qa.mutants import mutants, mutation_runner
 from deepgym.qa.patch_mutants import ImplementationReplay, mutation_verdict
 from deepgym.qa.patch_reference import reference_execution
 from deepgym.qa.report import MUTANTS_CHECK, QACheck
@@ -110,7 +110,7 @@ def replay_mutants(
 ) -> list[tuple[Trajectory | None, RunResult]]:
     """Replay each of *plans* as :func:`~deepgym.qa.checks.replay_episode` does, several at once
     where each has a machine of its own."""
-    played = dg.run_episodes(env, plans, MUTATION_WORKERS)
+    played = dg.run_episodes(env, plans)
     return [(trajectory, as_evidence(result)) for trajectory, result in played]
 
 

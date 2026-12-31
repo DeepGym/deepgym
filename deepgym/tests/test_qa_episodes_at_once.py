@@ -1,6 +1,6 @@
-"""QA plays the wrong versions of an episode four at a time, and in local mode one at a time. Each
-keeps its own result, whichever ends first, and a provider that fails is asked before many are
-lost."""
+"""QA plays the wrong versions of an episode and the controls of a multi-turn gym four at a time,
+and in local mode one at a time. Each keeps its own result, whichever ends first, and a provider
+that fails is asked before many are lost."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import pytest
 from deepgym.core import DeepGym
 from deepgym.models import Action, MultiTurnEnvironment, RunResult, Trajectory
 from deepgym.qa import QAOptions, run_qa
+from deepgym.qa.controls import controls_check
 from deepgym.qa.episode_mutants import replay_mutants
 from deepgym.qa.evidence import lost_run
 from deepgym.qa.outage import QAClient
@@ -95,6 +96,54 @@ def test_one_that_is_lost_is_played_again_in_its_place(monkeypatch: pytest.Monke
 
     assert _all_played(DeepGym(mode='local'))
     assert sorted(tries) == sorted([*map(str, range(10)), '5'])
+
+
+def test_an_account_with_one_sandbox_at_a_time_gets_every_grade(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ask_provider(monkeypatch, works=True)
+    sandbox = threading.Lock()
+
+    def play(env: object, actions: list[Action], dg: object) -> tuple[Trajectory | None, RunResult]:
+        if not sandbox.acquire(blocking=False):
+            return None, lost_run(DOWN)
+        time.sleep(0.02)
+        sandbox.release()
+        return _played(actions)
+
+    monkeypatch.setattr('deepgym.qa.outage.play_actions', play)
+
+    assert _all_played(DeepGym(mode='local'))
+
+
+def test_controls_are_played_four_at_a_time_and_each_gets_its_own_score(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ask_provider(monkeypatch, works=True)
+    together = threading.Barrier(4)
+
+    def play(env: object, actions: list[Action], dg: object) -> tuple[Trajectory, RunResult]:
+        together.wait(20)
+        return _played(actions)
+
+    monkeypatch.setattr('deepgym.qa.outage.play_actions', play)
+    for name, answer in {
+        'must_fail/five.json': [{'content': '5'}],
+        'must_fail/no_episode.json': 'some words',
+        'must_pass/ten.json': [{'content': '10'}],
+    }.items():
+        path = tmp_path / 'controls' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(answer))
+
+    check = controls_check(_GYM, tmp_path, QAClient(DeepGym(mode='local')), runs=2)
+
+    assert check.status == 'fail'
+    assert check.details.startswith('must_fail/no_episode.json is not an episode like')
+    assert {name: run.score for name, run in check.graded.items()} == {
+        'must_fail/five.json': 0.5,
+        'must_pass/ten.json': 1.0,
+    }
 
 
 def _mutants_of(report: QAReport) -> QACheck:

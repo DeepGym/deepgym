@@ -336,7 +336,8 @@ my_gym/controls/must_zero/echo_input.py     # tries to collect reward by returni
 my_gym/controls/open/half_down.py           # the task doesn't say which way a half is rounded
 ```
 
-Each control runs exactly as the reference does, `1 + --reruns` times. A run that got no
+Each control runs exactly as the reference does, `1 + --reruns` times. In a multi-turn gym
+four of these episodes run at a time, and in local mode one after the other. A run that got no
 verdict, because its sandbox could not start, say, or the verifier broke before it opened
 the answer, judged nothing. It leaves the check inconclusive, unless a run that was judged
 goes against its control. A control also fails if the verifier judges the reference and breaks
@@ -833,6 +834,8 @@ these are. Of the verifiers that ignore one column in 30 rows and read the rest,
 
 A file can have more fields than a sample has places, such as a JSON object with 300
 different keys. Then the check also says how many of them get no wrong value of their own.
+In a table with 40 columns or more, some columns also get no swap. A verifier that compares
+only the set of values in one of those can get through.
 
 A verifier can be sound and still fail this check:
 
@@ -1016,7 +1019,8 @@ has to start and run a command. If the environment names an image of its own, th
 Docker or Apple's `container` only has to answer, as no other image need be on the machine.
 
 - If it works, a run lost on its way is made once more, but not one whose sandbox died or
-  whose verifier broke or ran out of time. When that has no verdict either and the provider
+  whose verifier broke or ran out of time. Episodes are then played one at a time, as the
+  account may allow fewer sandboxes at once. When that has no verdict either and the provider
   still works, the environment is why, such as an image that its registry refuses, and QA
   goes on.
 - If it does not, and still does not a few seconds later, nothing else of that environment is

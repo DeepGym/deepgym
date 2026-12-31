@@ -49,7 +49,6 @@ from deepgym.qa.checks import (
     _summary,
     and_said,
     case_score_check,
-    replay_episode,
     replay_problem,
     solved,
 )
@@ -68,7 +67,7 @@ from deepgym.qa.settled import word_on
 from deepgym.registry import parse_actions
 
 if TYPE_CHECKING:
-    from deepgym.core import DeepGym
+    from deepgym.qa.outage import QAClient
 
 BUILDER_BASELINE = 'deepgym_baseline'
 BUILDER_UNRELATED_EDIT = 'deepgym_unrelated_edit'
@@ -86,7 +85,7 @@ _LEGACY_EXECUTION_ERROR = re.compile(r'^(?:exited -?[1-9]\d*:|raised [\w.]+:|tim
 def controls_check(
     env: Environment | MultiTurnEnvironment,
     folder: Path | None,
-    dg: DeepGym,
+    dg: QAClient,
     runs: int,
     require_must_zero: bool = False,
     *,
@@ -97,7 +96,7 @@ def controls_check(
     """Run every control in ``folder/controls`` *runs* times, the way the reference runs.
 
     A single-turn env runs them all in one parallel batch; a multi-turn env replays each
-    as an episode.
+    as an episode, several at once where each has a machine of its own.
 
     Args:
         env: The environment, loaded from *folder*.
@@ -206,22 +205,19 @@ def controls_check(
             problems.append(problem)
 
     if isinstance(env, MultiTurnEnvironment):
-        for control, count in zip(controls, counts, strict=True):
-            try:
-                actions = _episode(control)
-            except ValueError as exc:
-                if control.kind == 'must_zero':
-                    problems.append(
-                        QACheck(
-                            name=control.label,
-                            status='inconclusive',
-                            details=f'no shortcut check: {exc}',
-                        )
-                    )
-                else:
-                    problems.append(QACheck(name=control.label, status='fail', details=str(exc)))
-                continue
-            judge(control, actions, [replay_episode(env, actions, dg) for _ in range(count)])
+        episodes = [_episode(control) for control in controls]
+        plans = [
+            actions
+            for actions, count in zip(episodes, counts, strict=True)
+            if not isinstance(actions, QACheck)
+            for _ in range(count)
+        ]
+        played = iter(dg.run_episodes(env, plans))
+        for control, actions, count in zip(controls, episodes, counts, strict=True):
+            if isinstance(actions, QACheck):
+                problems.append(actions)
+            else:
+                judge(control, actions, list(islice(played, count)))
     else:
         answers = [c.answer for c, n in zip(controls, counts, strict=True) for _ in range(n)]
         results = iter(dg.run_batch(env, answers).results)
@@ -348,18 +344,16 @@ def _broken(
     return QACheck(name=control.label, status='fail', details=details)
 
 
-def _episode(control: Control) -> list[Action]:
-    """*control*'s actions.
-
-    Raises:
-        ValueError: Naming the control, if it isn't an episode like reference_actions.json.
-    """
+def _episode(control: Control) -> list[Action] | QACheck:
+    """*control*'s actions, or the problem if it isn't an episode like reference_actions.json."""
     try:
         return parse_actions(control.answer)
     except ValueError as exc:
-        raise ValueError(
-            f'{control.label} is not an episode like {REFERENCE_ACTIONS}: {exc}'
-        ) from exc
+        problem = f'{control.label} is not an episode like {REFERENCE_ACTIONS}: {exc}'
+    if control.kind == 'must_zero':
+        details = f'no shortcut check: {problem}'
+        return QACheck(name=control.label, status='inconclusive', details=details)
+    return QACheck(name=control.label, status='fail', details=problem)
 
 
 def shortcut_check(

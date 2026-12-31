@@ -14,6 +14,7 @@ from deepgym.factory.scaffold import scaffold
 from deepgym.models import Action, Environment, MultiTurnEnvironment, RunResult, Trajectory
 from deepgym.qa import QAOptions, run_qa
 from deepgym.qa.controls import controls_check
+from deepgym.qa.outage import QAClient
 from deepgym.qa.report import QACheck
 from deepgym.registry import load_environment_dir
 from tests.test_qa_no_verdict import _BROKE, _FULL, _LOST, _ZERO, _judged
@@ -44,7 +45,7 @@ def test_a_lost_episode_of_a_control_is_not_dropped(
     replays = iter([judged, _LOST])
     monkeypatch.setattr(local_dg, 'run_episode', lambda *args: (Trajectory(), next(replays)))
 
-    check = controls_check(load_environment_dir(gym), gym, local_dg, runs=2)
+    check = controls_check(load_environment_dir(gym), gym, QAClient(local_dg), runs=2)
 
     assert check is not None and check.status == 'inconclusive'
     assert check.details.startswith(f'{kind}/episode.json: 1 of 2 runs not counted')

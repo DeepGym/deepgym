@@ -28,6 +28,7 @@ import textwrap
 from typing import Literal
 
 from deepgym.models import VerifierMode
+from deepgym.own_print import OWN_VERDICT
 
 ResolvedMode = Literal['script', 'verify_function', 'body']
 
@@ -313,8 +314,6 @@ def _dg_audit(event, args):
     on one (an absolute path of the policy's among its program and arguments), as
     consulting it."""
     global _dg_touched
-    if event == "os.exec":
-        _dg_end()  # Another program takes the verifier's place.
     if _dg_touched or not _dg_policy:
         return
     if event in _dg_reads:
@@ -354,13 +353,13 @@ def _dg_formatting_a_trace():
 
 
 _dg_sys.addaudithook(_dg_audit)
-_dg_reports = False  # True for a function and a body, until the host has their verdict or end.
+_dg_reports = True  # Until the host has the verdict, or knows that there is none.
 
 
 def _dg_mark():
-    """What the host knows DeepGym's own line by, among all that the programs of a function or a
-    body print: the run's mark, reversed, as by itself it says that the policy's output is in play.
-    "" where there is no such line to print: in a script, in a process that the verifier started."""
+    """What the host knows DeepGym's own line by, among all that the run's programs print: the
+    mark, reversed, as by itself it says that the policy's output is in play. "" where there is no
+    such line to print: once the host has it, and in a process that the verifier started."""
     own = _dg_reports and _dg_os.getpid() == _dg_first
     return _dg_told.get("DEEPGYM_CONSULTED", "")[::-1] if own else ""
 
@@ -373,33 +372,17 @@ def _dg_say(line):
     global _dg_reports
     if _dg_mark():
         line = line.replace("{", '{"deepgym_mark": "' + _dg_mark() + '", ', 1)
-    try:
-        _dg_fcntl.fcntl(1, 1031, 1 << 20)  # F_SETPIPE_SZ, which Python names since 3.10.
-    except OSError:
-        pass  # It is no pipe, or this is no Linux.
+    _dg_make_room()
     print(line + "\\n", end="", flush=True)
     _dg_reports = False
 
 
-def _dg_end(at_exit=False):
-    """Tell the host that the verifier ends without a result for DeepGym's code to print. Then its
-    last line of JSON is the verdict, as for a script, and no line counts for its mark.
-
-    Written as in _dg_announce. What the verifier has not flushed yet can be the rest of a line. It
-    comes first *at_exit*, where Python prints it anyway. Elsewhere it is lost, as ever."""
-    global _dg_reports
-    mark, _dg_reports = _dg_mark(), False
-    if not mark:
-        return
-    if at_exit:
-        try:
-            _dg_sys.stdout.flush()
-        except (AttributeError, OSError, ValueError):
-            pass  # It has no stdout, or has closed it.
+def _dg_make_room():
     try:
-        _dg_os.write(1, ("\\n" + mark + "\\n").encode())
+        _dg_os.set_blocking(1, True)  # A server that shares the pipe may have changed that.
+        _dg_fcntl.fcntl(1, 1031, 1 << 20)  # F_SETPIPE_SZ, which Python names since 3.10.
     except OSError:
-        _dg_os._exit(2)  # as in _dg_crashed
+        pass  # It is no pipe, or this is no Linux.
 
 
 def _dg_consulted():
@@ -462,22 +445,6 @@ def _dg_crashed(kind, value, tb):
 
 _dg_sys.excepthook = _dg_crashed
 '''
-
-# Only in a function or a body. Instead of returning its result, it may print a verdict itself and
-# end, in one of three ways: as every program does, by os._exit, or by os.exec (see _dg_audit).
-_OWN_END = """\
-_dg_reports = True
-_dg_atexit.register(_dg_end, True)
-
-
-def _dg_exit(status, _exit=_dg_os._exit):
-    _dg_end()
-    _exit(status)
-
-
-_dg_os._exit = _dg_exit
-"""
-
 
 NOT_PYTHON = (SyntaxError, ValueError, MemoryError, RecursionError)
 """What :func:`parse_python` raises on text that is not Python, Python 3.10 to 3.14: bad syntax, a
@@ -636,10 +603,9 @@ def guard_crashes(source: str, prelude: str = '', *, no_result: bool = False) ->
     doing.
     """
     future, rest = split_future_imports(source)
-    own_end = _OWN_END if reports(source) else ''
     ending = _NO_RESULT.replace('_dg_consulted()', 'False') if no_result else _NO_RESULT
     rest = rest.replace(_REPORT, ending + _OWN_REPORT)
-    return f'{future}{_CRASH_GUARD}{own_end}{prelude}{rest}'
+    return f'{future}{_CRASH_GUARD}{OWN_VERDICT}{prelude}{rest}'
 
 
 def run_first(script: str, lines: str) -> str:
@@ -667,13 +633,6 @@ def render_verifier(source: str, mode: VerifierMode = 'auto') -> str:
     if resolved == 'verify_function':
         return _VERIFY_FUNCTION_TEMPLATE.format(source=source.rstrip(), report=_REPORT)
     return source
-
-
-def reports(script: str) -> bool:
-    """Whether DeepGym's code prints the verdict of *script*, one from :func:`render_verifier` or
-    :func:`guard_crashes`. It does for a function or a body, while a verifier that is a script
-    prints its own."""
-    return _REPORT in script or _OWN_REPORT in script
 
 
 def prepare_verifier(source: str, mode: VerifierMode = 'auto', *, no_result: bool = False) -> str:

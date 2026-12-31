@@ -126,7 +126,7 @@ from deepgym.sandboxes.image_variables import (
 from deepgym.sandboxes.setpriv import READ_CAPS, drop_to, must_start
 from deepgym.solution_runtime import MIN_FREE_BYTES, MIN_FREE_INODES
 from deepgym.tools import HttpTool, lost_response, redact, run_command
-from deepgym.verifier_template import guard_crashes, reports
+from deepgym.verifier_template import guard_crashes
 from deepgym.who_waits import agents_code
 from deepgym.workdir_unpack import LIMIT_EXIT, SETUP_EXIT
 
@@ -2757,9 +2757,7 @@ class Session:
             return _reported(killed), True
         if sent:
             _check_alive(exit_code, self._backend.exec)
-        if reports(code):
-            stdout = own_verdict(stdout, mark).replace(f'\n{mark[::-1]}\n', '')
-        stdout = stdout.replace(consulted, '').replace(started, '')
+        stdout = own_verdict(stdout, mark).replace(consulted, '').replace(started, '')
         return VerifierOutput(exit_code, stdout, stderr), read
 
     def _failure(self, exc: BaseException) -> RunResult:

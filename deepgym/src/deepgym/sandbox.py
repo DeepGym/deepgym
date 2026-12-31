@@ -244,8 +244,6 @@ def parse_wrapped_output(
     marker: str,
     exit_code: int,
     consulted_mark: str | None = None,
-    *,
-    reported: bool = False,
 ) -> ExecutionResult:
     """Parse the verdict from the stdout of a command wrapped by :func:`wrap_stderr`, as
     :func:`judge_verdict` does.
@@ -256,7 +254,7 @@ def parse_wrapped_output(
         VerifierError: If stdout has no protocol JSON before the solution started.
     """
     stdout, stderr = split_wrapped_output(output, marker)
-    return judge_verdict(stdout, stderr, exit_code, consulted_mark, reported=reported)
+    return judge_verdict(stdout, stderr, exit_code, consulted_mark)
 
 
 def judge_verdict(
@@ -264,8 +262,6 @@ def judge_verdict(
     stderr: str,
     exit_code: int,
     consulted_mark: str | None = None,
-    *,
-    reported: bool = False,
 ) -> ExecutionResult:
     """Parse the verdict a judge printed on *stdout*.
 
@@ -277,8 +273,8 @@ def judge_verdict(
     So is an invalid score printed then, as the verifier template rules for a verifier
     function: the score came from the solution's output. Before then, it has no verdict.
 
-    The verdict is the last line of JSON. But if it was *reported* by DeepGym's code, for a function
-    or a body, it is that code's own line, whatever else was printed (see :func:`own_verdict`).
+    The verdict is what the verifier itself says, whatever else was printed (see
+    :func:`own_verdict`).
 
     Raises:
         InvalidScoreError: If the score is NaN, infinite, or outside [0, 1] before the
@@ -290,10 +286,9 @@ def judge_verdict(
         details = f'The judge ended abnormally (exit {exit_code}) after the solution ran'
         return _judged_zero(details, 'solution_error', {'verifier_exit_code': exit_code})
     try:
-        printed = own_verdict(stdout, consulted_mark) if reported and consulted_mark else stdout
-        verdict = parse_verifier_output(
-            printed.strip(), f'exit_code={exit_code} stderr: {stderr!r}'
-        )
+        if consulted_mark:
+            stdout = own_verdict(stdout, consulted_mark).replace(f'\n{consulted_mark}\n', '\n')
+        verdict = parse_verifier_output(stdout.strip(), f'exit_code={exit_code} stderr: {stderr!r}')
     except VerifierError as exc:  # an InvalidScoreError too
         if not consulted:
             raise
@@ -410,7 +405,6 @@ def run_judge_in_sandbox(sandbox: Sandbox, job: JudgeJob) -> ExecutionResult:
         marker,
         response.exit_code,
         job.consulted_mark,
-        reported=job.reported,
     )
 
 
@@ -471,18 +465,27 @@ def _extract_json_line(stdout: str) -> str | None:
 
 
 def own_verdict(stdout: str, mark: str) -> str:
-    """Return the verdict that DeepGym's code printed on *stdout* for a function or a body: its
-    line, the last one that starts with *mark* reversed. Nothing else counts then, even if a
-    server's output broke that line apart and nobody can read it.
+    """Return the verdict that the verifier gave, among all that was printed on *stdout*: the line
+    of DeepGym's code that starts with *mark* reversed. Nothing else counts then, even if a server's
+    output broke that line apart and nobody can read it. If it says that the verifier printed no
+    verdict, return what else was printed, without its JSON.
 
-    Return all of *stdout* if that code said, by the reversed *mark* on a line of its own, that the
-    verifier ended by itself. Its last line of JSON counts then, as for a script. So too if that
-    code said nothing, as after a kill."""
+    Return all of *stdout* if that code said, by the reversed *mark* on a line of its own, that it
+    can't tell who printed the verdict: its last line of JSON counts. So too if that code said
+    nothing, as after a kill. It says one of these once. The other time it was the answer, and
+    there is no verdict."""
     own = mark[::-1]
-    _, found, line = stdout.rpartition(f'{{"deepgym_mark": "{own}", ')
-    if not found or own in stdout.splitlines():
-        return stdout
-    return '{' + line.partition('\n')[0]
+    start = f'{{"deepgym_mark": "{own}", '
+    if stdout.count(start) + stdout.splitlines().count(own) > 1:
+        return ''
+    before, found, line = stdout.rpartition(start)
+    if not found:
+        return stdout.replace(f'\n{own}\n', '\n')
+    line, _, after = line.partition('\n')
+    if line != '"verdict": null}':
+        return '{' + line
+    lines = (before[:-1] + after).splitlines(keepends=True)
+    return ''.join(line for line in lines if '{' not in line or not _extract_json_line(line))
 
 
 # ---------------------------------------------------------------------------
@@ -546,7 +549,6 @@ class LocalExecutor:
                     stderr.strip(),
                     proc.returncode,
                     job.consulted_mark,
-                    reported=job.reported,
                 )
             )
 
@@ -605,5 +607,4 @@ class AsyncLocalExecutor:
             stderr.strip(),
             proc.returncode if proc.returncode is not None else -1,
             job.consulted_mark,
-            reported=job.reported,
         )

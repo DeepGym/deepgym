@@ -114,6 +114,9 @@ LINES = [
     '{oops}\n{"score": 1.0, "passed": true}',
     '{"score": 1.0, "passed": true}\r\n',
     '  {"score": 1.0, "passed": true}  ',
+    '99 %\r{"score": 1.0, "passed": true}\x0cbye',
+    '{"score": 1.0, "passed": true, "details": "a\u2028b\u2029c\x85"}',
+    'a server logs this\u2028{"score": 1.0, "passed": true}',
     '{"score": 1.0, "passed": true}\n{"level": 30, "msg": "a server logs this"}',
     '{"level": 30, "msg": "a server logs this"}',
 ]
@@ -125,14 +128,20 @@ OWN_LINES = [
     f'{_OWN}"score": 1.0, "passed": true}}\n{_OWN}"score": 0.4, "passed": false}}',
     # A server broke it apart, and above it is a verdict that the answer printed.
     f'{{"score": 1.0, "passed": true}}\n{_OWN}"score": 0.4, "passed": fa\nlse}}',
-    # The verifier has ended by itself, so the last line of JSON counts, be it a verdict or not.
+    # The verifier printed no verdict, whatever else did, or nobody can tell whose the last one is.
+    f'{{"score": 1.0, "passed": true}}\n{_OWN}"verdict": null}}',
+    f'{{"score": 1.0, "passed": true, "details": "a\u2028b"}}\n{_OWN}"verdict": null}}',
+    f'{{"score": 1.0, "passed": true}}\n{_ENDED}\n{{"score": 0.4, "passed": false}}',
+    # Without a line break of its own, the verdict still stays apart from what a server prints.
+    f'{{"score": 0.4, "passed": false}}\n{_ENDED}\nlistening',
+    # The answer printed the mark too, so there is no verdict.
     f'{_OWN}"score": 1.0, "passed": true}}\n{{"score": 0.4, "passed": false}}\n{_ENDED}',
     f'{_OWN}"score": 1.0, "passed": true}}\n{{"status": "failed"}}\n{_ENDED}\n',
     f'{_ENDED}\n{_OWN}"score": 1.0, "passed": true}}\n{{"score": 0.4, "passed": false}}',
     # It was killed before it could say anything.
     '{"score": 0.4, "passed": false}',
 ]
-"""What a run printed in which DeepGym's code reports the verdict."""
+"""What a run printed in which DeepGym's code says which verdict is the verifier's."""
 STATUSES = (0, 1, 2, 3, 137)
 
 # What each kind of field in the port stands for in the judge's model.
@@ -156,11 +165,11 @@ VALIDATORS = {
 }
 
 
-def judge_reward(printed: str, status: int, reported: bool) -> float | None:
+def judge_reward(printed: str, status: int) -> float | None:
     """The reward DeepGym gives a verifier that printed *printed* and exited *status*:
     None where it has no verdict."""
     try:
-        executed = judge_verdict(printed, '', status, _MARK, reported=reported)
+        executed = judge_verdict(printed, '', status, _MARK)
         verdict = executed.verifier_result
         check_exit(executed.exit_code, verdict.score, verdict.passed)
     except VerifierError:
@@ -168,10 +177,8 @@ def judge_reward(printed: str, status: int, reported: bool) -> float | None:
     return verdict.score if verdict.error_type in (None, *MODEL_FAULT_ERRORS) else None
 
 
-def exported_reward(
-    parser: str, folder: Path, printed: str, status: int, reported: bool
-) -> float | None:
-    code, logs = run_parser(parser, folder, printed, status, reported=str(int(reported)))
+def exported_reward(parser: str, folder: Path, printed: str, status: int) -> float | None:
+    code, logs = run_parser(parser, folder, printed, status)
     written = logs / 'reward.json'
     assert (code == 0) == written.exists(), 'a reward with a failed exit, or none with exit 0'
     return json.loads(written.read_text())['reward'] if code == 0 else None
@@ -180,19 +187,14 @@ def exported_reward(
 def test_the_export_gives_the_reward_deepgyms_judge_gives(tmp_path: Path) -> None:
     parser = exported_parser(tmp_path / 'export')
     differ = []
-    kinds = [
-        *((line, False) for line in [*LINES, *OWN_LINES]),
-        *((line, True) for line in OWN_LINES),
-    ]
-    cases = itertools.product(kinds, STATUSES, (False, True))
-    for number, ((line, reported), status, read) in enumerate(cases):
+    cases = itertools.product([*LINES, *OWN_LINES], STATUSES, (False, True))
+    for number, (line, status, read) in enumerate(cases):
         printed = f'{_MARK}\n{line}' if read else line
-        judge = judge_reward(printed, status, reported)
-        exported = exported_reward(parser, tmp_path / str(number), printed, status, reported)
+        judge = judge_reward(printed, status)
+        exported = exported_reward(parser, tmp_path / str(number), printed, status)
         if exported != judge:
             differ.append(
-                f'read={read} exit={status} reported={reported} {line[:80]}: '
-                f'judge {judge}, export {exported}'
+                f'read={read} exit={status} {line[:80]}: judge {judge}, export {exported}'
             )
     assert differ == []
 

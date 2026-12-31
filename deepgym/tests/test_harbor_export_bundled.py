@@ -64,11 +64,8 @@ def _reward(task: Path, place: Path, *, solved: bool) -> float:
     not_here = ('export', 'DEEPGYM_ISOLATION=')
     variables = [here(word) for word in shlex.split(given) if not word.startswith(not_here)]
     graded = bash(shlex.split(command)[-1], *variables, f'DEEPGYM_CONSULTED={_MARK}')
-    before, _, parser = test_sh.rpartition(" <<'EOF'\n")
-    parser, reported = parser.split('\nEOF\n', 1)[0], before[-1]
-    code, logs = run_parser(
-        parser, place / 'parser', graded.stdout, graded.returncode, reported=reported
-    )
+    parser = test_sh.rpartition(" <<'EOF'\n")[2].split('\nEOF\n', 1)[0]
+    code, logs = run_parser(parser, place / 'parser', graded.stdout, graded.returncode)
     assert code == 0, graded.stdout + graded.stderr
     return json.loads((logs / 'reward.json').read_text())['reward']
 

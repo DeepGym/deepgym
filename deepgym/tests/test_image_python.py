@@ -21,10 +21,13 @@ from deepgym.harbor import HarborTask
 from deepgym.image_python import GYM_PYTHON, HARBOR_PYTHON, ImagePython, new_enough, source_of
 from deepgym.judge import _LOOPBACK_UP_THEN_EXEC, SANDBOX_SETUP
 from deepgym.models import HarborConditions, MultiTurnEnvironment
+from deepgym.other_ways import OTHER_WAYS
+from deepgym.own_print import _LOOK
 from deepgym.sandboxes.setpriv import must_start
 from deepgym.session import _LOOPBACK_UP_THEN_SLEEP, _WRITE_AS_AGENT, SandboxBackend
 from deepgym.solution_runtime import _PROCESS_1
 from deepgym.verifier_template import prepare_verifier
+from deepgym.whose_code import WHOSE_CODE
 from tests.harbor_folder_support import graded
 from tests.http_app import tool
 from tests.test_harbor import HELLO
@@ -86,6 +89,7 @@ def stand_in(folder: Path, first: str) -> Path:
         pytest.param(_PROCESS_1.format(program='', number=1), GYM_PYTHON, id='its first process'),
         pytest.param(LISTING_SCRIPT, GYM_PYTHON, id='the list of files'),
         pytest.param(prepare_verifier('return 1.0'), GYM_PYTHON, id="a verifier's frame"),
+        pytest.param(WHOSE_CODE + OTHER_WAYS + _LOOK, GYM_PYTHON, id='who prints its verdict'),
     ],
 )
 def test_the_oldest_python_can_read_what_an_image_runs(

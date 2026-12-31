@@ -539,7 +539,6 @@ class AsyncDeepGym:
             marker,
             response.exit_code,
             job.consulted_mark,
-            reported=job.reported,
         )
 
     async def _cleanup_sandbox(self, sandbox: Sandbox) -> bool:

@@ -235,7 +235,9 @@ What this blocks:
 
 - Only plain data crosses the boundary, so an object that claims to equal everything
   can't fake a pass.
-- A fake score line printed by the solution never reaches the judge's output.
+- A fake score line printed by the solution never reaches the judge's output, if you run the
+  solution with `load_solution` or `run_solution`. A verifier that starts or imports it in
+  another way has to capture what it prints, and to give a verdict for every answer.
 - Patching the verifier at runtime has no effect.
 
 ## Verifier shapes
@@ -302,9 +304,16 @@ Verifiers print JSON to stdout:
 - `score` is in [0, 1], and `passed` is true or false. A script has to print both. Optional
   fields: `reward_components` (shaped rewards such as `{"correctness": 0.8}`), `metrics`,
   `truncated` and `error_type`.
-- The last JSON line that a script prints is its verdict. If a program that your script starts
-  logs in JSON, give it `stdout=subprocess.DEVNULL` or a file. A `verify` function or a body
-  that returns its result needs neither.
+- The last JSON line that a script itself prints is its verdict, whatever a server or the
+  solution prints. Print it with Python's own `print` or `sys.stdout`, for every answer, as the
+  last thing the script does. If a script that has read or run the solution ends without it, that
+  is a judged 0 (`solution_error`). A `verify` function or a body returns its result instead.
+- If DeepGym sees no such line from your script, and can't be sure that the last JSON line of all
+  is the solution's, that line counts, and `RunResult.stderr` says so. That is the case, for
+  example, if another program that your script starts can have printed it, or if your script sets
+  an audit hook or a trace function. Then capture what the solution prints, and give a server that
+  logs in JSON `stdout=subprocess.DEVNULL` or a file. Do so too if the `python3` of your image is
+  not CPython but PyPy, for example: there the last JSON line of all is always the verdict.
 - `cases` tells you which tests passed and failed, so your training loop gets a denser
   signal than 0 or 1. A failed case without an explicit `score` counts 0.
 - Exit codes back the result: 0 passed, 1 failed (it keeps its partial score but can't

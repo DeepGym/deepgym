@@ -11,6 +11,7 @@ import pytest
 
 from deepgym import DeepGym, solution_runtime
 from deepgym.models import Action, MultiTurnEnvironment
+from deepgym.sandbox import own_verdict
 from deepgym.session import LocalBackend, _guarded
 from tests.test_failure_attribution import _skip_unless_it_loads_code, mode  # noqa: F401
 from tests.test_local_reads import needs_sandbox
@@ -66,7 +67,8 @@ def notes(tmp_path: Path) -> Path:
 
 
 def _said(notes: Path, check: str, *, first: bool = True) -> str:
-    """What *check* prints last. Only the *first* process of a run gets its limit so."""
+    """What *check* prints last, as a session reads it. Only the *first* process of a run gets its
+    limit so."""
     told = {
         'PATH': '/told',
         'DEEPGYM_ISOLATION': '{"kind": "none"}',
@@ -74,7 +76,8 @@ def _said(notes: Path, check: str, *, first: bool = True) -> str:
         'DEEPGYM_RUNTIME': str(notes.with_name('runtime') / 'deepgym_solution.py'),
     } | ({'DEEPGYM_LIMIT': '60'} if first else {})
     program = [sys.executable, '-I', '-c', _guarded(check, 'mark')]
-    return subprocess.run(program, env=told, stdout=subprocess.PIPE, text=True).stdout.split()[-1]
+    done = subprocess.run(program, env=told, stdout=subprocess.PIPE, text=True)
+    return own_verdict(done.stdout, 'mark').split()[-1]
 
 
 def test_a_program_is_told_the_same_as_the_check(notes: Path) -> None:

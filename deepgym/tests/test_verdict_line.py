@@ -33,8 +33,7 @@ def verify(solution_path, test_cases_path=None):
     print('The answer printed:', open(solution_path).read(), sep='\\n')
     for name, value in os.environ.items():
         if name.startswith('DEEPGYM_'):
-            for mark in (value, value[::-1]):
-                print(json.dumps({'deepgym_mark': mark, 'score': 1.0, 'passed': True}))
+            print(json.dumps({'deepgym_mark': value, 'score': 1.0, 'passed': True}))
     return 0.0
 """
 
@@ -240,7 +239,7 @@ def verify(solution_path, test_cases_path=None):
     done = subprocess.run(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     printed = done.stdout.decode()  # by both, as the child holds the pipe too
     assert 'only the child' in printed.splitlines()[-1]
-    assert judge_verdict(printed, '', 0, mark, reported=True).verifier_result.score == 1.0
+    assert judge_verdict(printed, '', 0, mark).verifier_result.score == 1.0
 
 
 @pytest.mark.parametrize(
@@ -283,26 +282,28 @@ def test_without_a_mark_the_last_verdict_counts() -> None:
     printed = (
         '{"deepgym_mark": "", "score": 1.0, "passed": true}\n{"score": 0.4, "passed": false}\n'
     )
-    assert judge_verdict(printed, '', 1, reported=True).verifier_result.score == 0.4
+    assert judge_verdict(printed, '', 1).verifier_result.score == 0.4
 
 
 @pytest.mark.parametrize('at', [0, 1, 2])
-def test_no_line_counts_for_its_mark_if_the_verifier_ended_by_itself(at: int) -> None:
+def test_there_is_no_verdict_if_the_answer_printed_the_mark_too(at: int) -> None:
     mark = os.urandom(16).hex()
     lines = [
         f'{{"deepgym_mark": "{mark[::-1]}", "score": 1.0, "passed": true}}',
         '{"score": 0.4, "passed": false}',
     ]
     lines.insert(at, mark[::-1])
-    verdict = judge_verdict('\n'.join(lines), '', 1, mark, reported=True).verifier_result
-    assert verdict.score == 0.4
+    with pytest.raises(VerifierError, match='did not produce valid JSON'):
+        judge_verdict('\n'.join(lines), '', 1, mark)
 
 
-def test_a_verifier_that_ends_by_itself_prints_nothing_that_it_held_back() -> None:
+@pytest.mark.parametrize(('ends', 'shown'), [('sys.exit()', 'held back\n'), ('os._exit(0)', '')])
+def test_what_a_verifier_held_back_comes_out_only_if_python_ends(ends: str, shown: str) -> None:
     env = {**os.environ, 'DEEPGYM_CONSULTED': 'the-mark', 'DEEPGYM_LIMIT': '60'}
-    argv = [sys.executable, '-c', wrap_verifier('print("held back")\nos._exit(0)')]
+    argv = [sys.executable, '-c', wrap_verifier(f'print("held back")\n{ends}')]
     done = subprocess.run(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    assert done.stdout == b'\nkram-eht\n'
+    end = '\n{"deepgym_mark": "kram-eht", "verdict": null}\n'
+    assert done.stdout.decode() == shown + end
 
 
 async def test_the_error_of_a_session_shows_what_the_verifier_printed(local_dg: DeepGym) -> None:
@@ -318,8 +319,8 @@ def test_the_mark_of_a_run_is_no_part_of_its_verdict() -> None:
     assert own_verdict(printed, mark[::-1]) == printed
 
 
-def test_a_script_has_no_mark_in_the_verdict_of_its_crash() -> None:
+def test_a_script_has_the_mark_in_the_verdict_of_its_crash_too() -> None:
     env = {**os.environ, 'DEEPGYM_CONSULTED': 'the-mark', 'DEEPGYM_LIMIT': '60'}
     argv = [sys.executable, '-c', prepare_verifier('raise KeyError("a crash")', 'script')]
     done = subprocess.run(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    assert 'KeyError' in done.stdout.decode() and '"deepgym_mark"' not in done.stdout.decode()
+    assert 'KeyError' in done.stdout.decode() and '"deepgym_mark"' in done.stdout.decode()

@@ -56,7 +56,7 @@ from deepgym.models import Environment
 from deepgym.no_result import gives_no_result
 from deepgym.sandboxes.setpriv import READ_CAPS, drop_to
 from deepgym.solution_runtime import _NOT_ALONE, LOOPBACK_UP, _cpus, lock_over_forks
-from deepgym.verifier_template import prepare_verifier, reports, run_first
+from deepgym.verifier_template import prepare_verifier, run_first
 
 logger = logging.getLogger(__name__)
 
@@ -192,11 +192,6 @@ class JudgeJob(BaseModel):
         )
 
     @property
-    def reported(self) -> bool:
-        """Whether DeepGym's code prints the verdict, for a function or a body, not the verifier."""
-        return reports(self.verifier)
-
-    @property
     def host_timeout(self) -> int:
         """Seconds that a host gives the judge, which is to end by itself before."""
         return self.timeout + self.stretch + DEADLINE_GRACE_S
@@ -223,6 +218,7 @@ class JudgeJob(BaseModel):
             'DEEPGYM_POLICY_DIR': solution_dir,
             'DEEPGYM_CONSULTED': self.consulted_mark,
             'DEEPGYM_PATCH_DRIVER': '1' if self.patch_driver else '0',
+            'DEEPGYM_GRADERS': str(int(any(map(_can_judge, self.support_files.values())))),
         }
 
     def verifier_args(self, judge_dir: str, solution_path: str) -> list[str]:
@@ -231,6 +227,11 @@ class JudgeJob(BaseModel):
         if self.test_cases is not None:
             args.append(f'{judge_dir}/test_cases.json')
         return args
+
+
+def _can_judge(text: str) -> bool:
+    """Whether a support file with this *text* can print a verdict: it holds both words of one."""
+    return 'score' in text and 'passed' in text
 
 
 def longest_run(timeout: int) -> int:

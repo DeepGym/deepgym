@@ -39,7 +39,7 @@ def compared_after_a_call(tree: ast.Module, *, in_place: bool) -> Iterator[tuple
                         continue
                     for shown, other in ((left, right), (right, left)):
                         name = _never_differs(known, calls, node, shown, other)
-                        if in_place and not name and _has_to_hold(known, node):
+                        if in_place and not name and _has_to_hold(known, node, node.ops[0]):
                             name = _filled_by_the_answer(known, calls, node, shown, other)
                         if name:
                             found.setdefault(node.lineno, name)
@@ -50,14 +50,15 @@ def _never_differs(
     known: Names, calls: list[ast.Call], compared: ast.Compare, shown: ast.expr, other: ast.expr
 ) -> str:
     """Which of the two the answer got, if one was made from the other and nothing changes them."""
-    rows, kept = shown, other
+    rows, kept, besides = shown, other, []
     start = known.start(root(other if isinstance(other, ast.Name) else shown), compared)
     value = getattr(start, 'value', None)
     if not isinstance(other, ast.Name):
         if not isinstance(other, ast.List | ast.Dict | ast.Set) or not _same(value, other):
             return ''
     elif _same(value, shown) and isinstance(value, ast.Call) and value.args:
-        rows = value.args[0]  # the same reading of it, such as json.dumps(rows)
+        # the same reading of it, such as json.dumps(rows, indent=2)
+        rows, *besides = [*value.args, *(keyword.value for keyword in value.keywords)]
         if known.known_as(value.func) not in _READINGS or known.is_fixed(rows):
             return ''
     elif not _same(known.copied(value), shown):
@@ -65,7 +66,7 @@ def _never_differs(
     between = [call for call in calls if _place(start) < _place(call) < _place(compared)]
     with_rows = any(_takes(call, rows) for call in between)
     with_kept = any(_takes(call, kept) for call in between)
-    if with_rows == with_kept or not _stay(known, compared, start, rows, kept):
+    if with_rows == with_kept or not _stay(known, compared, start, rows, kept, *besides):
         return ''
     return ast.unparse(rows if with_rows else kept)
 
@@ -75,24 +76,29 @@ def _filled_by_the_answer(
 ) -> str:
     """The name of *rows*, if it should be *want* after a call whose result nobody takes."""
     start = known.start(root(rows), compared)
-    if start is None:
+    if start is None or _same(getattr(start, 'value', None), want):  # it is what it was before
         return ''
     given = [c for c in calls if _place(start) < _place(c) < _place(compared) and _takes(c, rows)]
     unused = all(isinstance(known.above[call], ast.Expr) for call in given)
     return ast.unparse(rows) if given and unused and made_here(known, rows, want) else ''
 
 
-def _has_to_hold(known: Names, compared: ast.Compare) -> bool:
-    """Whether the full score hangs on *compared*, which else may only pick what comes next."""
-    match above := known.above[compared]:
-        case ast.Call(func=ast.Name(id='bool' | 'float')) | ast.IfExp(orelse=ast.Constant(0)):
-            above = known.above[above]
-    match compared.ops[0], above:
+def _has_to_hold(known: Names, part: ast.expr, op: ast.cmpop) -> bool:
+    """Whether the full score hangs on *part*, which else may only pick what comes next."""
+    above = known.above[part]
+    match op, above:
+        case (
+            (ast.Eq(), ast.BoolOp(op=ast.And()))
+            | (ast.NotEq(), ast.BoolOp(op=ast.Or()))
+            | (ast.Eq(), ast.Call(func=ast.Name(id='bool' | 'float')))
+            | (ast.Eq(), ast.IfExp(orelse=ast.Constant(0)))
+        ):
+            return _has_to_hold(known, above, op)
         case (ast.Eq(), ast.Assert()) | (ast.NotEq(), ast.If(body=[ast.Raise(), *_])):
             return True
         case ast.Eq(), ast.Dict(keys=keys, values=values):
             return any(
-                getattr(key, 'value', None) == 'passed' and compared in ast.walk(value)
+                value is part and getattr(key, 'value', None) == 'passed'
                 for key, value in zip(keys, values, strict=True)
             )
         case (ast.Eq(), ast.Return()) | (

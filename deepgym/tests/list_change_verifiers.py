@@ -139,6 +139,12 @@ CHANGED = [
     (_ROWS, '[row for row in board][at][0] = 1'),
     (_ROWS, '{k: row for k, row in enumerate(board)}[at][0] = 1'),
     (_ROWS, 'sorted(board, key=lambda row: at < 2 and row.append(1) or 0)'),
+    (
+        _ROW,
+        'def made(*cells):\n    return cells[0]\nsame = made(board)\n'
+        'def made(one, two):\n    pass\nsame[at] = 1',
+    ),
+    (_ROWS, "more = {'key': lambda row: at < 2 and row.append(1) or 0}\nsorted(board, **more)"),
     (_ROWS, 'if at < 2:\n    max(board).append(at)'),
     # another list by the same name, or at another time
     (_ROW, 'board = [*before, 5] if at < 2 else before'),

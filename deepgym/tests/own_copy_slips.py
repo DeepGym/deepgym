@@ -34,6 +34,18 @@ SLIPS = [
         same='json.dumps(rows) == before',
     ),
     slip(kept='pass', same='[3, 1, 2] == rows'),
+    slip(made="rows = {'a': 3}", kept='pass', same="rows == {'a': 3}"),
+    slip(made='rows = {3, 1}', kept='pass', same='rows == {3, 1}'),
+    *(
+        slip(kept='pass', then=looked, same=said)
+        for looked, said in {
+            'left_alone = rows == [3, 1, 2]  # here': 'left_alone',
+            'log.append(rows == [3, 1, 2])  # here': 'all(log)',
+            "box['left alone'] = rows == [3, 1, 2]  # here": 'all(box.values())',
+            'if rows == [3, 1, 2]:  # here\n    log.append(1.0)': 'sum(log)',
+            'if rows != [3, 1, 2]:  # here\n    log.append("changed")': 'not log',
+        }.items()
+    ),
     *(
         slip(kept=f'before = {name}(rows)', same=f'before == {name}(rows)')
         for name in ('len', 'sorted', 'str', 'tuple')
@@ -56,6 +68,7 @@ SLIPS = [
     slip(then='def long(cells):\n    return len(cells)\nlong(cells=rows)\nlong(sol.table())'),
     slip(then='for one in rows:\n    pass\nfor one in sol.table():\n    pass'),
     slip(then='total = len(rows)\ntotal += 1'),
+    slip(then='class Pot:\n    def __repr__(self):\n        return "a pot"\nlog.append(Pot())'),
     slip(then='if rows:\n    pass\nwhile rows:\n    break\nassert rows\nrows'),
     slip(then='[rows for rows in (5,)], {rows for rows in (5,)}, {rows: 5 for rows in (5,)}'),
     slip(then='def left():\n    return rows == before', same='left()').replace(
@@ -64,6 +77,15 @@ SLIPS = [
     slip(same='rows == before').replace('return float(', 'assert (') + '\nreturn 1.0',
 ]
 WHOLE = [
+    (
+        """
+        rows = [3, 1, 2]
+        if sol.ordered(rows) != [1, 2, 3] or rows != [3, 1, 2]:  # here
+            return 0.0
+        return 1.0
+        """,
+        'rows',
+    ),
     (
         """
         def one():
@@ -87,6 +109,19 @@ WHOLE = [
             sol.ordered(rows)
             return rows == before  # here
         return float(unchanged())
+        """,
+        'rows',
+    ),
+    (
+        """
+        rows = [3, 1, 2]
+        def graded():
+            before = list(rows)
+            sol.ordered(rows)
+            def left_alone():
+                return rows == before  # here
+            return left_alone()
+        return float(graded())
         """,
         'rows',
     ),

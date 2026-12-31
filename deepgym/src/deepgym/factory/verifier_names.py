@@ -226,7 +226,7 @@ class Names:
 
     def _pass_on(self, function: ast.FunctionDef) -> None:
         """Note what the parameters of *function* are given, if all its calls are seen."""
-        if any(not isinstance(node, ast.FunctionDef) for node in self._bound[function.name]):
+        if self._bound[function.name] != [function]:
             return
         taken, spoken_of = function.args, self.used.get(function.name, [])
         calls = [c for n in spoken_of if isinstance(c := self.above[n], ast.Call) and c.func is n]

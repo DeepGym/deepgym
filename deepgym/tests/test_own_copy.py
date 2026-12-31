@@ -196,7 +196,8 @@ def test_a_list_that_the_answer_should_fill_is_named_only_if_the_reference_fails
         'sol.ordered(rows)\nrows.sort()\nreturn float(rows == [1, 2, 3])',
         'sol.ordered(rows)\nreturn float(rows == sol.ordered([3, 1, 2]))',
         'sol.ordered([2, 1])\nreturn float(rows == [1, 2, 3])',
-        'right = rows == [1, 2, 3]\nsol.ordered(rows)\nreturn float(right)',
+        'if rows != [3, 1, 2]:\n    return 0.0\nsol.ordered(rows)\nreturn 1.0',
+        'if rows == [1, 2, 3]:\n    raise ValueError\nsol.ordered(rows)\nreturn 1.0',
         'assert rows == [2, 1, 3]\nsol.ordered(rows)\nreturn 1.0',
     ],
 )
@@ -212,7 +213,8 @@ def test_a_reference_that_fails_makes_no_other_comparison_a_slip(body: str) -> N
         'if rows != want:\n    return 0.0\nreturn 1.0',
         'return rows == want',
         'return 1.0 if rows == want else 0.0',
-        'return bool(rows == want)',
+        'return bool(got == 5 and rows == want)',
+        'if got != 5 or rows != want:\n    return 0.0\nreturn 1.0',
         "return {'score': 1.0, **box, 'passed': rows == want}",
     ],
 )
@@ -234,6 +236,7 @@ def test_a_list_to_fill_is_named_where_the_full_score_hangs_on_it(verdict: str) 
         "log.append({'last': rows == want, 'passed': sol.total() == 6})",
         'log.append({**box, rows == want: 5})',
         'return float(rows == want or sol.total() == 6)',
+        'if rows != want and sol.total() != 6:\n    return 0.0',
         'return float(rows != want)',
         'def last():\n    return rows == want\nif last():\n    break',
         'def rest():\n    if rows != want:\n        return 0\n    return 5\nlog.append(rest())',

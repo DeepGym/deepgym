@@ -25,8 +25,9 @@ _TAKE_IN = frozenset(
 """Functions that change nothing, and whose result holds what they are given, or a part of it. Those
 of ``random`` do so too, except ``shuffle``."""
 _MODULES = frozenset({'copy', 'json', 'random'})
-_HOOKS = frozenset({'cls', 'default', 'key'})
-"""Arguments of these that can be a function, which then gets the parts."""
+_HOOKS = frozenset({'cls', 'default', 'key', None})
+"""Arguments of these that can be a function, which then gets the parts. ``None`` stands for
+``**more``."""
 _READ_METHODS = frozenset({'count', 'index', 'split', 'splitlines', 'strip'})
 _PART_METHODS = frozenset({'copy', 'get', 'items', 'keys', 'values'})
 _FILL_METHODS = frozenset({'add', 'append', 'extend', 'insert', 'update'})

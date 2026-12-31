@@ -28,6 +28,12 @@ What about other tasks like these?
 Tasks are paired by their name, or by their content if only the name differs.
 ```
 
+- **With [the Claude Code you already have](screen.md#the-claude-code-you-already-have),** add
+  `--agent claude-code` to both screens and name two Claude models in full, such as
+  `claude-haiku-5-5` and `claude-opus-5-6`. That needs no API key, and works for tasks that take a
+  single answer.
+- **For a single gym, take at least 4 attempts with each model.** With 3, "Could that be chance?" is
+  always answered with "It may", even if one model solves all of them and the other none.
 - **The two questions can have different answers,** as here. The first is about these 8 tasks
   alone. The answer is "It may" from a p-value of 0.05 on, that is if two equally good models would
   differ so much in 5 of 100 comparisons or more. More attempts at each task make it surer. The

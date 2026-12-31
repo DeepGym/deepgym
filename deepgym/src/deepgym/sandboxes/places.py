@@ -33,7 +33,8 @@ _FULL_S, _RATE_S = 3.0, 1.0
 # How long a run waits while no other one of this process has a place that will get free.
 _HOPELESS_S = 600
 # How long all wait while nothing happens in the sandboxes of this process, since ten agents can all
-# think for more than ten minutes at once, and how long those without an agent do beside episodes.
+# think for more than ten minutes at once, and how long those without an agent do beside episodes,
+# or a rollout that has one sandbox of two.
 _SILENT_S, _BESIDE_S = 1800, 60
 
 _NOT_YOURS = (
@@ -47,6 +48,7 @@ _COULD_WAIT = (
 )
 _FEWER = 'To start fewer at once, lower max_parallel, --max-parallel or --concurrency.'
 _AN_AGENT = 'The agent of an episode could be waiting for this run. Have fewer open at once.'
+_TWO_AT_ONCE = 'Its rollout has one that others could be waiting for. Have fewer open at once.'
 _NO_THREAD = f'What plays there may need a thread in which a run waits. {_FEWER}'
 
 
@@ -99,9 +101,9 @@ class Places:
         if turn is None or not turn.waits:
             return self._take_at_once(ask, turn, _NOT_YOURS)
         with self._changed:
-            awaited = self._awaited(turn)
-        if awaited:
-            return self._take_at_once(ask, turn, _COULD_WAIT)
+            has_one, awaited = self._has_one(turn), self._awaited(turn)
+        if has_one or awaited:
+            return self._take_at_once(ask, turn, _NOT_YOURS if has_one else _COULD_WAIT)
         try:
             while sandbox is None:
                 self._wait(turn)
@@ -122,6 +124,12 @@ class Places:
             for other in self._open.values()
         )
 
+    def _has_one(self, turn: Turn) -> bool:
+        """Whether the rollout of *turn* has a place, for which others could be waiting."""
+        return turn.rollout is not None and any(
+            other is not None and other.rollout is turn.rollout for other in self._open.values()
+        )
+
     def _take_at_once(self, ask: Callable[[], Sandbox], turn: Turn | None, why: str) -> Sandbox:
         try:
             sandbox = ask()
@@ -137,8 +145,8 @@ class Places:
     def at_work(self) -> Iterator[None]:
         """In the block, a command runs in a sandbox of this process, or a file goes there."""
         command = object()
-        self._at_work.add(command)
         try:
+            self._at_work.add(command)
             yield
         finally:
             self._at_work.discard(command)
@@ -228,8 +236,12 @@ class Places:
             # Not since *turn* came: else each run that gets a thread later waits as long once more.
             turn.hoped, since = now, now if self._at_work else self._moved
             limit_s, who = (_BESIDE_S, _AN_AGENT) if doubts else (_SILENT_S, _NO_THREAD)
+            if self._has_one(turn):  # Its rollout opened two at once, and got one so far.
+                limit_s, who = _BESIDE_S, _TWO_AT_ONCE
             why = f"Nothing happened in this process's sandboxes for {limit_s // 60} min. {who}"
         if now - since >= limit_s:
+            if self._has_one(turn):
+                self._moved = now  # Its rollout ends, and with that place the others go on.
             raise _because(self._refusal, why)
 
 

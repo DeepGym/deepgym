@@ -115,8 +115,6 @@ class _Rejections:
     end_on_invalid_action: bool
     count: int = 0
     outage: bool = False
-    opened: bool = False
-    """Whether one of its tools has asked for a sandbox."""
 
     @property
     def stopped(self) -> bool:
@@ -364,12 +362,7 @@ class DeepGymSessionTool(BaseTool):
         # In a context of its own, as with asyncio.to_thread.
         run, runs = copy_context().run, Runs()
         run(runs_here.set, runs)
-        # Ten rollouts that have one sandbox each would wait for each other's.
-        rollout = _REJECTIONS.get()
-        waits = rollout is None or not rollout.opened
-        if rollout is not None:
-            rollout.opened = True
-        opening = self._opens.submit(run, self._start, env, waits)
+        opening = self._opens.submit(run, self._start, env)
         try:
             session, obs = await asyncio.wrap_future(opening)
         except asyncio.CancelledError:
@@ -379,8 +372,8 @@ class DeepGymSessionTool(BaseTool):
         self._sessions[episode] = session
         return obs
 
-    def _start(self, env: MultiTurnEnvironment, waits: bool) -> tuple[Session, Observation]:
-        session = when_free(self._dg.session, env, player=ASYNCIO, waits=waits)
+    def _start(self, env: MultiTurnEnvironment) -> tuple[Session, Observation]:
+        session = when_free(self._dg.session, env, player=ASYNCIO, rollout=_REJECTIONS.get())
         try:
             return session, session.start()
         except BaseException:

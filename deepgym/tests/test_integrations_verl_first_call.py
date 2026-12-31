@@ -36,7 +36,7 @@ def desktop(
         update={'desktop': True, 'allowed_actions': frozenset({'bash', 'screenshot', 'done'})}
     )
 
-    def start(self: object, env: MultiTurnEnvironment, waits: bool) -> tuple[Session, Observation]:
+    def start(self: object, env: MultiTurnEnvironment) -> tuple[Session, Observation]:
         session = Session(env, _Desktop())
         return session, session.start()
 

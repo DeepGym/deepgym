@@ -176,8 +176,10 @@ or the template an environment's `image` names (below).
 - A session that your own code opens with `dg.session` or `dg.trace` doesn't wait. E2B's client
   asks four times within about a second, and then the session ends with that refusal. So does
   every run while such a session is open, since it could be waiting for that run. The same goes
-  for whatever an agent's code starts, and for a second sandbox of one rollout of verl's. Open
-  at most as many sessions as your account has places.
+  for whatever an agent's code starts, and for a rollout of verl's that has a sandbox and opens
+  another. If its model calls two tools in one turn, both sandboxes wait. But once one of them has
+  its place, the other one gives up after a minute in which nothing happens. Open at most as many
+  sessions as your account has places.
 - While an episode is played, `dg.run`, `dg.run_batch` and `dg.eval` wait for as long as
   something happens in the process's sandboxes, and one minute more, since the agent could be
   waiting for them. They get their place before new episodes do. While a rollout of verl's is

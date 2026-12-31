@@ -6,12 +6,13 @@ import threading
 import time
 import types
 from collections.abc import Callable
+from functools import partial
 
 import pytest
 
 from deepgym.exceptions import SandboxUnreachableError
 from deepgym.sandboxes import Sandbox, open_sandbox, places
-from deepgym.who_waits import agents_code, when_free
+from deepgym.who_waits import ASYNCIO, agents_code, when_free
 from tests.e2b_account import Account, e2b_account, refusal, until  # noqa: F401
 from tests.test_e2b_places import (
     in_line,
@@ -92,6 +93,32 @@ def test_who_waits_gives_up_once_nothing_happens_any_more(
         assert f"in this process's sandboxes for {minutes} min. {why}" in str(run.exception(30))
     box.delete()
     assert of_a_run()
+
+
+def test_of_the_rollouts_that_got_one_of_two_one_gives_up_after_a_minute(
+    account: Account, clock: types.SimpleNamespace
+) -> None:
+    """All ten places could belong to such rollouts. Once one ends, the others go on."""
+    account.limit, held, opened = 2, [of_a_run(), of_a_run()], []
+    a, b, has_none = object(), object(), object()
+    for rollout in (a, b, a, b, has_none):
+        opened.append(in_thread(partial(of_a_run, player=ASYNCIO, rollout=rollout)))
+        in_line(len(opened))
+    for box in held:
+        box.delete()
+    in_line(3)
+    clock.now += 59
+    time.sleep(0.1)
+    in_line(3)
+
+    clock.now += 1
+    in_line(2)
+
+    time.sleep(0.1)
+    ((ended, refused),) = [(n, run) for n, run in enumerate(opened[2:]) if run.done()]
+    assert 'for 1 min. Its rollout has one that' in str(refused.exception())
+    opened[ended].result().delete()
+    assert opened[3 - ended].result(30)
 
 
 def test_a_grader_waits_ten_minutes_beside_a_session_of_the_callers_own(

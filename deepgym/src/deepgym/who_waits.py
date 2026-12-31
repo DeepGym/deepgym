@@ -28,6 +28,8 @@ class Turn:
     """How a run that has begun deletes what it has open and needs no more."""
     waits: bool = True
     """Whether it stands in that line. If not, others can still count on it."""
+    rollout: object = None
+    """What it belongs to, if that can have more than one sandbox."""
     came: float = 0.0
     """When it joined the line."""
     hoped: float = 0.0
@@ -57,16 +59,17 @@ def when_free(
     *args: object,
     player: int = AN_AGENT,
     make_room: Callable[[], object] | None = None,
-    waits: bool = True,
+    rollout: object = None,
     **kwargs: object,
 ) -> _T:
     """Return what *open_* gives, which opens a sandbox for *player*, once there is a place.
 
     A run that has begun gives *make_room* and goes before the new ones. Else all places could
-    belong to runs that wait for one more. One that can't make room gives *waits* False, since ten
-    of those would wait for each other. So would ten episodes in which the agent's code waits.
+    belong to runs that wait for one more. One that can't make room says to which *rollout* it
+    belongs, and doesn't wait if that has a place: ten of those would wait for each other. So would
+    ten episodes in which the agent's code waits.
     """
-    mine = Turn(player, make_room, waits=waits and not agent_acts.get())
+    mine = Turn(player, make_room, waits=not agent_acts.get(), rollout=rollout)
     return _with(turn, mine, open_, args, kwargs)
 
 

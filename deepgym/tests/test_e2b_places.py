@@ -32,8 +32,10 @@ def stopped_clock(monkeypatch: pytest.MonkeyPatch) -> types.SimpleNamespace:
     return clock
 
 
-def of_a_run(make_room: Callable[[], object] | None = None, player: int = AN_AGENT) -> Sandbox:
-    return when_free(open_sandbox, 'e2b', make_room=make_room, player=player)
+def of_a_run(
+    make_room: Callable[[], object] | None = None, player: int = AN_AGENT, rollout: object = None
+) -> Sandbox:
+    return when_free(open_sandbox, 'e2b', make_room=make_room, player=player, rollout=rollout)
 
 
 def of_an_answer() -> Sandbox:

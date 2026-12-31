@@ -17,9 +17,10 @@ from deepgym import DeepGym
 from deepgym.agents import CodexAgent
 from deepgym.agents.base import Budget, play_episode
 from deepgym.exceptions import DeepGymError, SessionClosedError
-from deepgym.sandboxes import Sandbox
+from deepgym.sandboxes import Sandbox, open_sandbox
 from deepgym.sandboxes.places import Places
 from deepgym.traces import AgentMeta
+from deepgym.who_waits import when_free
 from tests.e2b_account import Account, e2b_account, until  # noqa: F401
 from tests.harbor_cli_support import StandIn, _task, cli_service  # noqa: F401
 from tests.test_integrations_verl_tool import ENV, WRITE_AND_FINISH, verl  # noqa: F401
@@ -53,23 +54,46 @@ def test_a_cli_run_leaves_its_sandbox_only_if_its_grader_has_to_wait(
     assert account.running == 0
 
 
-async def test_only_the_first_sandbox_of_a_rollout_waits(
-    verl: types.ModuleType,  # noqa: F811 - the fixture imported above
-    account: Account,
-) -> None:
-    """Ten rollouts that have one each would wait for each other, and this one for itself."""
-    account.limit, tools, calls = 1, [], []
+@pytest.fixture(name='both')
+def two_tools(verl: types.ModuleType) -> tuple[list, list]:  # noqa: F811
+    """Two tools with a sandbox each, and a call of each."""
+    tools, calls = [], []
     for name in ('computer', 'phone'):
         schema = copy.deepcopy(verl.TOOL_SCHEMA)
         schema['function']['name'] = name
         schema = verl.OpenAIFunctionToolSchema(**schema)
         tools.append(verl.DeepGymSessionTool({'environment': 'x', 'mode': 'e2b'}, schema))
         calls.append(types.SimpleNamespace(name=name, arguments='{"action_type": "done"}'))
+    return tools, calls
+
+
+async def test_a_rollout_that_has_a_sandbox_waits_for_no_other(
+    verl: types.ModuleType,  # noqa: F811 - the fixture imported above
+    account: Account,
+    both: tuple[list, list],
+) -> None:
+    """Ten rollouts that have one each would wait for each other, and this one for itself."""
+    account.limit = 1
 
     with pytest.raises(DeepGymError, match='No verdict.* in a rollout only with the first one'):
-        await asyncio.wait_for(verl.DeepGymAgentLoop(tools, calls).run({}), 30)
+        await asyncio.wait_for(verl.DeepGymAgentLoop(*both).run({}), 30)
 
     assert account.refused == 1 and not account.running
+
+
+async def test_two_sandboxes_that_a_rollout_opens_in_one_turn_both_wait(
+    verl: types.ModuleType,  # noqa: F811 - the fixture imported above
+    account: Account,
+    both: tuple[list, list],
+) -> None:
+    account.limit, (tools, calls) = 2, both
+    first = await asyncio.to_thread(when_free, open_sandbox, 'e2b')
+    rollout = asyncio.create_task(verl.DeepGymAgentLoop(tools, [calls]).run({}))
+    await asyncio.to_thread(until, lambda: account.running == 2 and account.refused)
+
+    first.delete()
+
+    assert (await asyncio.wait_for(rollout, 30)).reward_score == 2 and not account.running
 
 
 @pytest.mark.parametrize('of', [copy.deepcopy, lambda tool: pickle.loads(pickle.dumps(tool))])

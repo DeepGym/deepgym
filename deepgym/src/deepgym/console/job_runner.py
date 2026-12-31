@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 
 from deepgym.agents.base import Budget, TerminationReason, play_episode
+from deepgym.agents.providers import OpenAIMaximum
 from deepgym.console.job_agents import AGENTS, build_agent, reply, single_reply
 from deepgym.console.job_store import EpisodeKey, JobStore
 from deepgym.console.runner import elapsed_ms
@@ -74,9 +75,11 @@ class JobRunner:
             The queued job.
         """
         job = self._jobs.create(spec, dg.backend)
+        effort = OpenAIMaximum()  # one for all episodes, which remembers the level it found
         for repeat in range(spec.repeats):
             for name, env in envs:
-                self._pool.submit(self._run, EpisodeKey(job.id, name, repeat), spec, dg, env)
+                key = EpisodeKey(job.id, name, repeat)
+                self._pool.submit(self._run, key, spec, dg, env, effort)
         return job
 
     def shutdown(self) -> None:
@@ -89,6 +92,7 @@ class JobRunner:
         spec: JobCreate,
         dg: DeepGym,
         env: Environment | MultiTurnEnvironment,
+        effort: OpenAIMaximum,
     ) -> None:
         if not self._jobs.claim(key):
             return
@@ -96,10 +100,10 @@ class JobRunner:
         agent = AgentMeta(name=spec.agent, model=spec.model)
         try:
             if single_reply(env, spec.agent):
-                outcome = self._attempt(key, spec, dg, env, agent)
+                outcome = self._attempt(key, spec, dg, env, agent, effort)
             else:
                 assert isinstance(env, MultiTurnEnvironment | HarborEnvironment)
-                outcome = self._episode(key, spec, dg, env, agent)
+                outcome = self._episode(key, spec, dg, env, agent, effort)
         except Exception as exc:  # Recorded on the episode; the pool would otherwise drop it.
             raised = exc.raised if isinstance(exc, _TracedError) else exc
             error = self._jobs.fail(key, error_type_for(raised), str(exc), elapsed_ms(start))
@@ -114,6 +118,7 @@ class JobRunner:
         dg: DeepGym,
         env: MultiTurnEnvironment | HarborEnvironment,
         agent: AgentMeta,
+        effort: OpenAIMaximum,
     ) -> Outcome:
         """Drive one traced session with the job's harness, then grade it. Whether it ends
         or raises, the episode keeps what its trace counted, and its error, its agent's as it
@@ -125,7 +130,7 @@ class JobRunner:
             max_turns=spec.max_turns, max_seconds=spec.max_seconds, max_cost_usd=spec.max_cost_usd
         )
         try:
-            harness = build_agent(spec)
+            harness = build_agent(spec, effort)
             traced = when_free(dg.trace, env, agent, variant=0)
         except Exception:
             self._record_totals(key, None)
@@ -149,13 +154,14 @@ class JobRunner:
         dg: DeepGym,
         env: Environment,
         agent: AgentMeta,
+        effort: OpenAIMaximum,
     ) -> Outcome:
         """Ask for one reply, grade the solution in it if it is whole, and trace both, the
         reply priced with the job's prices when it has them. The reply's error is kept as
         the trace holds it, redacted with the reply and its grade."""
         provenance = dg.provenance(env, agent, variant=0)
         prompt = single_turn_prompt(env)
-        answer = reply(spec, prompt)
+        answer = reply(spec, prompt, effort)
         trace, grade = grade_and_trace(
             dg, env, provenance, answer, AGENTS[spec.agent].provider, spec.prices, prompt=prompt
         )

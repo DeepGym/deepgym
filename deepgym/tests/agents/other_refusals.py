@@ -64,6 +64,9 @@ NAMED = {
         refusal(f"{TOO_LONG} It begins with: Think with effort 'ultra'.", 'input'),
     ),
     'too-many-requests-at-the-level': (429, refusal("Too many requests at effort 'ultra'.")),
+    'bad-gateway-at-the-level': (502, refusal("No answer at effort 'ultra'.")),
+    'overloaded-at-the-level': (503, refusal("Overloaded at effort 'ultra'.")),
+    'late-at-the-level': (504, refusal("No answer in time at effort 'ultra'.")),
 }
 """Those that can't be about the effort: they name another part of the request, or have the status
 of another kind of error."""
@@ -141,6 +144,7 @@ UNCLEAR = {
     ),
     'a-longer-word': (400, refusal('The effort of ultrafast models is fixed.')),
     'the-max-of-something-else': (400, refusal('The prompt is too long: 4096 tokens at max.')),
+    'down': (500, refusal('Internal error')),
 }
 """Those that don't say which part of the request is wrong, or that name the effort for something
 else than its level."""

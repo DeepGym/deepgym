@@ -6,8 +6,8 @@ import json
 
 import pytest
 
-from deepgym.agents.providers import OpenAIMaximum
-from tests.agents.gateway_refusals import REFUSED
+from deepgym.agents.providers import SDK_RETRIES, OpenAIMaximum
+from tests.agents.gateway_refusals import ADDRESS, REFUSED
 from tests.agents.other_refusals import NAMED, UNCLEAR
 from tests.agents.test_api import _install, message, response
 from tests.agents.test_openai_effort import LEVELS, _ask, openai, refusal
@@ -35,6 +35,7 @@ def _server(
         body = refused if known is None or level in ('ultra', 'minimal') else known
         return httpx.Response(status, content=json.dumps(body).replace('ultra', level))
 
+    monkeypatch.setenv('OPENAI_BASE_URL', ADDRESS)
     sent = _install(monkeypatch, 'openai', respond)
     return asked
 
@@ -160,6 +161,43 @@ def test_only_a_refused_level_is_lowered_once_the_model_answered_at_ultra(
         _ask(maximum)
 
     assert (asked, maximum.selected) == (['ultra'], 'ultra')
+
+
+def test_one_whose_refusal_comes_late_is_still_asked_at_max(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The SDK can hold a request back after a 429, until another attempt was answered at max."""
+    _, status, refused = REFUSED['openrouter']
+    asked = _server(monkeypatch, status, refused, 'max')
+    maximum = OpenAIMaximum()
+
+    def held_back(reasoning: dict, **_: object) -> None:
+        if reasoning['effort'] == 'ultra':
+            _ask(maximum)
+        openai.OpenAI(max_retries=SDK_RETRIES).responses.create(reasoning=reasoning)
+
+    maximum.request(held_back, model='m')
+
+    assert asked == ['ultra', 'max'] * 2
+
+
+@pytest.mark.parametrize(
+    ('host', 'said'),
+    [
+        ('api.openai.com', 'The server had an error while processing your request'),
+        ('eu.api.openai.com', 'Unmapped reasoning effort: ultra'),
+    ],
+)
+def test_an_outage_at_openai_lowers_no_level(
+    host: str, said: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outage = refusal(said)
+    asked = _server(monkeypatch, 500, outage, 'max')
+    monkeypatch.setenv('OPENAI_BASE_URL', f'https://{host}/v1')
+
+    _is_an_error(outage, asked)
+
+    assert asked == ['ultra']
 
 
 @pytest.mark.parametrize('code', BLOCK_CODES)

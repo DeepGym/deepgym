@@ -1,13 +1,13 @@
-"""Many servers take the effort ``max`` but not ``ultra``, and each says so in words of its own. A
-model behind one gets its score from a screen and from a job of the UI, for a single answer and in a
-session with tools."""
+"""Many servers take the effort ``max`` but not ``ultra``. Each says so in words of its own, or
+fails. A model behind one gets its score from a screen and from a job of the UI, for a single answer
+and in a session with tools."""
 
 import pytest
 from fastapi.testclient import TestClient
 
 from deepgym import DeepGym, load_environment
 from deepgym.screen_runner import make_runner
-from tests.agents.gateway_refusals import REFUSED
+from tests.agents.gateway_refusals import ADDRESS, REFUSED
 from tests.console_jobs_support import serve_env, start_job, wait_job
 from tests.http_app import App, app_env
 from tests.openai_solver import stand_in
@@ -21,6 +21,7 @@ def asked(
     request: pytest.FixtureRequest, keys: None, monkeypatch: pytest.MonkeyPatch
 ) -> list[str | None]:
     """The effort of each request to a model behind such a server."""
+    monkeypatch.setenv('OPENAI_BASE_URL', ADDRESS)
     return stand_in(
         monkeypatch, lambda body: request.param if body['reasoning']['effort'] == 'ultra' else None
     )

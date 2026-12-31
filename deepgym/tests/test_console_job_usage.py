@@ -94,7 +94,7 @@ class TestUsage:
     def test_a_session_episode_carries_the_cost_its_trace_recorded(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(job_runner, 'build_agent', lambda spec: PricedAgent())
+        monkeypatch.setattr(job_runner, 'build_agent', lambda spec, effort: PricedAgent())
         serve_env(monkeypatch, _cli_env())
 
         job = start_job(client, environments=['shell'], **CLI_JOB, repeats=2)
@@ -110,7 +110,7 @@ class TestUsage:
     ) -> None:
         """It asked no model anything, so it is stored as no gap in what the job used. It has
         no verdict either, so the UI leaves it out of the job."""
-        monkeypatch.setattr(job_runner, 'build_agent', lambda spec: PricedAgent())
+        monkeypatch.setattr(job_runner, 'build_agent', lambda spec, effort: PricedAgent())
         serve_env(monkeypatch, _cli_env())
         open_session, opened = DeepGym.session, itertools.count()
 
@@ -158,7 +158,9 @@ class TestUsage:
         trace_error: str | None,
     ) -> None:
         monkeypatch.setattr(JobStore, 'record_totals', _locked)
-        monkeypatch.setattr(job_runner, 'build_agent', lambda spec: PricedAgent(agent_error))
+        monkeypatch.setattr(
+            job_runner, 'build_agent', lambda spec, effort: PricedAgent(agent_error)
+        )
         serve_env(monkeypatch, _cli_env())
 
         job = start_job(client, environments=['shell'], **CLI_JOB)

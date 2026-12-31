@@ -89,7 +89,9 @@ class OpenAIMaximum:
                     continue  # In words alone, it can be meant for this one level.
                 last = effort == levels[-1] and (self.only or self.selected)
                 # Few servers know ultra, and OpenRouter says the same of every bad request.
-                unclear = effort == 'ultra' and not self.selected and _can_be_about(exc, 'effort')
+                unclear = (
+                    effort == 'ultra' and self.selected != 'ultra' and _can_be_about(exc, 'effort')
+                )
                 if last or not (unclear or _refused_level(exc, effort)):
                     raise
                 refused[effort] = exc
@@ -121,8 +123,11 @@ class OpenAIMaximum:
 def _can_be_about(refusal: APIStatusError, setting: str) -> bool:
     """Whether *refusal* can be about this reasoning *setting*: one of a bad request (FastAPI's own
     status for it is 422) that names no other parameter and no safety system. vLLM calls the effort
-    ``body.reasoning.effort`` or ``reasoning_effort``, and a server can send a list of the parts."""
-    if refusal.status_code not in (400, 422) or refusal.code in SAFETY_BLOCK_CODES:
+    ``body.reasoning.effort`` or ``reasoning_effort``, and a server can send a list of the parts.
+    A server can also fail on a level that it doesn't know, as LiteLLM 1.83 does for Claude. At
+    OpenAI, a 500 is an outage."""
+    outage = refusal.status_code == 500 and refusal.request.url.host.endswith('.openai.com')
+    if outage or refusal.status_code not in (400, 422, 500) or refusal.code in SAFETY_BLOCK_CODES:
         return False
     named = str(refusal.param or setting).rstrip("']")
     return named.endswith((setting, 'reasoning'))

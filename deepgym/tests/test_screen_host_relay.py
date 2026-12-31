@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from deepgym import cli_screen, screen_runner
+from deepgym.agents.providers import OpenAIMaximum
 from deepgym.console.job_agents import build_agent
 from deepgym.console.schemas import JobCreate
 
@@ -30,7 +31,7 @@ def test_a_console_job_hands_its_cli_agent_the_credential_choice(host_relay, kin
         allow_model_credentials=not host_relay,
         host_relay=host_relay,
     )
-    agent = build_agent(job)
+    agent = build_agent(job, OpenAIMaximum())
     assert (agent.host_relay, agent.allow_model_credentials) == (host_relay, not host_relay)
 
 

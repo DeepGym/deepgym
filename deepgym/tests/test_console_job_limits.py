@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from deepgym.agents.base import MAX_USD_PER_MILLION, Budget, TokenPrices
+from deepgym.agents.providers import OpenAIMaximum
 from deepgym.console import job_runner
 from deepgym.console.db import connect
 from deepgym.console.job_agents import build_agent, session_agent
@@ -96,7 +97,7 @@ def test_a_session_agent_gets_the_limits_the_job_sets_and_no_other(
 ) -> None:
     agent = BlockingAgent()
     agent.release.set()
-    monkeypatch.setattr(job_runner, 'build_agent', lambda spec: agent)
+    monkeypatch.setattr(job_runner, 'build_agent', lambda spec, effort: agent)
     serve_env(monkeypatch, app_env(app.url, final_verifier_code=PASSES))
 
     job = start_job(
@@ -131,7 +132,9 @@ def test_a_spend_limit_of_zero_asks_the_model_nothing(
 def test_every_session_harness_is_given_the_prices(kind: str) -> None:
     prices = TokenPrices(**PRICES)
 
-    harness = session_agent(kind, 'm', allow_model_credentials=True, prices=prices)
+    harness = session_agent(
+        kind, 'm', allow_model_credentials=True, prices=prices, openai_effort=OpenAIMaximum()
+    )
 
     assert harness.prices == prices
 
@@ -139,7 +142,7 @@ def test_every_session_harness_is_given_the_prices(kind: str) -> None:
 def test_codex_takes_prices_without_a_spend_limit() -> None:
     spec = JobCreate(environments=['x'], **{**CLI_JOB, 'agent': 'codex'}, prices=PRICES)
 
-    assert build_agent(spec).prices == TokenPrices(**PRICES)
+    assert build_agent(spec, OpenAIMaximum()).prices == TokenPrices(**PRICES)
 
 
 @pytest.mark.parametrize('prices', [PRICES, None], ids=['priced', 'no prices'])

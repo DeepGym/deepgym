@@ -312,7 +312,7 @@ class TestSingleTurn:
             stop_reason='completed',
             termination='completed',
         )
-        monkeypatch.setattr(job_runner, 'reply', lambda spec, prompt: answer)
+        monkeypatch.setattr(job_runner, 'reply', lambda spec, prompt, effort: answer)
         job = start_job(
             client, environments=['python_sorting'], agent='openai-completion', model='m'
         )
@@ -521,7 +521,7 @@ class TestSessions:
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         agent = BlockingAgent()
-        monkeypatch.setattr(job_runner, 'build_agent', lambda spec: agent)
+        monkeypatch.setattr(job_runner, 'build_agent', lambda spec, effort: agent)
         serve_env(monkeypatch, _cli_env())
 
         job = start_job(client, environments=['shell'], **CLI_JOB, repeats=6)

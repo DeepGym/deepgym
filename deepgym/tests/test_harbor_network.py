@@ -147,7 +147,7 @@ def test_console_traces_the_message_it_sends(
     env = HarborEnvironment.from_dir(task_folder(tmp_path, '[environment]\ndocker_image="fixture"'))
     prompts: list[str] = []
 
-    def answer(spec: object, prompt: str) -> Reply:
+    def answer(spec: object, prompt: str, effort: object) -> Reply:
         prompts.append(prompt)
         return Reply(
             text='true', response={'text': 'true'}, stop_reason='completed', termination='completed'

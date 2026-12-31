@@ -9,6 +9,7 @@ import pytest
 
 from deepgym import DeepGym, load_environment, screen_runner
 from deepgym.agents import AgentResult
+from deepgym.agents.providers import OpenAIMaximum
 from deepgym.console.job_agents import session_agent
 from deepgym.exceptions import SandboxError
 from deepgym.models import Action, MultiTurnEnvironment
@@ -100,7 +101,13 @@ def test_an_effort_level_the_model_refuses_leaves_the_cost_known(
     ],
 )
 def test_every_session_harness_costs_its_replies_at_the_screen_prices(kind: str) -> None:
-    harness = session_agent(kind, 'test', allow_model_credentials=False, prices=PRICES)
+    harness = session_agent(
+        kind,
+        'test',
+        allow_model_credentials=False,
+        prices=PRICES,
+        openai_effort=OpenAIMaximum(),
+    )
 
     assert harness.prices == PRICES
 

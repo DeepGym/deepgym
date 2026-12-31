@@ -51,7 +51,7 @@ def _episode(
 ) -> dict[str, object]:
     """Run *agent* as a job's one episode, on a workspace whose .env shows the password;
     return it as stored: the UI leaves out one without a verdict."""
-    monkeypatch.setattr(job_runner, 'build_agent', lambda spec: agent)
+    monkeypatch.setattr(job_runner, 'build_agent', lambda spec, effort: agent)
     serve_env(monkeypatch, _cli_env(files={'.env': REVEALED}))
     start_job(client, environments=['shell'], **CLI_JOB)
     (episode,) = _finished(tmp_path / 'console.db', 'job_episodes')

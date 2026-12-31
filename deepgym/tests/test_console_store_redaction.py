@@ -150,7 +150,7 @@ def replies(monkeypatch: pytest.MonkeyPatch) -> None:
     provider refuses the key, and python_sorting's reply is graded with every secret."""
     sent = {name: single_turn_prompt(load_environment(name)) for name in ('two_sum', 'coin_change')}
 
-    def reply(spec: JobCreate, prompt: str) -> Reply:
+    def reply(spec: JobCreate, prompt: str, effort: object) -> Reply:
         if prompt == sent['two_sum']:
             raise RuntimeError(RAISED)
         if prompt == sent['coin_change']:
@@ -185,7 +185,7 @@ def test_job_episodes_are_stored_and_read_redacted(
 def test_a_reply_s_error_is_stored_as_its_trace_holds_it(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def reply(spec: JobCreate, prompt: str) -> Reply:
+    def reply(spec: JobCreate, prompt: str, effort: object) -> Reply:
         arrived = {'content': [{'type': 'text', 'text': REVEALED}]}
         error = f'Stream cut after {PASSWORD}'
         return Reply(response=arrived, text=REVEALED, stop_reason=None,

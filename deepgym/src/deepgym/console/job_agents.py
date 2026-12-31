@@ -1,8 +1,9 @@
 """The agent kinds a job can run: what each fits, whether it can run here, how to start it.
 
 Every harness runs at its defaults, which never cap the model: maximum output and effort,
-and no turn, time or spend limit but the ones the job sets. CLI agents alone get a deadline,
-the job's ``max_seconds``.
+and no turn, time or spend limit but the ones the job sets. A model of OpenAI's is asked for the
+highest effort that it takes, which can be another one than the default. CLI agents alone get a
+deadline, the job's ``max_seconds``.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from deepgym.agents import (
     TokenPrices,
 )
 from deepgym.agents.completion import Reply, anthropic_reply, openai_reply
+from deepgym.agents.providers import OpenAIMaximum
 from deepgym.agents.tool_episode import tool_specs
 from deepgym.console.schemas import (
     AGENT_LIMITS,
@@ -216,8 +218,9 @@ def unisolated(
     )
 
 
-def build_agent(spec: JobCreate) -> Agent:
-    """The harness that drives one session of a job running a session agent.
+def build_agent(spec: JobCreate, openai_effort: OpenAIMaximum) -> Agent:
+    """The harness that drives one session of a job running a session agent, at the job's
+    *openai_effort* if the model is one of OpenAI's.
 
     Raises:
         ValueError: If the job's agent replies once instead of driving a session.
@@ -228,6 +231,7 @@ def build_agent(spec: JobCreate) -> Agent:
         allow_model_credentials=spec.allow_model_credentials,
         host_relay=spec.host_relay,
         prices=spec.prices,
+        openai_effort=openai_effort,
     )
 
 
@@ -238,6 +242,7 @@ def session_agent(
     allow_model_credentials: bool,
     host_relay: bool = False,
     prices: TokenPrices | None = None,
+    openai_effort: OpenAIMaximum,
 ) -> Agent:
     """Construct a session harness for a console job or a screen.
 
@@ -247,6 +252,8 @@ def session_agent(
         allow_model_credentials: Let a CLI agent's commands read the provider key.
         host_relay: Keep a CLI agent's model credential on the host, which forwards its calls.
         prices: The model's token rates, which price the usage and measure a spend limit.
+        openai_effort: How to ask a model of OpenAI's for its highest effort: one object for all
+            sessions of the job or screen, which remembers the level that the model took.
 
     Returns:
         The harness.
@@ -258,11 +265,11 @@ def session_agent(
         case 'anthropic-tool':
             return AnthropicToolAgent(model, prices=prices)
         case 'openai-tool':
-            return OpenAIToolAgent(model, prices=prices)
+            return OpenAIToolAgent(model, prices=prices, effort=openai_effort)
         case 'anthropic-computer':
             return AnthropicComputerAgent(model, prices=prices)
         case 'openai-computer':
-            return OpenAIComputerAgent(model, prices=prices)
+            return OpenAIComputerAgent(model, prices=prices, effort=openai_effort)
         case 'claude-code' | 'codex':
             cli = ClaudeCodeAgent if kind == 'claude-code' else CodexAgent
             return cli(
@@ -274,7 +281,9 @@ def session_agent(
     raise ValueError(f'{kind} replies once; it drives no session')
 
 
-def reply(spec: JobCreate, prompt: str) -> Reply:
-    """Ask the job's model for one reply to *prompt*, through its provider's SDK."""
-    ask = anthropic_reply if AGENTS[spec.agent].provider == 'anthropic' else openai_reply
-    return ask(spec.model, prompt)
+def reply(spec: JobCreate, prompt: str, openai_effort: OpenAIMaximum) -> Reply:
+    """Ask the job's model for one reply to *prompt*, through its provider's SDK, and one of
+    OpenAI's at the job's *openai_effort*."""
+    if AGENTS[spec.agent].provider == 'anthropic':
+        return anthropic_reply(spec.model, prompt)
+    return openai_reply(spec.model, prompt, effort=openai_effort)

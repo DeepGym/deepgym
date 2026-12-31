@@ -12,8 +12,6 @@ from deepgym.agents import (
     Budget,
     ClaudeCodeAgent,
     CodexAgent,
-    OpenAIComputerAgent,
-    OpenAIToolAgent,
     TokenPrices,
 )
 from deepgym.agents.base import play_episode
@@ -133,6 +131,7 @@ def make_runner(
                     allow_model_credentials=allow_model_credentials,
                     host_relay=host_relay,
                     prices=prices,
+                    openai_effort=maximum,
                 )
                 if isinstance(harness, ClaudeCodeAgent):
                     looked_up = (
@@ -148,8 +147,6 @@ def make_runner(
                     harness = harness.model_copy(update={'maximum_effort': True})
                 elif isinstance(harness, (AnthropicToolAgent, AnthropicComputerAgent)):
                     harness.effort, harness.max_tokens = level, tokens
-                elif isinstance(harness, (OpenAIToolAgent, OpenAIComputerAgent)):
-                    harness.effort = maximum
                 traced = when_free(dg.trace, env, meta)
                 with traced:
                     result, grade = play_episode(traced, harness, task=env.task, budget=budget)

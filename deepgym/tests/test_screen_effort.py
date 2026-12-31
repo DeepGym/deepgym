@@ -96,7 +96,7 @@ def test_an_agent_of_a_session_works_at_that_level(
         agent = make(*args, **kwargs)
 
         def run(session, *_, **__) -> AgentResult:
-            levels.append(agent.effort)
+            levels.append(getattr(agent.effort, 'only', agent.effort))
             session.step(Action(action_type='done'))
             return AgentResult(trajectory=session.trajectory, termination_reason='completed')
 

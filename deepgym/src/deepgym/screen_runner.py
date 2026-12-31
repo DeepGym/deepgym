@@ -27,7 +27,7 @@ from deepgym.core import DeepGym
 from deepgym.factory.builder_credentials import host_credential
 from deepgym.models import Environment
 from deepgym.screen import ScreenAttempt, Task, observed_models
-from deepgym.screen_effort import anthropic_limits
+from deepgym.screen_effort import NoEffortLevelsError, anthropic_limits
 from deepgym.screen_failure import ungraded, without_steps
 from deepgym.screen_ready import host_login, own_claude_code
 from deepgym.traces import AgentMeta, write_trace
@@ -81,7 +81,8 @@ def make_runner(
 
     Returns:
         A function that runs one attempt of a task with a model and returns what it recorded. A
-        single answer of Claude Code comes from the host's own (:class:`OwnClaudeCode`).
+        single answer of Claude Code comes from the host's own (:class:`OwnClaudeCode`). If
+        *effort* names a level and a model of OpenAI's has none, it raises NoEffortLevelsError.
     """
     look_up = partial(_anthropic_maximum, host_relay=True) if host_relay else _anthropic_maximum
     anthropic_maximum, claude_program = cache(look_up), cache(own_claude_code)
@@ -97,7 +98,9 @@ def make_runner(
     def run_attempt(env: Task, model: str, attempt: int) -> ScreenAttempt:
         if agent_kind == 'claude-code' and single_reply(env, agent_kind):
             return _own_answer(dg, env, model, attempt, found_claude, prices, effort or 'max')
-        sampling = {'effort': effort or 'maximum', 'attempt': attempt}
+        maximum = openai_maxima.setdefault(model, OpenAIMaximum(only=effort))
+        asked = effort or (None if maximum.no_levels else 'maximum')
+        sampling = {'effort': asked, 'attempt': attempt}
         meta = AgentMeta(name=agent_kind, model=model, sampling=sampling)
         traced = None
         resolved_model = None
@@ -108,7 +111,6 @@ def make_runner(
                 unknown_cost = host_login(provider).billing
             if unknown_cost:
                 meta = _sampled(meta, cost=f'unknown: {unknown_cost}')
-            maximum = openai_maxima.setdefault(model, OpenAIMaximum())
             if provider == 'anthropic':
                 with looking_up:  # attempts that start together share one lookup
                     found = anthropic_maximum(model)
@@ -124,9 +126,9 @@ def make_runner(
                 answer = (
                     anthropic_reply(model, prompt, effort=level, max_tokens=tokens)
                     if provider == 'anthropic'
-                    else openai_reply(model, prompt, effort=effort or maximum)
+                    else openai_reply(model, prompt, effort=maximum)
                 )
-                if maximum.selected:
+                if maximum.selected or maximum.no_levels:
                     meta = _sampled(meta, effort=maximum.selected)
                     provenance = provenance.model_copy(update={'agent': meta})
                 trace, grade = grade_and_trace(
@@ -157,7 +159,7 @@ def make_runner(
                 elif isinstance(harness, (AnthropicToolAgent, AnthropicComputerAgent)):
                     harness.effort, harness.max_tokens = level, tokens
                 elif isinstance(harness, (OpenAIToolAgent, OpenAIComputerAgent)):
-                    harness.effort = effort or maximum
+                    harness.effort = maximum
                 traced = when_free(dg.trace, env, meta)
                 with traced:
                     result, grade = play_episode(traced, harness, task=env.task, budget=budget)
@@ -180,6 +182,8 @@ def make_runner(
                 cost_usd=traced.trace.cost_usd,
                 unknown_cost_reason=unknown_cost,
             )
+        if effort and maximum.no_levels:
+            raise NoEffortLevelsError(model)
         if traced is None:
             write_trace(trace)
         else:
@@ -243,6 +247,6 @@ def _own_answer(
     )
 
 
-def _sampled(meta: AgentMeta, **sampling: str | int) -> AgentMeta:
+def _sampled(meta: AgentMeta, **sampling: str | int | None) -> AgentMeta:
     """*meta*, which says this of its sampling too."""
     return meta.model_copy(update={'sampling': {**meta.sampling, **sampling}})

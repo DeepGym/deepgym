@@ -1,9 +1,12 @@
-"""What Anthropic says of a model before a screen asks it: its effort levels and its most output."""
+"""What Anthropic says of a model before a screen asks it: its effort levels and its most output.
+And how a screen ends that names a level for a model of OpenAI's without any."""
 
 from __future__ import annotations
 
 from argparse import Namespace
-from collections.abc import Mapping
+from collections.abc import Collection, Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, get_args
 
 from deepgym.agents.providers import SDK_RETRIES, AnthropicEffort, anthropic_client, api_error
@@ -17,6 +20,25 @@ if TYPE_CHECKING:
 
     from deepgym.cli_host_login import HostRelay
     from deepgym.screen import Task
+
+
+class NoEffortLevelsError(ValueError):
+    """``--effort`` names a level for a model that has none."""
+
+    def __init__(self, model: str) -> None:
+        super().__init__(f'{model} has no effort levels. Leave --effort out')
+
+
+@contextmanager
+def removed_without_levels(outputs: Collection[Path]) -> Iterator[None]:
+    """Remove the *outputs* of a screen that ends for this reason: they hold no answer, and the
+    same command without ``--effort`` has to be able to create them."""
+    try:
+        yield
+    except NoEffortLevelsError:
+        for path in outputs:
+            path.unlink(missing_ok=True)
+        raise
 
 
 def check_effort(

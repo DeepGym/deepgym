@@ -264,7 +264,9 @@ send `max` as Anthropic's `output_config.effort` or OpenAI's `reasoning.effort`;
 sets another level and `effort=None` sends no setting. For a model that does not accept
 `max`, give the highest level it has, or for OpenAI `effort=OpenAIMaximum()` (in
 `deepgym.agents.providers`), which tries `ultra`, then `max`, then each lower level, and
-keeps the first the model accepts. Claude Code is started with `--effort max`;
+keeps the first the model accepts. It asks a model that has no effort levels without one, and
+without a summary of its reasoning if the model has none of these either. Claude Code is started
+with `--effort max`;
 `anthropic_effort` sets another level. Codex is started at the top level that its own
 bundled catalog lists for the model. The supervisor reads the catalog inside the sandbox
 and adds the level to the command line there, so the action's recorded command line does

@@ -125,7 +125,9 @@ a single answer, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` above every model's upper limit
 to its upper limit for the model, and effort `max` or the one you name; each trace records that
 Claude Code's upper limit applies. Codex uses the sandbox CLI's bundled model catalog.
 Without `--effort`, OpenAI API harnesses try effort levels in descending order when the provider
-explicitly rejects the requested effort setting.
+explicitly rejects the requested effort setting. A model that has no effort levels is asked without
+one. Its attempts then have `effort` `null` in the report and in their traces, though the trace of a
+session can say `maximum`.
 
 Screening requests maximum model effort unless `--effort` names a level: `low`, `medium`,
 `high`, `xhigh` or `max`. At its highest effort a model can think until it reaches its output
@@ -136,7 +138,9 @@ models that both ran without `--effort`. If two reports are neither, `deepgym co
 
 What happens if the model lacks the level depends on who is asked. With an Anthropic API key and the
 model's full name, it is an error before the first attempt. With a login, or an alias such as `opus`,
-Claude Code takes the next lower one. OpenAI refuses the request, and no attempt gets a verdict.
+Claude Code takes the next lower one. OpenAI refuses the request, and no attempt gets a verdict. If
+an OpenAI model has no effort levels at all, the screen ends at the first refusal and leaves no
+report: start it again without `--effort`.
 
 Screening gives the agent no turn, time, cost or session step budget. Provider output
 ceilings, task grading deadlines and sandbox lifetimes still apply. The SDKs retain their

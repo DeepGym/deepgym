@@ -144,7 +144,7 @@ def run(args: argparse.Namespace) -> None:
     from deepgym.sandboxes.protocol import LIFETIMES_S
     from deepgym.screen import policy_outcomes, validate_screen_config
     from deepgym.screen_batch import Spend, screen_batch
-    from deepgym.screen_effort import check_effort
+    from deepgym.screen_effort import check_effort, removed_without_levels
     from deepgym.screen_ready import check_fit, check_machine, check_options
     from deepgym.screen_runner import make_runner
     from deepgym.screen_start import grade_start_state
@@ -246,6 +246,7 @@ def run(args: argparse.Namespace) -> None:
         'tasks': manifest,
     }
     with ExitStack() as stack:
+        stack.enter_context(removed_without_levels(outputs))
         report = stack.enter_context(args.out.open('x', encoding='utf-8'))
         keep = stack.enter_context(args.keep.open('x', encoding='utf-8')) if args.keep else None
 

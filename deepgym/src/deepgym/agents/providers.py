@@ -12,7 +12,7 @@ import contextlib
 import json
 import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
@@ -26,6 +26,7 @@ from deepgym.agents.base import (
     provider_failed,
     safety_block,
 )
+from deepgym.agents.openai_effort import OpenAIMaximum
 from deepgym.json_reading import whole_json, whole_text
 
 if TYPE_CHECKING:
@@ -130,43 +131,6 @@ def signs_requests(provider: Literal['anthropic', 'openai']) -> bool:
     except openai.OpenAIError:  # its client does not start without one
         return False
     return True
-
-
-class OpenAIMaximum:
-    """Resolve the highest effort accepted by this model, once for this screen run."""
-
-    def __init__(self) -> None:
-        self.selected: str | None = None
-
-    def request(
-        self, create: Callable[..., Any], *, asked: dict[str, str] | None = None, **kwargs: Any
-    ) -> Any:
-        """Call *create* at the highest effort the model takes, with any other reasoning
-        settings *asked* beside it.
-
-        One that got an answer is where the next request starts, and can still be refused
-        then: a gateway's page answers a request at any effort.
-        """
-        import openai
-
-        asked = asked or {}
-        efforts = ('ultra', 'max', 'xhigh', 'high', 'medium', 'low', 'minimal')
-
-        for effort in efforts[efforts.index(self.selected or 'ultra') :]:
-            try:
-                response = create(**kwargs, reasoning={'effort': effort, **asked})
-            except openai.BadRequestError as exc:
-                if exc.param != 'reasoning.effort' or exc.code not in {
-                    'unsupported_value',
-                    'invalid_value',
-                }:
-                    raise
-                if effort == 'minimal':
-                    raise
-                continue
-            self.selected = effort
-            return response
-        raise AssertionError('unreachable')
 
 
 def openai_response(

@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from deepgym import __version__
 from deepgym.case_text import some
+from deepgym.cli_mode import build_of
 from deepgym.exceptions import DeepGymError
 from deepgym.file_hashing import changes, file_sha256
 from deepgym.file_writing import write_atomically
@@ -340,7 +341,10 @@ def folder_argument(folder: Path) -> str:
 
 
 def _approve_command(env_dir: Path) -> str:
-    return f'deepgym qa {folder_argument(env_dir)} --approve --by NAME'
+    """How to approve the gym in *env_dir*. If a build made it, QA runs where that build ran."""
+    built = build_of(env_dir)
+    where = built.where_for_qa if built else []
+    return ' '.join(['deepgym qa', folder_argument(env_dir), *where, '--approve --by NAME'])
 
 
 def approve(

@@ -19,6 +19,7 @@ The record and the session are ASCII JSON: text an agent printed that is not val
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -247,6 +248,13 @@ class BuildLog:
             self.failed(exc)
 
 
+@functools.cache
+def _warn_skipped(path: Path, why: str) -> None:
+    """Say once per process that the record at *path* cannot be read: ``deepgym check`` reads all
+    of them again for each gym of a set."""
+    logger.warning('Skipping build record %s: %s', path, why)
+
+
 def _stored(path: Path) -> BuildRecord | None:
     """Return the record in the file at *path*, or None if there is none to read."""
     try:
@@ -254,7 +262,7 @@ def _stored(path: Path) -> BuildRecord | None:
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as exc:
-        logger.warning('Skipping build record %s: %s', path, exc)
+        _warn_skipped(path, str(exc))
         return None
 
 

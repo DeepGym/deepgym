@@ -1,4 +1,5 @@
-"""The commands that ``deepgym settle`` ends with run where the build of the gym ran."""
+"""The commands that ``deepgym settle`` ends with, and the approval that ``deepgym check`` names,
+run where the build of the gym ran."""
 
 from __future__ import annotations
 
@@ -8,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from deepgym.cli_mode import build_of
-from tests.build_records import AGENT_CRASH, a_build, a_report
+from deepgym.factory.approval import approval_check
+from tests.build_records import AGENT_CRASH, a_build, a_record, a_report
 from tests.test_factory import _cli
 from tests.test_settle import _WORD
 from tests.test_settle import gym as gym  # As the fixtures of the settled answers have it.
@@ -21,9 +23,9 @@ def claude(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr('deepgym.cli_settle.shutil.which', lambda name: f'/bin/{name}')
 
 
-def _built(gym: Path, mode: str) -> None:
+def _built(gym: Path, mode: str, **more: str) -> None:
     where = {'mode': mode, 'unsafe_local_qa': mode == 'local'}
-    a_build(a_report('pass'), gym='sums', gym_path=str(gym), **where)
+    a_build(a_report('pass'), gym='sums', gym_path=str(gym), **where, **more)
 
 
 def _said(gym: Path, capsys: pytest.CaptureFixture[str]) -> str:
@@ -45,10 +47,18 @@ def test_they_keep_the_mode_of_the_build(
 ) -> None:
     _built(gym, mode)
 
-    said = _said(gym, capsys)
+    approval, said = approval_check(gym).details, _said(gym, capsys)
 
     assert f'\nNext: deepgym qa {gym}{qa}\n' in said
     assert said.endswith(f': deepgym build --repair {gym} --agent claude --headless{repair}\n')
+    assert approval.startswith(f'not approved yet: deepgym qa {gym}{qa} --approve --by NAME once')
+
+
+def test_qa_does_not_get_the_consent_that_only_a_build_takes() -> None:
+    built = a_record(mode='docker', unsafe_local_qa=True)
+
+    assert built.where == ['--mode', 'docker', '--unsafe-local-qa']
+    assert built.where_for_qa == ['--mode', 'docker']
 
 
 def test_a_copy_of_the_gym_and_a_later_build_of_it_count_too(
@@ -63,6 +73,25 @@ def test_a_copy_of_the_gym_and_a_later_build_of_it_count_too(
     _built(mine, 'local')
 
     assert _said(mine, capsys).endswith(' --headless --mode local --unsafe-local-qa\n')
+
+
+def test_a_gym_that_was_moved_is_known_by_the_copy_in_the_workspace(
+    gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The agent's own copy stays there when a person takes the gym out of the folder of the build
+    for good. Without it nothing is left to know the gym by."""
+    workspace = tmp_path / 'deepgym-build-1'
+    shutil.copytree(gym, workspace / 'envs' / 'sums')
+    _built(gym, 'docker', workspace=str(workspace))
+    mine = shutil.move(gym, tmp_path / 'taken')
+
+    assert f'\nNext: deepgym qa {mine} --mode docker\n' in (said := _said(mine, capsys))
+    assert said.endswith(' --headless --mode docker\n')
+
+    shutil.rmtree(workspace)
+
+    assert f'\nNext: deepgym qa {mine}\n' in (said := _said(mine, capsys))
+    assert said.endswith(f' --repair {mine} --agent claude --headless\n')
 
 
 def test_the_build_of_another_gym_says_nothing_of_this_one(

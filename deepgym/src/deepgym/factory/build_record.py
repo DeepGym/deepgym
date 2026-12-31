@@ -145,6 +145,11 @@ class BuildRecord(BaseModel):
         """The ``deepgym build`` arguments that say where this build ran verifiers."""
         return ['--mode', self.mode, *(['--unsafe-local-qa'] if self.unsafe_local_qa else [])]
 
+    @property
+    def where_for_qa(self) -> list[str]:
+        """The same for ``deepgym qa``, which is local unless told otherwise."""
+        return [] if self.mode == 'local' else ['--mode', self.mode]
+
     def arguments(self, *, headless: bool) -> list[str]:
         """Return the ``deepgym`` arguments that start this build again.
 

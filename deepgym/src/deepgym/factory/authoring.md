@@ -6,10 +6,10 @@
    change request with its merged fix and parent revision. In a dataset, pair a dated
    record with its later resolution. For an app, use a recorded workflow and its
    outcome, with the docs in force at the time. If a repository's history holds only the
-   fix, write the request yourself, as somebody would who sees the fault and not the fix,
-   and say in `SOURCE.md` that you wrote it. If there is no such pair and no such fix,
-   explain what evidence is missing and stop. Apart from that request, never invent tasks,
-   records or outcomes.
+   fix, or a dataset holds no words of a request, write the request yourself, as somebody
+   would who sees the fault and not the fix, and say in `SOURCE.md` that you wrote it. If
+   there is no such pair and no such fix, explain what evidence is missing and stop. Apart
+   from that request, never invent tasks, records or outcomes.
 2. Write the source identifiers, dates, before-state and later answer key in
    `SOURCE.md` at the workspace root. It goes along with the gym, so name no folder of
    this computer in it. Give the solver the request and only the inputs and tools

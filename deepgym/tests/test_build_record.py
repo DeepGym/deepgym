@@ -292,7 +292,9 @@ def test_a_record_whose_times_have_no_zone_is_not_one(builds_dir: Path) -> None:
     assert load_build(builds_dir, naive['id']) is None
 
 
-def test_a_record_nested_too_deep_is_skipped(builds_dir: Path) -> None:
+def test_a_record_nested_too_deep_is_skipped(
+    builds_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     kept = a_record()
     with BuildLog.start(kept, redactor(())) as log:
         log.gated(a_report('pass'), None)
@@ -300,6 +302,7 @@ def test_a_record_nested_too_deep_is_skipped(builds_dir: Path) -> None:
 
     assert [record.id for record in load_builds(builds_dir)] == [kept.id]
     assert load_build(builds_dir, 'e' * 32) is None
+    assert caplog.text.count('Skipping build record') == 1  # However often it is read.
 
 
 def test_a_build_id_names_files_so_only_hex_is_one(

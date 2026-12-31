@@ -51,9 +51,7 @@ def _from_builds(gyms: Sequence[str | Path]) -> list[str | Path]:
 
     if not (builds := load_builds(builds_dir())):
         return []
-    left = [Path(build.workspace, 'envs', build.gym) for build in builds if build.gym]
-    left += [Path(build.gym_path) for build in builds if build.gym_path]
-    graders = {*map(_grader, left)}
+    graders = {grader for build in builds for grader in _left_by(build)}
     delivered = [(b.gym, b.environment_sha256) for b in builds if b.gym and b.environment_sha256]
     return [
         gym
@@ -65,13 +63,20 @@ def _from_builds(gyms: Sequence[str | Path]) -> list[str | Path]:
 
 
 def build_of(gym: Path) -> BuildRecord | None:
-    """The last build of this user that delivered the grader of the gym in the folder *gym*: that
-    very folder, or one that it was copied from."""
+    """The last build of this user that left the grader of the gym in the folder *gym*: there, or
+    where the gym was copied or moved from."""
     from deepgym.factory.build_store import builds_dir, load_builds
 
     grader = _grader(gym)
     builds = load_builds(builds_dir()) if grader else []  # The newest first.
-    return next((b for b in builds if b.gym_path and _grader(Path(b.gym_path)) == grader), None)
+    return next((build for build in builds if grader in _left_by(build)), None)
+
+
+def _left_by(build: BuildRecord) -> list[bytes]:
+    """The graders in the two folders where *build* left its gym: the workspace, and beside it."""
+    left = [Path(build.workspace, 'envs', build.gym)] if build.gym else []
+    left += [Path(build.gym_path)] if build.gym_path else []
+    return [_grader(gym) for gym in left]
 
 
 def folder_of(gym: str | Path) -> Path | None:

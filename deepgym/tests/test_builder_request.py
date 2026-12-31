@@ -13,6 +13,7 @@ from deepgym.factory.build_record import NoGymError
 from deepgym.factory.build_store import load_builds
 from deepgym.factory.builder import build
 from deepgym.factory.builder_request import _PAGE, Request, read_request
+from deepgym.factory.builder_steps import _GUIDE
 from tests import test_builder
 from tests.test_docs_links import _missing
 
@@ -129,6 +130,14 @@ def test_the_page_that_a_refusal_names_has_that_part() -> None:
     assert not _missing(Path(), page) and part == 'the-request'
     text = Path(__file__).parents[1] / 'docs' / 'authoring' / Path(page).name
     assert '\n### The request\n' in text.read_text(encoding='utf-8')
+
+
+def test_without_one_the_guide_lets_the_agent_write_it_for_records_too() -> None:
+    guide = ' '.join(_GUIDE.read_text(encoding='utf-8').split())
+    (said,) = (part for part in guide.split('. ') if 'write the request yourself' in part)
+
+    assert "a repository's history holds only the fix, or a dataset holds no words of" in said
+    assert said.endswith('and say in `SOURCE.md` that you wrote it')
 
 
 @pytest.mark.parametrize(

@@ -104,8 +104,8 @@ def run(args: argparse.Namespace, target: str | Path) -> None:
     built = build_of(folder)
     if isinstance(env, HarborEnvironment):
         asked += ' --mode e2b'  # Local mode grades none of them, and Docker only a few.
-    elif built and built.mode != 'local':  # QA is local unless told otherwise.
-        asked += f' --mode {built.mode}'
+    elif built:
+        asked = ' '.join([asked, *built.where_for_qa])
     print(f'Next: deepgym qa {asked}')
     if args.word == 'open' or all(answer.right != (args.word == 'right') for answer in chosen):
         return

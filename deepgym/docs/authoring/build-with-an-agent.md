@@ -192,13 +192,13 @@ the CLI or its login, or the builder refused how it was called. Once a build has
 after failure.
 
 Stopping a `--headless` build stops its agent. Ctrl-C, SIGTERM, SIGHUP (a closed terminal) and
-SIGQUIT each kill the CLI's process group and end the command with exit code 130. A signal
-the command was started to ignore stays ignored: a build under `nohup` goes on when its
-terminal closes. SIGKILL gives the command no chance to stop its CLI, which then works on alone
-until it is done or you end it. An interactive CLI holds the terminal, so Ctrl-C and a quit reach
-it directly. When you close its terminal, the build stops the CLI and removes its temporary
-folders, as a headless one does. SIGTERM to the command of an interactive build still ends
-the command and leaves its CLI running.
+SIGQUIT each kill the CLI's process group and end the command. The exit code is 143 after
+SIGTERM, 129 after SIGHUP and 130 after the other two. A signal the command was started to
+ignore stays ignored: a build under `nohup` goes on when its terminal closes. SIGKILL gives
+the command no chance to stop its CLI, which then works on alone until it is done or you end
+it. An interactive CLI holds the terminal, so Ctrl-C and a quit reach it directly. When you
+close its terminal, or send SIGTERM to the command, the build stops the CLI and removes its
+temporary folders, as a headless one does.
 
 A passing gate means the automated checks passed. A verifier can recognize near-reference
 mutants by their text and grade them more strictly than other answers. Mutants are a
@@ -822,12 +822,12 @@ record too, which says `running` again and keeps the time of the first start.
 | `gate_not_run` | The QA backend failed before the gate reported: its client, SDK, sandbox, provider or network (no Modal SDK, Docker down, no Daytona key, a dropped connection); `error` says which. There is no verdict | 2 |
 | `agent_crashed` | The agent's CLI failed, or the build did before it started one, so the gate did not run | 2 |
 | `agent_stopped` | The session ended without an error and left no gym to check, or several, so the gate did not run. `error` holds the agent's reason, such as a package that is missing | 2 |
-| `interrupted` | The build was stopped before the gate reported | 130 |
+| `interrupted` | The build was stopped before the gate reported: by Ctrl-C, by SIGTERM or by a terminal that closed | 130, 143 or 129 |
 
 Once the gate has reported, the build keeps the gate's status whatever happens after: an
-error saving the QA report, or Ctrl-C, changes only the exit code and the error.
+error saving the QA report, or a stop, changes only the exit code and the error.
 
-Ctrl-C writes `interrupted` before the command exits with 130. In an interactive build
+Each stop writes `interrupted` before the command exits. In an interactive build
 only the agent CLI hears Ctrl-C, because it has the terminal. So an agent that ends on an
 interrupt, killed by SIGINT or exiting with 130 itself, stops the build the same way, and
 the gate does not run. A build that is killed cannot write anything, so a record that

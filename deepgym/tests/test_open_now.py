@@ -205,7 +205,7 @@ def test_a_container_is_open_until_it_is_removed(docker: dict[str, object]) -> N
     assert box.delete() and not open_now.names()
 
 
-@pytest.mark.parametrize('ends', [130, -2, KeyboardInterrupt])
+@pytest.mark.parametrize('ends', [130, -2, 129, -15, KeyboardInterrupt])
 def test_a_start_that_ctrl_c_ends_leaves_no_container(
     docker: dict[str, object], monkeypatch: pytest.MonkeyPatch, ends: int | type
 ) -> None:

@@ -16,7 +16,6 @@ from deepgym.factory.builder_gate import GateNotRunError
 from deepgym.factory.builder_sandbox import AgentName
 from deepgym.json_redaction import redact_json
 from deepgym.json_walk import KeyPath
-from deepgym.process_groups import EXIT_INTERRUPTED
 from deepgym.qa.report import QAReport, QAStatus
 from deepgym.redaction import Scrub
 
@@ -187,7 +186,7 @@ class BuildRecord(BaseModel):
         code and error change.
         """
         if cli_interrupt.caused(error):
-            ending = {'status': 'interrupted', 'exit_code': EXIT_INTERRUPTED}
+            ending = {'status': 'interrupted', 'exit_code': cli_interrupt.exit_code()}
         else:
             ending = {
                 'status': self._error_status(error),

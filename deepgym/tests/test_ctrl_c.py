@@ -52,7 +52,8 @@ def _running(
         env['TERM'] = 'xterm'
 
     def start() -> None:
-        signal.signal(signal.SIGINT, signal.SIG_DFL)  # pytest ignores it in the background.
+        for stop in (signal.SIGINT, signal.SIGHUP):  # pytest may ignore them in the background.
+            signal.signal(stop, signal.SIG_DFL)
         if terminal is not None:
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
@@ -86,13 +87,15 @@ def _runs(pid: int) -> bool:
     return True
 
 
-def _after_ctrl_c(process: subprocess.Popen[str], read: bool = True) -> str:
-    """Press Ctrl-C, wait until *process* is over, and return what it said on stderr. If that is
-    not *read*, nobody has its output open any more."""
+def _after_ctrl_c(
+    process: subprocess.Popen[str], read: bool = True, stop: signal.Signals = signal.SIGINT
+) -> str:
+    """Press Ctrl-C, or send another *stop*, wait until *process* is over, and return what it said
+    on stderr. If that is not *read*, nobody has its output open any more."""
     if not read:
         process.stdout.close()
         process.stderr.close()
-    os.killpg(process.pid, signal.SIGINT)
+    os.killpg(process.pid, stop)
     process.wait(_LONG_S)
     return process.stderr.read() if read else ''
 

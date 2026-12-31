@@ -237,8 +237,9 @@ number you give is used as it is. Attempts start in task order. A gated task run
 attempt at a time, because each verdict decides whether it gets another, so a gated
 screen runs up to N tasks side by side. Every running attempt holds a sandbox and
 an open model request: a high number can meet the provider's rate limit or your
-sandbox quota. On a full E2B account an attempt [waits for a place](sandboxes.md#e2b). Ctrl-C ends the screen without waiting for the attempts that run. They have no
-result then, and the printed total counts their cost as unknown. Some leave a trace without a
+sandbox quota. On a full E2B account an attempt [waits for a place](sandboxes.md#e2b). Ctrl-C,
+SIGTERM or closing the terminal ends the screen without waiting for the attempts that run. They have
+no result then, and the printed total counts their cost as unknown. Some leave a trace without a
 verdict. It holds the model's answer, if that was being graded, or the steps that an agent had
 finished.
 

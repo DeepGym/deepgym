@@ -7,7 +7,7 @@ import contextlib
 import contextvars
 import signal
 import weakref
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from queue import Empty, SimpleQueue
 from types import TracebackType
@@ -85,19 +85,28 @@ def _end(runs: Runs) -> None:
         open_now.end(runs)
 
 
+like_ctrl_c: set[signal.Signals] = set()
+"""The other signals that end this program as Ctrl-C does. A command has some (see
+:func:`deepgym.cli_interrupt.stops_are_ctrl_c`), and a program that uses the library has none."""
+
+
 @contextlib.contextmanager
 def ctrl_c_does(handler: Callable[..., object] | signal.Handlers) -> Iterator[None]:
-    """In the block, a Ctrl-C does *handler*. A program that ignores a Ctrl-C goes on doing so."""
-    before, changed = signal.getsignal(signal.SIGINT), False
-    if before not in (None, signal.SIG_IGN):
-        with contextlib.suppress(ValueError):  # only Python's main thread may
-            signal.signal(signal.SIGINT, handler)
-            changed = True
+    """In the block, a Ctrl-C does *handler*, and so does each signal :data:`like_ctrl_c`. A program
+    that ignores a Ctrl-C goes on doing so."""
+    now = {stop: signal.getsignal(stop) for stop in (signal.SIGINT, *like_ctrl_c)}
+    before = {stop: does for stop, does in now.items() if does not in (None, signal.SIG_IGN)}
     try:
+        _set(dict.fromkeys(before, handler))
         yield
     finally:
-        if changed:
-            signal.signal(signal.SIGINT, before)
+        _set(before)
+
+
+def _set(handlers: Mapping[signal.Signals, Callable[..., object] | signal.Handlers]) -> None:
+    with contextlib.suppress(ValueError):  # only Python's main thread may
+        for stop, handler in handlers.items():
+            signal.signal(stop, handler)
 
 
 def nothing(*_: object) -> None:

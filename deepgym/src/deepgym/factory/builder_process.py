@@ -13,6 +13,8 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from pathlib import Path
 
+from deepgym.worker_pool import like_ctrl_c
+
 # Once the CLI's group is dead, its output pipe closes at once. Only a process that left
 # the group can hold it open; the builder stops reading after this long and says so.
 _DRAIN_SECONDS = 10.0
@@ -32,9 +34,9 @@ def _stop_signals(headless: bool) -> list[signal.Signals]:
 
     SIGHUP, which a closed terminal sends, and for a *headless* CLI also Ctrl-C's SIGINT, which
     raises it already, SIGTERM and SIGQUIT. All but SIGINT end a process at once by default, so
-    that no ``finally`` runs. One that is ignored, as a hangup is under nohup, or that the
-    caller handles is left as it is. Only the main thread may set a handler, so off it there
-    are none.
+    that no ``finally`` runs. In a command, so is each that ends it as Ctrl-C does. One that is
+    ignored, as a hangup is under nohup, or that the caller handles is left as it is. Only the
+    main thread may set a handler, so off it there are none.
     """
     if threading.current_thread() is not threading.main_thread():
         return []
@@ -45,7 +47,8 @@ def _stop_signals(headless: bool) -> list[signal.Signals]:
             signal.SIGTERM: signal.SIG_DFL,
             signal.SIGQUIT: signal.SIG_DFL,
         }
-    return [stop for stop, default in defaults.items() if signal.getsignal(stop) is default]
+    ends = [stop for stop, default in defaults.items() if signal.getsignal(stop) is default]
+    return [*ends, *like_ctrl_c]
 
 
 def left_cli(home: Path) -> int | None:
@@ -96,9 +99,11 @@ def run_cli(
     """
     if os.name != 'posix':
         raise ValueError('Building needs POSIX process groups to stop the CLI it starts')
-    terminal = None
+    import termios  # Windows has none.
+
+    terminal = modes = None
     if not headless and os.isatty(0) and os.tcgetpgrp(0) == os.getpgrp():
-        terminal = 0
+        terminal, modes = 0, termios.tcgetattr(0)
 
     def own_group() -> None:  # Runs in the child before exec.
         os.setpgrp()
@@ -109,8 +114,9 @@ def run_cli(
     # Ctrl-C and the signals that would end the builder at once end the wait below. They raise
     # KeyboardInterrupt only once the group is dead: a second one would cut the kill short, and
     # bash sends a stopped build two when its terminal is closed. An interactive CLI holds the
-    # terminal, and killing it there would leave the terminal in its modes: that builder takes
-    # only the hangup that says the terminal is gone.
+    # terminal, so it hears Ctrl-C itself, and killing it there would leave the terminal in its
+    # modes: that builder takes only the hangup that says the terminal is gone. In a command, which
+    # has its previews' sandboxes to delete, it takes SIGTERM too and puts the modes back.
     stops = _stop_signals(headless)
     previous = {stop: signal.getsignal(stop) for stop in stops}
     held: list[int] = []
@@ -151,12 +157,16 @@ def run_cli(
                     os.killpg(process.pid, signal.SIGKILL)
                 code = process.wait()  # Reaps the CLI if an interrupt cut the first wait short.
                 if terminal is not None:
-                    with contextlib.suppress(OSError):  # It was closed.
+                    with contextlib.suppress(OSError, termios.error):  # It was closed.
                         _ignoring_ttou(lambda: os.tcsetpgrp(terminal, os.getpgrp()))
+                        if held:
+                            termios.tcsetattr(terminal, termios.TCSANOW, modes)
     finally:
         for stop, handler in previous.items():
             signal.signal(stop, handler)
     if held:
+        if callable(does := previous[held[0]]):
+            does(held[0], None)  # It raises the same, and a command then knows which one it was.
         raise KeyboardInterrupt
     # Killing the group closes every copy of stdout but one a process outside it holds.
     reader.join(_DRAIN_SECONDS)

@@ -23,6 +23,9 @@ EXIT_INTERRUPTED = 130
 """What a program exits with that Ctrl-C ended, ``deepgym`` too."""
 INTERRUPTED_EXITS = (-signal.SIGINT, EXIT_INTERRUPTED)
 """How a program ends when it is interrupted: killed by SIGINT, or exiting for one itself."""
+CUT_OFF_EXITS = tuple(code for stop in (1, 2, 15) for code in (-stop, 128 + stop))
+"""The same for each of SIGHUP, SIGINT and SIGTERM. A terminal that closes, or whoever ends a
+command, can send its signal to every program of it, as Ctrl-C does."""
 
 _RUNTIME = Path(__file__).with_name('solution_runtime.py')
 _lock = lock_over_forks()

@@ -11,7 +11,7 @@ import os
 import socket
 import sys
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -1858,6 +1858,12 @@ def main() -> None:
     # closed stdout is None.
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(errors='backslashreplace')
+    _run(handler, args)
+
+
+@cli_interrupt.stops_are_ctrl_c()
+def _run(handler: Callable[[argparse.Namespace], None], args: argparse.Namespace) -> None:
+    """Run the command *handler*. If it fails or is stopped, exit."""
     try:
         try:
             handler(args)

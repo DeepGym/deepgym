@@ -141,7 +141,7 @@ cli.main()
 def test_a_stop_while_the_history_is_copied_leaves_no_copy(
     tmp_path: Path, source: Path, builds_dir: Path
 ) -> None:
-    """SIGTERM before the CLI starts ends the builder at once, before any copy is written."""
+    """SIGTERM before the CLI starts ends the builder before any copy is written."""
     subprocess.run(['git', 'init', '--quiet', str(source)], check=True)  # A history to copy.
     tools, cloning = tmp_path / 'bin', tmp_path / 'cloning'
     tools.mkdir()
@@ -166,7 +166,7 @@ def test_a_stop_while_the_history_is_copied_leaves_no_copy(
             os.killpg(builder.pid, signal.SIGKILL)  # The slow git it left.
 
     (record,) = load_builds(builds_dir)  # The build had started.
-    assert (code, record.status) == (-signal.SIGTERM, 'interrupted')
+    assert (code, record.status) == (128 + signal.SIGTERM, 'interrupted')
     assert not list(builds_dir.glob('*/home/auth.json'))
 
 

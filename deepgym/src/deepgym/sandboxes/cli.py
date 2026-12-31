@@ -30,7 +30,7 @@ from deepgym.exceptions import (
     SandboxError,
     SandboxUnreachableError,
 )
-from deepgym.process_groups import INTERRUPTED_EXITS
+from deepgym.process_groups import CUT_OFF_EXITS
 from deepgym.sandboxes import open_now
 from deepgym.sandboxes.protocol import (
     TIMEOUT_EXIT_CODES,
@@ -163,7 +163,7 @@ class CliContainer:
         except KeyboardInterrupt:
             self._delete_cut_off()
             raise
-        if started.returncode in INTERRUPTED_EXITS:
+        if started.returncode in CUT_OFF_EXITS:
             self._delete_cut_off()
         return started
 

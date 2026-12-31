@@ -51,8 +51,8 @@ def rings(times, handler):
         took.append(time.monotonic() - began)
     signal.signal(signal.SIGALRM, handler)
     for n in range(times):
-        signal.setitimer(signal.ITIMER_REAL, max(0.0005, statistics.median(took) * n / times))
-        try:
+        try:  # The alarm can go off in the very line that sets it.
+            signal.setitimer(signal.ITIMER_REAL, max(0.0005, statistics.median(took) * n / times))
             said = right(n)
             signal.setitimer(signal.ITIMER_REAL, 0)
         except CutOff:

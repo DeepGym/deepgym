@@ -14,6 +14,7 @@ from deepgym.factory.build_record import (
     AgentStoppedError,
     BuildRecord,
 )
+from deepgym.factory.builder_codex import reads_only
 from deepgym.factory.builder_gate import gate_build, name_image
 from deepgym.factory.builder_git import repository, source_history
 from deepgym.factory.builder_github import github_repository
@@ -79,6 +80,14 @@ def _source(source: str) -> str:
         'Invalid source. Supply an existing file or directory, or an HTTP(S) URL with a '
         'host name or IP address and no user info.'
     )
+
+
+def _reading_note(agent: AgentName, source: str) -> str:
+    """What follows the reason why a build from *source* has no gym: what Codex's commands get from
+    an address, and how to give the *agent* the rest. '' for any other build."""
+    reads = reads_only(source) if agent == 'codex' else ''
+    more = 'If the gym needs more, download the source yourself and give the build the folder.'
+    return f' {reads} {more}' if reads else ''
 
 
 def build(
@@ -181,7 +190,8 @@ def build(
             chosen = qa_command(f'{envs}/NAME', mode)
             raise AgentStoppedError(str(exc), f'Next: choose one of them and run {chosen}') from exc
         except ValueError as exc:
-            raise AgentStoppedError(str(exc), without_gym(log.record, last_words)) from exc
+            why = f'{exc}{_reading_note(agent, source)}'
+            raise AgentStoppedError(why, without_gym(log.record, last_words)) from exc
         for name, why in aside.items():
             print(f'Set aside: {name}: {why}')
         log.update(gym=gym.name)

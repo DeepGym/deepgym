@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from deepgym.factory.builder_codex import lets_git_clone, reads_only
 from deepgym.factory.builder_git import git_prompt
 from deepgym.factory.builder_github import github_repository
 from deepgym.factory.builder_request import REQUEST_FILE
@@ -12,6 +13,11 @@ from deepgym.factory.builder_sandbox import CURL, AgentName, source_origin
 
 _REPAIRING = Path(__file__).with_name('repairing.md')
 _REQUESTED = f'The request to build it from is in {REQUEST_FILE}. '
+# Python checks more strictly from 3.13 on, and that certificate lacks the Authority Key Identifier
+# (Codex 0.180.0).
+CODEX_FETCH = (
+    "Fetch pages with curl: Python 3.13 and later refuses the certificate of Codex's proxy."
+)
 CODEX_NOTE = ' Delete with rm or rm -r: Codex runs no rm with -f.'
 _LAST_WORDS = (
     ' Once the gym passes, or if you cannot finish, end your last message by asking the person to '
@@ -37,20 +43,23 @@ def launch_prompt(
     words of a request.
     """
     remote = urlsplit(source).scheme in {'http', 'https'}
+    clones = remote and (agent != 'codex' or lets_git_clone(source))
     prompt = (
         f'Read {guide}. Build one gym under envs/ from this source: {source!r}. '
         + (_REQUESTED if requested else '')
         + f'Run deepgym qa envs/<name> --mode {mode} for every QA check.'
-        + git_prompt(history, remote)
+        + git_prompt(history, clones)
     )
     if remote:
-        origin = source_origin(source)
+        clone = 'git clone -- URL or ' if clones else ''
         prompt += (
-            f' You can reach only {origin}/: to copy from it, use git clone -- URL '
-            f'or {CURL} -- URL with a URL that starts there.'
+            f' You can reach only {source_origin(source)}/: to copy from it, use {clone}'
+            f'{CURL} -- URL with a URL that starts there.'
         )
         if agent == 'claude':
             prompt += _claude_notes(source, headless)
+        else:
+            prompt += _codex_notes(source)
     if agent == 'codex':
         prompt += CODEX_NOTE
     if limits:
@@ -65,6 +74,16 @@ def repair_prompt(guide: str, agent: AgentName, gym: str, mode: str, headless: b
     if agent == 'codex':
         prompt += CODEX_NOTE
     return prompt if headless else prompt + _LAST_WORDS
+
+
+def _codex_notes(source: str) -> str:
+    """What Codex is told about an HTTP(S) *source*: what its commands get there and what they do
+    not, and that the person has to hear of the rest."""
+    number = " In GitLab's API, name a project by its number." if lets_git_clone(source) else ''
+    return (
+        f' {reads_only(source)}{number} {CODEX_FETCH} If the gym needs more than that, say in your '
+        'last message what it is.'
+    )
 
 
 def _claude_notes(source: str, headless: bool) -> str:

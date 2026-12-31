@@ -75,6 +75,27 @@ def test_a_cli_that_does_not_start_is_said_before_the_session(
     )
 
 
+@pytest.mark.parametrize('release', ['0.156.1', '0.157.0', '1.0.0'])
+def test_a_codex_too_old_for_an_address_is_said_with_the_release_it_needs(
+    release: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A source on this machine needs no network, so any Codex that starts will do."""
+    banner = f'codex-cli {release}'
+    cli = _stand_in(tmp_path, monkeypatch, f'echo "{banner}"')
+    assert check_cli('codex', cli, '/source') == banner
+    address = 'https://github.com/un33k/python-slugify'
+    if release != '0.156.1':
+        assert check_cli('codex', cli, address) == banner
+        return
+    with pytest.raises(NotReadyError) as stopped:
+        check_cli('codex', cli, address)
+    assert str(stopped.value) == (
+        f'A build from an address needs Codex 0.157.0 or later, not {banner}. This one is {cli}. '
+        'Install another with npm install -g @openai/codex, and put it first on your PATH. '
+        'Or download the source yourself and give the build the folder.'
+    )
+
+
 def test_what_is_wrong_is_said_and_not_the_end_of_a_stack(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

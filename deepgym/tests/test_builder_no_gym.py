@@ -79,6 +79,43 @@ def test_a_build_without_a_gym_repeats_what_the_agent_said_last(
 
 
 @pytest.mark.parametrize(
+    ('agent', 'source', 'reads'),
+    [
+        (
+            'codex',
+            'https://github.com/un33k/python-slugify',
+            " Codex's commands can only read from github.com: pages and files, and repositories "
+            'with git clone. A POST is refused with a 403, and so is a URL with %2F in its path.',
+        ),
+        (
+            'codex',
+            'http://127.0.0.1:9/team/project.git',
+            " Codex's commands can only read pages and files from 127.0.0.1. A POST is refused, "
+            'and so is git clone.',
+        ),
+        ('claude', 'https://github.com/un33k/python-slugify', ''),
+    ],
+)
+def test_a_codex_build_from_an_address_without_a_gym_says_what_codex_cannot_get_there(
+    agent: str,
+    source: str,
+    reads: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    builds_dir: Path,
+) -> None:
+    """The reason is what the terminal and the app show. Its cases with the real Codex:
+    test_builder_codex_network_cli.py."""
+    _stand_in(agent, {'claude': _CLAUDE, 'codex': _CODEX}[agent], tmp_path, monkeypatch)
+    with pytest.raises(NoGymError) as ended:
+        build(source, agent, tmp_path / 'out', headless=True, mode='docker')
+    more = ' If the gym needs more, download the source yourself and give the build the folder.'
+    none = f'The session ended and left no gym in {(tmp_path / "out").resolve() / "envs"}.'
+    assert str(ended.value) == none + (reads + more if reads else '')
+    assert load_builds(builds_dir)[0].error == str(ended.value)
+
+
+@pytest.mark.parametrize(
     ('planted', 'said', 'copied'),
     [
         ('(gym / ".git").mkdir()', 'what looks like Git metadata', False),

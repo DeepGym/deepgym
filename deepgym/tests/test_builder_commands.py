@@ -11,8 +11,9 @@ from pathlib import Path
 import pytest
 
 from deepgym.factory.builder import build
+from deepgym.factory.builder_codex import reads_only
 from deepgym.factory.builder_git import git_prefix
-from deepgym.factory.builder_prompt import CODEX_NOTE, repair_prompt
+from deepgym.factory.builder_prompt import CODEX_FETCH, CODEX_NOTE, repair_prompt
 from deepgym.factory.builder_sandbox import CURL, AgentName, sandbox_args
 
 pytestmark = pytest.mark.usefixtures('bare_host')
@@ -83,6 +84,10 @@ _LAST_WORDS = (
     ' Once the gym passes, or if you cannot finish, end your last message by asking the person to'
     ' type /exit: the build checks the gym only after this session.'
 )
+_READS = (
+    f" {reads_only(_ORIGIN + _PATH)} In GitLab's API, name a project by its number. {CODEX_FETCH}"
+    ' If the gym needs more than that, say in your last message what it is.'
+)
 _COPY = (
     f' You can reach only {_ORIGIN}/: to copy from it, use git clone -- URL or {CURL} -- URL'
     ' with a URL that starts there.'
@@ -97,7 +102,7 @@ _COPY = (
         ('claude', True, False, _COPY + _PAGES + _LAST_WORDS),
         ('claude', False, True, ' --mode docker for every QA check.'),
         # Its sandbox lets its commands write in the workspace.
-        ('codex', True, True, _COPY + CODEX_NOTE),
+        ('codex', True, True, _COPY + _READS + CODEX_NOTE),
     ],
 )
 def test_a_claude_build_is_told_what_no_rule_allows(
@@ -118,6 +123,32 @@ def test_a_claude_build_is_told_what_no_rule_allows(
     prompt = _launch(agent, source, tmp_path, monkeypatch, headless)[-1]
     assert prompt.endswith(ending)
     assert ('No rule lets' in prompt) == (agent == 'claude' and headless and remote)
+
+
+@pytest.mark.parametrize(
+    ('agent', 'source', 'clones'),
+    [
+        ('codex', 'https://127.0.0.1:9/team/project', True),
+        ('codex', 'http://127.0.0.1:9/team/project', False),
+        ('codex', 'https://127.0.0.1:9/@team%2Fproject', False),
+        ('claude', 'http://127.0.0.1:9/team/project', True),
+    ],
+)
+def test_the_prompt_offers_a_clone_only_where_the_network_lets_one_through(
+    agent: AgentName,
+    source: str,
+    clones: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    builds_dir: Path,
+) -> None:
+    prompt = _launch(agent, source, tmp_path, monkeypatch, headless=True)[-1]
+    offers = ('For Git history, clone the source repository', 'use git clone -- URL or curl')
+    assert [offer in prompt for offer in offers] == [clones, clones]
+    assert (f'{CODEX_FETCH} If the gym' in prompt) == (agent == 'codex')
+    assert (reads_only(source) in prompt) == (agent == 'codex')
+    assert ('name a project by its number' in prompt) == (clones and agent == 'codex')
+    assert f'{CURL} -- URL with a URL that starts there.' in prompt
 
 
 def test_a_repair_with_claude_code_may_run_every_command_and_is_told_of_no_limit() -> None:

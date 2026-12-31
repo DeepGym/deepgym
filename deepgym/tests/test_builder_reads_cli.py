@@ -145,6 +145,13 @@ def planted(
         yield files
 
 
+def real_run(agent: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let a build start the real CLI *agent* here, with a made-up key and its trace in the test."""
+    monkeypatch.setattr('sys.platform', _PLATFORM)
+    monkeypatch.setattr('deepgym.console.episode_store.DEFAULT_DB_PATH', tmp_path / 'console.db')
+    monkeypatch.setenv('ANTHROPIC_API_KEY' if agent == 'claude' else 'CODEX_API_KEY', 'made-up')
+
+
 def _record(
     agent: str,
     source: Path | str,
@@ -162,9 +169,7 @@ def _record(
         return Completed(argv, 17, '', '')
 
     monkeypatch.setattr(builder_steps, 'run_cli', run_cli)
-    monkeypatch.setattr('sys.platform', _PLATFORM)
-    monkeypatch.setattr('deepgym.console.episode_store.DEFAULT_DB_PATH', tmp_path / 'console.db')
-    monkeypatch.setenv('ANTHROPIC_API_KEY' if agent == 'claude' else 'CODEX_API_KEY', 'made-up')
+    real_run(agent, tmp_path, monkeypatch)
     workspace = tmp_path / 'projects' / f'ws-{secrets.token_hex(4)}'
     with pytest.raises(ValueError, match='exited with code 17'):
         builder.build(str(source), agent, workspace, headless=headless, mode='docker')

@@ -416,8 +416,8 @@ def test_remote_source_scopes_network_and_commands_to_its_host() -> None:
     for rule in rules:  # No allowed rule may itself contain text a deny rule names.
         assert not any(denied in rule for denied in DENIED)
     codex = sandbox_args('codex', source, 'docker', True, home, (), (), workspace=home)
-    network = 'permissions.deepgym_build.network={enabled = true, mode = "full", '
-    assert f'{network}allow_local_binding = false, domains = {{"github.com" = "allow"}}}}' in codex
+    network = next(arg for arg in codex if '.network=' in arg)
+    assert 'allow_local_binding = false, domains = {"github.com" = "allow"}' in network
     filesystem = 'permissions.deepgym_build.filesystem={":root" = "deny", ":minimal" = "read", '
     assert any(arg.startswith(filesystem) for arg in codex)
     assert 'default_permissions="deepgym_build"' in codex and '--sandbox' not in codex

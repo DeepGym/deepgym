@@ -68,10 +68,10 @@ _SECRETS = (
 _REMOTE = 'https://example.com/source.py'
 
 
-def codex_profile(argv: list[str]) -> dict[str, object]:
-    """The filesystem table of the permission profile in a Codex build's arguments."""
-    (profile,) = (arg for arg in argv if '.filesystem=' in arg)
-    return tomllib.loads(profile)['permissions']['deepgym_build']['filesystem']
+def codex_profile(argv: list[str], table: str = 'filesystem') -> dict[str, object]:
+    """The *table* of the permission profile in a Codex build's arguments."""
+    (profile,) = (arg for arg in argv if f'.{table}=' in arg)
+    return tomllib.loads(profile)['permissions']['deepgym_build'][table]
 
 
 def claude_reads(argv: list[str]) -> dict[str, list[str]]:

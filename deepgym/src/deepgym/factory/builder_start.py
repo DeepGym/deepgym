@@ -21,7 +21,7 @@ from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.bwrap_help import ON_WINDOWS, bwrap_help
 from deepgym.core import DeepGym
 from deepgym.factory.build_store import builds_dir
-from deepgym.factory.builder_codex import codex_args, in_sandbox
+from deepgym.factory.builder_codex import codex_args, in_sandbox, release_needed
 from deepgym.factory.builder_credentials import authoring_env
 from deepgym.factory.builder_gate import qa_client
 from deepgym.factory.builder_path import SYSTEM, is_script_in_front
@@ -175,10 +175,14 @@ def check_cli(agent: AgentName, binary: str, source: str) -> str:
                 f'still start in your terminal. It says: {version}. {another}'
             )
         if agent == 'codex':
+            if needed := release_needed(source, version):
+                raise NotReadyError(
+                    f'A build from an address needs Codex {needed} or later, not {version}. '
+                    f'{another} Or download the source yourself and give the build the folder.'
+                )
             readable = readable_paths(workspace, home, source, None, binary, env)
             closed = unreadable_paths(home, binary)
-            host = urlsplit(source).hostname
-            args = codex_args(host, home, (*readable, *python_folders()), closed)
+            args = codex_args(source, home, (*readable, *python_folders()), closed)
             _check_codex_sandbox(binary, args, workspace, env, another)
     return version
 

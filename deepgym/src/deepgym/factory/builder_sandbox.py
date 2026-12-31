@@ -108,9 +108,9 @@ def sandbox_args(
     paths, and in those no *unreadable* path nor the login copy of any build in its builds
     folder. *home* is the CLI's own home.
     """
-    host = urlsplit(source).hostname  # None for a local source.
     if agent == 'codex':
-        return codex_args(host, home, readable, unreadable)
+        return codex_args(source, home, readable, unreadable)
+    host = urlsplit(source).hostname  # None for a local source.
     return _claude_args(
         source, host, mode, headless, home, readable, unreadable, workspace=workspace
     )

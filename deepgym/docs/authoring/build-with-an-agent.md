@@ -499,6 +499,32 @@ Not covered:
   to its commands.
 - With `--unsafe-local-qa`, the agent's verifiers and actions run as you.
 
+#### What Codex can read from a source at an address
+
+In a build from an address, the commands of Codex can only read from the source's host:
+
+- **Pages and files,** with `GET` and `HEAD` requests. A `POST` is refused, so an API that answers
+  nothing else cannot be used.
+- **Git repositories,** with `git clone`, from a source at `https://`. From one at `http://` it is
+  refused.
+- **No URL with an encoded slash** (`%2F`) in its path, from a source at `https://`. Codex itself
+  refuses it. In GitLab's API, name a project by its number. If the URL of the source has an
+  encoded slash too, every page of the host can be read, but `git clone` is refused.
+
+If your gym needs more than that, download the source yourself and give the build the folder: a
+source on this machine has none of these limits. A build that ends without a gym says so too.
+
+A refused request gets a 403 from Codex's network proxy and does not reach the host. To tell the
+requests apart, the proxy opens the HTTPS connections of the commands on this machine and shows them
+a certificate of its own. curl, Git, Node, pip, uv and Python up to 3.12 trust it, because Codex
+names it in the variables that they read. Others can refuse it, such as Debian's `wget`, and `urllib`
+and `requests` with Python 3.13 and later. So Codex is told to fetch pages with curl. If a script of
+your project fetches with one of those, run it yourself and give the build the folder.
+
+A build from an address needs Codex 0.157.0 or later. Tried with 0.157.0 and 0.180.0 on macOS and
+Ubuntu 24.04, with curl 8.5 and 8.14, Git 2.47 to 2.56, Node 22 and 26, pip 26.3, uv 0.14 and Python
+3.10 to 3.15.
+
 #### Agent home
 
 Each build gives the CLI a new, empty home of its own, `<id>/home` in the
@@ -663,12 +689,14 @@ home folder, the message says so.
   `.tmp`. If the profile refuses something, it fails: Codex asks neither you nor a model
   to allow it (seen with Codex 0.177.4 and 0.180.0 on macOS and Debian 12). Only an
   organization's own rules for Codex stand above that. Its shell has no network for a local
-  source. For an HTTP(S) source, Codex's network proxy allows only the source host. Of the
+  source. For an HTTP(S) source, see [What Codex can read from a source at an
+  address](#what-codex-can-read-from-a-source-at-an-address). Of the
   builder's variables, its shell gets only `PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`, `TMPPREFIX`, `GIT_CEILING_DIRECTORIES`,
   the Git settings and identity above, `GIT_NO_LAZY_FETCH`, `DEEPGYM_BUILD_CHANNEL` and
   `DEEPGYM_QA_DIR`. Codex and its shell add `CODEX_*` variables, pager, color, terminal
   and locale settings, `LOGNAME`, the shell's `PWD`, `SHLVL` and `_`, and on macOS
-  `__CF_USER_TEXT_ENCODING`. That shell is not a login shell, so its `PATH` is the CLI's
+  `__CF_USER_TEXT_ENCODING`. With an HTTP(S) source Codex adds those that name its proxy and its
+  certificate. That shell is not a login shell, so its `PATH` is the CLI's
   with only Codex's own folders ahead of `<id>/bin`, such as the one that holds its `rg`;
   `/usr/local/bin` and the other folders macOS lists in `/etc/paths` are not added. Codex
   loads no `AGENTS.md` but the builder's guide in the workspace. Tested with Codex 0.177.1,

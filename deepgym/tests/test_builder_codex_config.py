@@ -168,6 +168,40 @@ def test_every_codex_config_option_is_toml_for_a_path_outside_the_basic_plane(
         tomllib.loads(value)  # Codex reads each -c value as TOML and exits 1 on an error.
 
 
+@pytest.mark.parametrize(
+    ('source', 'host', 'clones'),
+    [
+        ('https://GitHub.com/un33k/python-slugify', 'github.com', True),
+        ('https://127.0.0.1:8443/team/project.git', '127.0.0.1', True),
+        ('http://127.0.0.1:3000/team/project.git', '127.0.0.1', False),
+        # With hooks, Codex would refuse the source's own address.
+        ('https://registry.npmjs.org/@babel%2fcore', 'registry.npmjs.org', False),
+    ],
+)
+def test_codex_commands_only_read_from_the_host_of_a_source_at_an_address(
+    source: str, host: str, clones: bool, tmp_path: Path
+) -> None:
+    """Checked with the real `codex sandbox`: test_builder_codex_network_cli.py."""
+    args = sandbox_args(
+        'codex', source, 'docker', True, tmp_path / 'home', (), (), workspace=tmp_path
+    )
+    network = codex_profile(args, 'network')
+    hooks = network.pop('mitm', {'hooks': {}})['hooks'].values()
+    assert network == {
+        'enabled': True,
+        'mode': 'full' if clones else 'limited',  # Limited lets only requests that read through.
+        'allow_local_binding': False,
+        'domains': {host: 'allow'},
+    }
+    allowed = [(hook['host'], hook['methods'], hook['path_prefixes']) for hook in hooks]
+    reads = [(host, ['GET', 'HEAD'], ['/']), (host, ['POST'], ['pattern:/**/git-upload-pack'])]
+    assert allowed == (reads if clones else [])
+
+
+def test_codex_commands_have_no_network_with_a_local_source(tmp_path: Path) -> None:
+    assert codex_profile(_options(tmp_path / 'home', tmp_path), 'network') == {'enabled': False}
+
+
 def test_a_codex_build_never_asks_to_leave_its_sandbox(tmp_path: Path) -> None:
     """Checked with the real Codex: test_builder_codex_cli.py."""
     options = _options(tmp_path / 'home', tmp_path)

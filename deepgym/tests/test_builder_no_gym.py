@@ -86,7 +86,8 @@ def test_a_build_without_a_gym_repeats_what_the_agent_said_last(
             'codex',
             'https://github.com/un33k/python-slugify',
             " Codex's commands can only read from github.com: pages and files, and repositories "
-            'with git clone. A POST is refused with a 403, and so is a URL with %2F in its path.',
+            'with git clone without --filter. A POST is refused with a 403, and so is a URL at '
+            'http:// or with %2F in its path.',
         ),
         (
             'codex',

@@ -186,6 +186,10 @@ def test_every_codex_config_option_is_toml_for_a_path_outside_the_basic_plane(
         ('http://127.0.0.1:3000/team/project.git', '127.0.0.1', False),
         # With hooks, Codex would refuse the source's own address.
         ('https://registry.npmjs.org/@babel%2fcore', 'registry.npmjs.org', False),
+        ('https://example.com/a;b', 'example.com', False),
+        ('https://example.com/100%25', 'example.com', False),
+        ('https://example.com/100%', 'example.com', False),
+        ('https://example.com/page?next=%2Fa', 'example.com', True),
     ],
 )
 def test_codex_commands_only_read_from_the_host_of_a_source_at_an_address(

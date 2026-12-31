@@ -24,8 +24,8 @@ _CODEX_SHELL = [
 # A folder Codex lets commands read and write on macOS unless it is denied (Codex 0.177.1).
 _VAR_TMP = '/private/var/tmp'
 # A host with hooks gets nothing over plain HTTP, no request that no hook names, and none with one
-# of these in its path (Codex 0.180.0).
-_NOT_WITH_HOOKS = re.compile(r'%(?:25|2F|3B|5C)|[;\\]', re.IGNORECASE)
+# of these in its path, or with a % that no two hex digits follow (Codex 0.180.0).
+_NOT_WITH_HOOKS = re.compile(r'%(?:25|2F|3B|5C|(?![0-9A-F]{2}))|[;\\]', re.IGNORECASE)
 # On Linux, commands of an older release get nothing from a host whose certificate is from a private
 # authority, and before 0.151.0 nothing from any host.
 _FIRST_AT_ADDRESSES = (0, 157, 0)
@@ -130,7 +130,8 @@ def reads_only(source: str) -> str:
     if lets_git_clone(source):
         return (
             f"Codex's commands can only read from {host}: pages and files, and repositories with "
-            'git clone. A POST is refused with a 403, and so is a URL with %2F in its path.'
+            'git clone without --filter. A POST is refused with a 403, and so is a URL at http:// '
+            'or with %2F in its path.'
         )
     return (
         f"Codex's commands can only read pages and files from {host}. A POST is refused, and so is "

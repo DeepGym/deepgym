@@ -560,10 +560,12 @@ In a build from an address, the commands of Codex can only read from the source'
 - **Pages and files,** with `GET` and `HEAD` requests. A `POST` is refused, so an API that answers
   nothing else cannot be used.
 - **Git repositories,** with `git clone`, from a source at `https://`. From one at `http://` it is
-  refused.
+  refused. Clone without `--filter`, as Git fetches no missing files later in a build.
+- **No URL at `http://`,** from a source at `https://`.
 - **No URL with an encoded slash** (`%2F`) in its path, from a source at `https://`. Codex itself
-  refuses it. In GitLab's API, name a project by its number. If the URL of the source has an
-  encoded slash too, every page of the host can be read, but `git clone` is refused.
+  refuses it, as it does a backslash, `%5C`, `%25` or a single `%` there, and 0.180.0 also `;` and
+  `%3B`. In GitLab's API, name a project by its number. If the URL of the source has one of these
+  too, every page of the host can be read, but `git clone` is refused.
 
 If your gym needs more than that, download the source yourself and give the build the folder: a
 source on this machine has none of these limits. A build that ends without a gym says so too.
@@ -573,7 +575,9 @@ requests apart, the proxy opens the HTTPS connections of the commands on this ma
 a certificate of its own. curl, Git, Node, pip, uv and Python up to 3.12 trust it, because Codex
 names it in the variables that they read. Others can refuse it, such as Debian's `wget`, and `urllib`
 and `requests` with Python 3.13 and later. So Codex is told to fetch pages with curl. If a script of
-your project fetches with one of those, run it yourself and give the build the folder.
+your project fetches with one of those, run it yourself and give the build the folder. The proxy
+checks the certificate of the host itself: with one that this machine does not trust, every request
+gets a 502, also with `curl -k`.
 
 A build from an address needs Codex 0.157.0 or later. Tried with 0.157.0 and 0.180.0 on macOS and
 Ubuntu 24.04, with curl 8.5 and 8.14, Git 2.47 to 2.56, Node 22 and 26, pip 26.3, uv 0.14 and Python

@@ -28,7 +28,9 @@ results = lm_eval.simple_evaluate(
   can't name them.
 - The last fenced code block of the generation that defines every function the verifier
   calls runs, else the last that defines one of them, else the last fenced code block, or
-  all of it if there is none ([which code runs](reward-contract.md#which-code-runs)).
+  all of it if there is none. For a task that takes a patch, it is the last block that holds
+  a diff, or all of it if only its text does
+  ([which code runs](reward-contract.md#which-code-runs)).
 - Generation runs to the model's maximum output, which you pass as `max_gen_toks`: lm-eval
   needs a number, its backends would otherwise cut every answer at 256, and only you know
   your model's real maximum, so there is no default. lm-eval gives the scorer only the

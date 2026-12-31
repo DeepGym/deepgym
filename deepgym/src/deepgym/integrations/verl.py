@@ -37,8 +37,9 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
-from deepgym.adversarial import defined_names, loaded_names, public_names
+from deepgym.adversarial import applies_patch, defined_names, loaded_names, public_names
 from deepgym.call_slips import refuse_one_text
+from deepgym.code_blocks import fenced_blocks, holds_diff, is_unfenced
 from deepgym.core import DeepGym
 from deepgym.exceptions import NoVerdictError
 from deepgym.json_reading import whole_text
@@ -48,7 +49,7 @@ from deepgym.sandboxes import Mode
 
 logger = logging.getLogger(__name__)
 
-_FENCED_BLOCK = re.compile(r'```[\w+-]*\n(.*?)```', re.DOTALL)
+_OPENS = re.compile(r'```[\w+-]*\n')
 # End-of-turn/EOS tokens a decoder leaves when it keeps special tokens: <|im_end|>,
 # <|endoftext|>, <|eot_id|>, <|end|>, </s>, <eos>, <end_of_turn>, DeepSeek's <｜...｜>.
 _SPECIAL_TOKEN = re.compile(r'<\|[\w.-]+\|>|<｜[^｜<>]+｜>|</s>|<eos>|<end_of_turn>')
@@ -78,24 +79,36 @@ def extract_code(response: str, env: Environment) -> str:
     the solution (:func:`~deepgym.adversarial.loaded_names`, less names that start with
     ``_``, which the prompt leaves out too), else the last that defines one of them
     (:func:`~deepgym.adversarial.defined_names`), so tests written after the answer are
-    not what runs. With neither, or a verifier file that can't be read (grading then has
-    no verdict), it is the last fenced code block, and with no fenced code block the whole
-    response. Special tokens at the end (e.g. ``<|im_end|>``, ``</s>``), which decoding
-    with ``skip_special_tokens=False`` leaves, are dropped first, and half a character is
-    U+FFFD, as in the code that runs.
+    not what runs. With neither, if *env* takes a patch
+    (:func:`~deepgym.adversarial.applies_patch`), it is the last that holds a diff, or the
+    whole response if only the text around the blocks holds one. Without a diff, or if the
+    verifier file can't be read (grading then has no verdict), it is the last fenced code
+    block, and with no fenced code block the whole response.
+
+    A fence in the code itself ends no block (:mod:`deepgym.code_blocks`). If every fence is in
+    it, the whole response counts as a block too, in front of the others: it can be a program
+    with an example in its docstring.
+
+    Special tokens at the end (e.g. ``<|im_end|>``, ``</s>``), which decoding with
+    ``skip_special_tokens=False`` leaves, are dropped first, and half a character is U+FFFD,
+    as in the code that runs.
     """
     response = _drop_trailing_special_tokens(whole_text(response))
-    blocks = _FENCED_BLOCK.findall(response)
-    if len(blocks) < 2:  # nothing to choose between: the verifier is not read
-        return blocks[-1] if blocks else response
+    blocks = list(fenced_blocks(response, _OPENS))
+    if not blocks:
+        return response
+    programs = [response, *blocks] if is_unfenced(response) else blocks
+    diffs = [text for text in (response, *blocks) if holds_diff(text)]
+    if len(programs) == 1 and diffs != [response]:  # one choice: the verifier is not read
+        return blocks[0]
     try:
-        called = set(public_names(loaded_names(env)))
+        called, patched = set(public_names(loaded_names(env))), applies_patch(env)
     except (OSError, UnicodeDecodeError):  # a setup failure: the run gets no verdict
         return blocks[-1]
-    defined = [called.intersection(defined_names(block)) for block in blocks]
-    every = [block for block, names in zip(blocks, defined, strict=True) if names == called]
-    some = [block for block, names in zip(blocks, defined, strict=True) if names]
-    return (every or some or blocks)[-1]
+    defined = [called.intersection(defined_names(text)) for text in programs]
+    some = [(text, names) for text, names in zip(programs, defined, strict=True) if names]
+    every = [text for text, names in some if names == called]
+    return (every or [text for text, _ in some] or (diffs if patched else []) or blocks)[-1]
 
 
 @functools.cache

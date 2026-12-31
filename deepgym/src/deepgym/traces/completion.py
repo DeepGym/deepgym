@@ -34,7 +34,8 @@ def single_turn_prompt(env: Environment) -> str:
 
     The added sentence states the rule :func:`~deepgym.integrations.verl.extract_code`
     applies, naming the functions and classes *env*'s verifier calls on the solution, less
-    any that start with ``_`` (:func:`~deepgym.adversarial.public_names`).
+    any that start with ``_`` (:func:`~deepgym.adversarial.public_names`). It does not say
+    that a block without a diff can follow a patch.
     """
     names = [f'`{name}`' for name in public_names(loaded_names(env))]
     if len(names) > 1:

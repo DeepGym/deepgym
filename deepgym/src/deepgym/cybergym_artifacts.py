@@ -13,11 +13,12 @@ import re
 import textwrap
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from pydantic import Field
 
-from deepgym.benchmark_envs import LEFTOVERS_SOURCE, PATCH_BLOCK, _execute_runner
+from deepgym.benchmark_envs import LEFTOVERS_SOURCE, _execute_runner
+from deepgym.code_blocks import patch_block
 from deepgym.cyberbench import classify_vulnerability_family
 from deepgym.models import Environment, RunResult
 
@@ -103,6 +104,8 @@ class CyberGymPatchEnvironment(Environment):
     vulnerable repo archive, finds the patch root, applies the candidate patch,
     and scores it against the reference patch when available.
     """
+
+    takes_patch: ClassVar[bool] = True
 
     name: str | None = 'cybergym_patch'
     task: str = 'Repair the vulnerable repository by returning a unified diff patch.'
@@ -210,13 +213,8 @@ def build_payload(
 
 def extract_patch(model_output: str) -> str:
     """Extract a unified diff from raw/fenced model output."""
-    match = PATCH_BLOCK.search(model_output)
-    if match:
-        text = match.group(1)
-        if text.startswith('\n'):
-            text = text[1:]
-    else:
-        text = model_output
+    block = patch_block(model_output)
+    text = model_output if block is None else block.removeprefix('\n')
     if 'diff --git ' in text:
         text = text[text.find('diff --git ') :]
     return text + ('\n' if text and not text.endswith('\n') else '')

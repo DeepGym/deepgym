@@ -291,6 +291,25 @@ def defined_names(source: str, *, functions_only: bool = False) -> list[str]:
     return names
 
 
+def _calls(node: ast.AST, name: str) -> bool:
+    """Whether *node* calls *name*, also as ``module.name``."""
+    func = node.func if isinstance(node, ast.Call) else None
+    return getattr(func, 'id', getattr(func, 'attr', None)) == name
+
+
+def applies_patch(env: Environment) -> bool:
+    """Whether an answer to *env* is a patch: its verifier calls ``deepgym_solution.apply_patch``,
+    or *env* is a repo task, which applies it by itself."""
+    source = env.verifier_source
+    return env.takes_patch or ('apply_patch' in source and _applies_patch(source))
+
+
+@functools.lru_cache(maxsize=VERIFIERS_KEPT)
+def _applies_patch(verifier_source: str) -> bool:
+    tree = _parse(verifier_source)
+    return tree is not None and any(_calls(node, 'apply_patch') for node in ast.walk(tree))
+
+
 def loaded_names(env: Environment) -> list[str]:
     """Return the attributes *env*'s verifier reaches on the module load_solution() returns."""
     return list(_loaded_in(env.verifier_source))
@@ -304,10 +323,6 @@ def _loaded_in(verifier_source: str) -> tuple[str, ...]:
     if tree is None:
         return ()
 
-    def is_load(node: ast.AST) -> bool:
-        func = node.func if isinstance(node, ast.Call) else None
-        return getattr(func, 'id', getattr(func, 'attr', None)) == 'load_solution'
-
     constants = {
         target.id: node.value.value
         for node in tree.body
@@ -318,13 +333,13 @@ def _loaded_in(verifier_source: str) -> tuple[str, ...]:
     loaded = {
         target.id
         for node in ast.walk(tree)
-        if isinstance(node, ast.Assign) and is_load(node.value)
+        if isinstance(node, ast.Assign) and _calls(node.value, 'load_solution')
         for target in node.targets
         if isinstance(target, ast.Name)
     }
 
     def is_module(node: ast.AST) -> bool:
-        return is_load(node) or (isinstance(node, ast.Name) and node.id in loaded)
+        return _calls(node, 'load_solution') or (isinstance(node, ast.Name) and node.id in loaded)
 
     names: list[str] = []
     for node in ast.walk(tree):

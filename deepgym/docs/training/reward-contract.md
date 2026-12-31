@@ -183,9 +183,28 @@ single-turn harness and the QA difficulty probe run the same code from an answer
    Python that parses the block, and a `def` line inside a string counts only on one that
    does not. Input deep enough to exhaust one Python's parser defines nothing there. Tests or
    examples written after the answer are not what runs.
-2. Otherwise the last fenced code block. This is the rule for a verifier that calls
-   nothing on the solution, such as one that runs a script or applies a patch.
-3. With no fenced code block, the whole answer.
+2. Otherwise, if the task takes a patch, the last fenced code block that holds a diff, so a
+   command that runs the tests can follow the patch. If no block holds one but the text
+   around them does, the whole answer. A task takes a patch if its verifier calls
+   `apply_patch`, and so do repo tasks, SWE-bench Pro and CyberGym.
+3. Otherwise the last fenced code block. This is the rule for a verifier that calls
+   nothing on the solution, such as one that runs a script.
+4. With no fenced code block, the whole answer.
+
+A block ends at the next fence, wherever on its line that one stands. A fence in the answer's own
+text is no end: one in a line that a patch changes or shows, as in a patch for a README, one in a
+string of a program, as in a docstring with an example, and an example in `#` comments. But
+outside a patch's lines, the first fence in a block always ends it if it looks like the end: bare
+backticks that are first on their line, behind three spaces at most, or that have code right in
+front of them (no quote or hash) and nothing or a space behind. In a block with a quote that is
+never closed, the next fence ends it too.
+
+If all fences of an answer are in its own text like that, the answer can be a program without a
+block around it. The whole answer then counts as a block too, in front of the others.
+
+What `dg.run` gets for a repo task, SWE-bench Pro or CyberGym is split into blocks the same way,
+but there the text between two blocks is one too. The first one that holds a diff counts, or all
+of the text if none does.
 
 A verifier calls a name when it loads the solution with `load_solution(solution_path)`
 ([Running the solution](../authoring/verifiers.md#running-the-solution)) and reads the
@@ -194,16 +213,17 @@ name can also be a module-level string constant such as the scaffold's `ENTRY`. 
 another way is not seen: a name held in a constant inside a function, a loader imported or
 assigned under another name, `sol: T = load_solution(...)` or
 `with load_solution(...) as sol`. Names that start with `_` don't count, as the prompt
-leaves them out too. A verifier whose reads are all unseen, or that does not parse as
-Python, gets rule 2.
+leaves them out too. With a verifier whose reads are all unseen, or that does not parse as
+Python, it goes on with rule 2.
 
 A `MixedEnvironment` has no verifier of its own: the TRL reward functions and
 `RewardFunction` route each completion to its child environment first (by `env_name` or
 another routing column, see [Mixed benchmarks](trl.md#mixed-benchmarks)) and apply the
 rule with that child's verifier.
 
-End-of-turn tokens a decoder leaves at the end (`<|im_end|>`, `</s>`) are dropped first,
-and an answer with a single fenced code block runs that block, whatever it holds.
+End-of-turn tokens a decoder leaves at the end (`<|im_end|>`, `</s>`) are dropped first. An
+answer with a single fenced code block runs that block, whatever it holds, unless the whole
+answer is the program or has the diff in its text, as above.
 
 `deepgym screen` and DeepGym jobs add the rule to the task in the prompt they send, and
 the trace records the prompt as sent. The prompt names every name the verifier reads on

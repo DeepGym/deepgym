@@ -26,7 +26,9 @@ trainer.train()
 
 - It runs the last fenced code block of each completion that defines every function the
   verifier calls, else the last that defines one of them, else the last fenced code block,
-  or all of it if there is none ([which code runs](reward-contract.md#which-code-runs)).
+  or all of it if there is none. For a task that takes a patch, it is the last block that
+  holds a diff, or all of it if only its text does
+  ([which code runs](reward-contract.md#which-code-runs)).
   Completions can be plain text or conversations (lists of message dicts, including
   tool-calling turns); for a conversation, the last assistant turn is the answer.
 - A completion whose sandbox or verifier failed gets `None`, not 0.0. When every reward

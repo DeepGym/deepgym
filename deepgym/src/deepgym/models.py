@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from functools import cached_property
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, ClassVar, Literal, get_args
 
 from pydantic import (
     AfterValidator,
@@ -179,6 +179,9 @@ class Environment(WarnsOfUnknownFields):
     The environment specifies the task prompt, verifier logic, execution
     constraints, and optional pre-built sandbox snapshot.
     """
+
+    takes_patch: ClassVar[bool] = False
+    """Whether an answer is a patch that the environment applies to a repository by itself."""
 
     name: str | None = None
     """Optional stable environment identifier used for routing and reporting."""

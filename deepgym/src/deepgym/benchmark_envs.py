@@ -11,11 +11,12 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import Field, PrivateAttr
 
 from deepgym.answer_clock import answer_graded, answer_next
+from deepgym.code_blocks import holds_diff, patch_block
 from deepgym.exceptions import DeepGymError, VerifierError
 from deepgym.harbor import HarborEnvironment, HarborTask, load_tasks
 from deepgym.integrations.hf import _require_datasets
@@ -43,8 +44,6 @@ LEFTOVERS_SOURCE = Path(__file__).with_name('_patch_leftovers.py').read_text(enc
 # anything the patch wrote executes, as root, so it can stop the runner itself.
 _TESTS_STARTED = 'deepgym-runner: running the tests'
 
-# It runs on the host, over whatever a model wrote: only one way to read the rest of the line.
-PATCH_BLOCK = re.compile(r'```(?:diff|patch)?[^\S\n]*\n(.*?)```', re.DOTALL | re.IGNORECASE)
 _JSON_LIST_RE = re.compile(r'^\s*\[', re.DOTALL)
 _TASK_ROUTE_KEYS = (
     'task',
@@ -169,11 +168,11 @@ def _environment_aliases(env: Environment) -> set[str]:
 
 
 def _parse_patch_from_model_output(model_output: str) -> str:
-    match = PATCH_BLOCK.search(model_output)
+    block = patch_block(model_output)
     # Its end stays as it is. Blank lines there can be context lines of the last hunk, with a
     # space or without one: git refuses a hunk that lacks lines, and ignores blank ones behind it.
-    patch = (match.group(1) if match else model_output).lstrip().removesuffix('\n')
-    if not match and not patch.startswith(('diff --git', '--- ', '*** ')):
+    patch = (model_output if block is None else block).lstrip().removesuffix('\n')
+    if block is None and not holds_diff(patch):
         return ''
     return patch + '\n' if patch else ''
 
@@ -1491,6 +1490,8 @@ class PatchVerifier:
 class SWEBenchProEnvironment(Environment):
     """SWE-bench Pro benchmark adapter."""
 
+    takes_patch: ClassVar[bool] = True
+
     name: str | None = 'swebench_pro'
     task: str = (
         'Repair the repository by returning a unified diff patch. Change only the code: '
@@ -1666,6 +1667,8 @@ class RepoPatchEnvironment(Environment):
     boundary. As with any repo patch task, a patch can also make the tests exit 0 by
     editing the code they run, so the reward is only as strong as the tests.
     """
+
+    takes_patch: ClassVar[bool] = True
 
     verifier_code: str = 'return 0.0'
     domain: str = 'software-engineering'

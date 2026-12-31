@@ -31,6 +31,7 @@ from deepgym.sandbox import (
     split_wrapped_output,
     wrap_stderr,
 )
+from deepgym.who_waits import NOBODY, when_free
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -243,7 +244,7 @@ def _run_sandbox_runner(
     Raises:
         VerifierError: If the runner stopped without a verdict before its tests ran.
     """
-    sandbox = dg.open_sandbox(env)
+    sandbox = when_free(dg.open_sandbox, env, player=NOBODY)
     try:
         sandbox.upload(script.encode('utf-8'), _RUNNER_PATH)
         sandbox.upload(json.dumps(payload, ensure_ascii=False).encode('utf-8'), _TASK_PATH)

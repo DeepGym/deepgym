@@ -22,6 +22,7 @@ from deepgym.models import Environment, HarborConditions, RunResult
 from deepgym.sandbox import build_run_result
 from deepgym.sandboxes import Sandbox, open_sandbox
 from deepgym.sandboxes.protocol import E2B_SNAPSHOT_MODE, LIFETIMES_S, SandboxResources
+from deepgym.who_waits import NOBODY, when_free
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -98,7 +99,7 @@ class HarborEnvironment(Environment):
         conditions = env.conditions(dg, snapshot=snapshots is not None)
         online = conditions.agent_network
         return run_agent(
-            env._open(dg, online, self.harbor_task.resources),
+            when_free(env._open, dg, online, self.harbor_task.resources, player=NOBODY),
             env._transfer_task(dg),
             script,
             conditions=conditions,
@@ -235,7 +236,13 @@ class HarborEnvironment(Environment):
         opening = nullcontext() if agent.snapshot else making_a_sandbox()
         try:
             with grader_setup(agent.snapshot is not None), opening:
-                grader = verifier_env._open(dg, online, task.verifier_resources)
+                grader = when_free(
+                    verifier_env._open,
+                    dg,
+                    online,
+                    task.verifier_resources,
+                    make_room=agent.make_room,
+                )
         except ActionError as exc:
             assert agent.snapshot is not None
             result = setup_zero(exc, 'grader')

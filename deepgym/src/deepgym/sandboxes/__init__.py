@@ -23,6 +23,7 @@ from deepgym.exceptions import (
 )
 from deepgym.key_check import check_key
 from deepgym.sandboxes import open_now
+from deepgym.sandboxes.places import E2B_SANDBOXES
 from deepgym.sandboxes.protocol import (
     TRUSTED_PATH,
     ExecResult,
@@ -124,6 +125,8 @@ def open_sandbox(
         start = partial(start, image, egress)
     else:
         start = partial(start, image)
+    if provider == 'e2b':
+        return E2B_SANDBOXES.take(partial(open_now.opened, start))
     return open_now.opened(start)
 
 

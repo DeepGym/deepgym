@@ -59,7 +59,7 @@ def plan_of(hours: int) -> Callable[[int], str | None]:
 
 @pytest.mark.parametrize(
     ('plan_hours', 'asked_for', 'notices'),
-    [(24, [24 * HOUR], 0), (1, [24 * HOUR, HOUR], 1)],
+    [(24, [24 * HOUR] * 2, 0), (1, [24 * HOUR, HOUR, HOUR], 1)],
     ids=['a-24-hour-plan', 'a-1-hour-plan'],
 )
 def test_e2b_keeps_a_sandbox_as_long_as_its_plan_allows(
@@ -72,11 +72,11 @@ def test_e2b_keeps_a_sandbox_as_long_as_its_plan_allows(
     sandbox_class, asked = e2b_sandbox_class(monkeypatch, plan_of(plan_hours))
 
     with caplog.at_level(logging.WARNING, logger=E2B_LOGGER):
-        box = sandbox_class()
+        boxes = [sandbox_class(), sandbox_class()]
 
     assert asked == asked_for
-    assert box.lifetime_s == plan_hours * HOUR
-    # A lifetime shorter than the one asked for is never taken silently.
+    assert [box.lifetime_s for box in boxes] == [plan_hours * HOUR] * 2
+    # A lifetime shorter than the one asked for is never taken silently, but not said each time.
     said = [record.getMessage() for record in caplog.records if record.name == E2B_LOGGER]
     assert [f'limits sandboxes to {plan_hours} h' in line for line in said] == [True] * notices
 

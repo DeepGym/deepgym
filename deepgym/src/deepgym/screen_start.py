@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from deepgym.models import MODEL_FAULT_ERRORS, MultiTurnEnvironment, RunResult
 from deepgym.sandbox import error_result
 from deepgym.traces.redacted import redact_error
+from deepgym.who_waits import NOBODY, when_free
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -91,7 +92,7 @@ def grade_start_state(dg: DeepGym, env: Task) -> StartState:
         (result,) = dg.run_batch(env, ['']).results  # a run that raised comes back as a result
         return StartState.from_result(result)
     try:
-        with dg.session(env) as session:
+        with when_free(dg.session, env, player=NOBODY) as session:
             session.start()
             result = session.score()
     except Exception as exc:  # a failure, such as output that does not parse, has no verdict

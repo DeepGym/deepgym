@@ -42,6 +42,7 @@ from deepgym.qa.solution_signs import blob_id
 from deepgym.redaction import redactor
 from deepgym.screen_runner import MOST_OUTPUT_TOKENS
 from deepgym.session import OUTPUT_DIR, _standalone
+from deepgym.who_waits import when_free
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -148,7 +149,7 @@ def write_answers(
     given = {'/check/instruction.md': task.instruction.encode()}
     given |= {f'/solution/{name}': content for name, content in task.solution.items()}
     say('Its machine at E2B is being made. The first time, that can take ten minutes.')
-    with _Session(dg, _without_tests(env, dg), place / RECORD) as session:
+    with when_free(_Session, dg, _without_tests(env, dg), place / RECORD) as session:
         initial = session.start()
         session.give(given)
         known = _look(session, task.tests, private, say)

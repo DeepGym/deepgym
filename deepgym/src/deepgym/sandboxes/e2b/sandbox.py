@@ -36,6 +36,7 @@ from deepgym.sandboxes.e2b.exec_output import new_record, program_call, wrapped
 from deepgym.sandboxes.e2b.exec_record import run
 from deepgym.sandboxes.e2b.image_env import NO_RECORD, READ, recorded
 from deepgym.sandboxes.e2b.seal import SEAL, SEAL_TIMEOUT_S
+from deepgym.sandboxes.places import E2B_SANDBOXES
 from deepgym.sandboxes.protocol import E2B_LIFETIME_S as LIFETIME_S
 from deepgym.sandboxes.protocol import (
     E2B_SNAPSHOT_MODE,
@@ -52,6 +53,8 @@ logger = logging.getLogger(__name__)
 # E2B refuses a lifetime the account's plan does not allow, and its message names the plan's
 # own limit in whole hours (one on a Hobby plan).
 _PLAN_LIMIT = re.compile(r'Timeout cannot be greater than (\d+) hours')
+_longest_s = LIFETIME_S
+"""The lifetime to ask for: the plan's own, once E2B has refused LIFETIME_S because of it."""
 # How much longer than the command's own deadline the SDK waits for it to end.
 _WAIT_GRACE_S = 15
 # How long E2B may take to hand over a sandbox. The SDK allows 60 s, just when E2B's API stops
@@ -98,7 +101,7 @@ class E2BSandbox:
         lifetime_s: int | None = None,
     ) -> None:
         """Create the sandbox, asking once more for the plan's own lifetime if E2B refuses
-        LIFETIME_S because of the plan.
+        LIFETIME_S because of the plan. The next ones ask for that at once.
 
         Args:
             template: The E2B template to boot, or None for E2B's default.
@@ -109,6 +112,7 @@ class E2BSandbox:
             internet: Give a Harbor phase public internet.
             lifetime_s: How long E2B keeps it, if not for LIFETIME_S.
         """
+        global _longest_s
         self._template = template
         self.network_blocked = not (internet or egress)
         # The records of commands that ended, for the next command to delete.
@@ -122,7 +126,7 @@ class E2BSandbox:
         # What an image sets is read before the policy runs, never on a machine that it ran on.
         boot = SEAL if self.policy_ran else f'{{ {SEAL} && {READ}; }}'
         try:
-            self._create(lifetime_s or LIFETIME_S, egress)
+            self._create(lifetime_s or _longest_s, egress)
         except SandboxException as exc:
             allowed = _PLAN_LIMIT.search(str(exc))
             if allowed is None:
@@ -134,7 +138,8 @@ class E2BSandbox:
                 hours,
                 LIFETIME_S // 3600,
             )
-            self._create(hours * 3600, egress)
+            _longest_s = hours * 3600
+            self._create(_longest_s, egress)
         self.id = self._sandbox.sandbox_id
         try:
             # From /: the agent whose snapshot this is may have removed the image's own folder.
@@ -380,5 +385,7 @@ class E2BSandbox:
         except Exception:
             logger.warning('Failed to delete e2b sandbox %s', self.id)
             return False
+        finally:
+            E2B_SANDBOXES.ended(self)
         open_now.discard(self)
         return True

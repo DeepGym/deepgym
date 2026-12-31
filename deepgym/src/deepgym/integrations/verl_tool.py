@@ -67,7 +67,8 @@ import base64
 import io
 import logging
 import threading
-from contextvars import ContextVar
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import uuid4
@@ -86,11 +87,13 @@ from deepgym.integrations.verl import log_sandbox_failures, reward_metrics
 from deepgym.integrations.verl_mask import exclude_unscored
 from deepgym.json_reading import read_json
 from deepgym.models import Action, ActionType, MultiTurnEnvironment, Observation, RunResult
+from deepgym.process_groups import Runs, runs_here
 from deepgym.qa.evidence import why_unscored
 from deepgym.registry import load_environment
 from deepgym.sandbox import error_result
 from deepgym.session import Session, failure_result
 from deepgym.session_env import as_session_env
+from deepgym.who_waits import ASYNCIO, when_free
 
 logger = logging.getLogger(__name__)
 
@@ -176,6 +179,9 @@ class DeepGymSessionTool(BaseTool):
         self._sessions: dict[str, Session] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._failed: dict[str, RunResult] = {}
+        # One that waits here for a place at E2B leaves asyncio's own threads to the steps of those
+        # that have one.
+        self._opens = ThreadPoolExecutor(thread_name_prefix='deepgym-opens')
 
     async def create(
         self, instance_id: str | None = None, **kwargs: Any
@@ -349,17 +355,21 @@ class DeepGymSessionTool(BaseTool):
 
     async def _open(self, episode: str, env: MultiTurnEnvironment) -> Observation:
         """Create and start the episode's session; never lose it if we're cancelled meanwhile."""
-        task = asyncio.ensure_future(asyncio.to_thread(self._start, env))
+        # In a context of its own, as with asyncio.to_thread.
+        run, runs = copy_context().run, Runs()
+        run(runs_here.set, runs)
+        opening = self._opens.submit(run, self._start, env)
         try:
-            session, obs = await asyncio.shield(task)
+            session, obs = await asyncio.wrap_future(opening)
         except asyncio.CancelledError:
-            task.add_done_callback(_close_started)
+            runs.end()  # It waits for no place any more. Python would wait for its thread.
+            opening.add_done_callback(_close_started)
             raise
         self._sessions[episode] = session
         return obs
 
     def _start(self, env: MultiTurnEnvironment) -> tuple[Session, Observation]:
-        session = self._dg.session(env)
+        session = when_free(self._dg.session, env, player=ASYNCIO)
         try:
             return session, session.start()
         except BaseException:
@@ -473,11 +483,11 @@ def _no_verdict(exc: Exception) -> RunResult:
     return error_result(exc)
 
 
-def _close_started(task: asyncio.Future) -> None:
+def _close_started(opening: Future) -> None:
     """Close a session whose start finished after its caller was cancelled."""
-    if task.cancelled() or task.exception() is not None:
+    if opening.cancelled() or opening.exception() is not None:
         return
-    session, _ = task.result()
+    session, _ = opening.result()
     threading.Thread(target=session.close, daemon=True).start()
 
 

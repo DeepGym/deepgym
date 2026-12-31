@@ -127,6 +127,7 @@ from deepgym.sandboxes.setpriv import READ_CAPS, drop_to, must_start
 from deepgym.solution_runtime import MIN_FREE_BYTES, MIN_FREE_INODES
 from deepgym.tools import HttpTool, lost_response, redact, run_command
 from deepgym.verifier_template import guard_crashes, reports
+from deepgym.who_waits import agents_code
 from deepgym.workdir_unpack import LIMIT_EXIT, SETUP_EXIT
 
 if TYPE_CHECKING:
@@ -2827,7 +2828,7 @@ def run_episode(
         obs = session.start()
         while not session.done:
             try:
-                obs = session.step(agent(obs)).observation
+                obs = session.step(agents_code(agent, obs)).observation
             except Exception:
                 if not session.done:  # the agent failed, or its action was rejected
                     raise

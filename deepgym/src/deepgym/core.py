@@ -71,6 +71,7 @@ from deepgym.sandboxes.daytona import (
 from deepgym.session import LocalBackend, SandboxBackend, Session, run_episode
 from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, TracedSession
 from deepgym.traces.checkout import deepgym_checkout
+from deepgym.who_waits import NOBODY, when_free
 from deepgym.windows_session import WindowsBackend
 from deepgym.worker_pool import WorkerPool, as_done
 
@@ -213,7 +214,8 @@ class DeepGym:
             if self._local_executor is not None:
                 result = self._run_local(env, model_output)
             else:
-                result = self._run_in(self.open_sandbox(env), env, model_output)
+                sandbox = when_free(self.open_sandbox, env, player=NOBODY)
+                result = self._run_in(sandbox, env, model_output)
             return with_reply_hint(result, env, model_output)
         finally:  # Also if it raised: a verifier that was cut off looks like a broken one.
             open_now.check_not_interrupted()
@@ -386,11 +388,11 @@ class DeepGym:
             if not isinstance(agent, ClaudeCodeAgent | CodexAgent):
                 raise IncompatibleTaskError('Harbor episodes require a CLI agent')
         if isinstance(agent, Agent):
-            with self.session(env) as session:
+            with when_free(self.session, env) as session:
                 return play_episode(session, agent, task=env.task, budget=budget or Budget())
         if budget is not None:
             raise ValueError('budget requires an Agent harness with a run method')
-        return run_episode(self.session(env), agent)
+        return run_episode(when_free(self.session, env), agent)
 
     def trace(
         self,

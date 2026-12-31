@@ -163,6 +163,25 @@ or the template an environment's `image` names (below).
   the CPUs and memory it was built with, so a task that needs more needs a template built
   bigger. DeepGym builds one for a Harbor task that declares `cpus` and `memory_mb` (see
   [Harbor images and network](environments/importers.md#harbor-images-and-network)).
+- A free E2B account runs 10 sandboxes at once and may start one a second. A Pro account runs
+  100 or more and may start five a second ([E2B's limits](https://e2b.dev/docs/billing)). When
+  E2B refuses one more, DeepGym waits for a place if it deletes the sandbox itself: in `dg.run`,
+  `dg.run_batch`, `dg.eval`, `dg.run_episode`, the rewards and tools for trainers, `deepgym qa`
+  and `deepgym screen`. A warning says once that the account is full. The wait takes nothing from
+  the agent's time or a verifier's. To start fewer at once, lower `max_parallel`,
+  `--max-parallel` or `--concurrency`.
+- If no such run of the same process has a sandbox and no place gets free for 10 minutes, the
+  wait ends with no verdict and E2B's refusal.
+- A session that your own code opens with `dg.session` or `dg.trace` gets that refusal at once.
+  So does every run while such a session is open, since it could be waiting for that run. The
+  same goes for whatever an agent's code starts, and for `dg.run`, `dg.run_batch` and `dg.eval`
+  while an episode is played. Open at most as many sessions as your account has places.
+- To play more episodes than that, call `dg.run_episode` in the threads of a pool. An agent's
+  code must not do that in threads of its own: DeepGym can't see who started those, and the
+  episodes would wait for each other.
+- A Harbor run with Claude Code or Codex needs a second sandbox, for its grader. If that one has
+  to wait, DeepGym deletes the agent's first, once it has read all that it needs there. You can't
+  score such a session again.
 - E2B streams a command's output over one long request, which can be lost while the
   command runs on, or stay open after it has ended. While a stream is open, DeepGym asks
   E2B every 5 seconds whether the command still runs. Output that is still arriving once it

@@ -44,6 +44,7 @@ from deepgym.sandbox import error_result
 from deepgym.screen import ScreenAttempt, Task, observed_models
 from deepgym.traces import AgentMeta, Trace, write_trace
 from deepgym.traces.completion import grade_and_trace, single_turn_prompt
+from deepgym.who_waits import when_free
 
 if TYPE_CHECKING:
     from anthropic import Anthropic
@@ -247,7 +248,7 @@ def make_runner(
                     harness.effort, harness.max_tokens = level, tokens
                 elif isinstance(harness, (OpenAIToolAgent, OpenAIComputerAgent)):
                     harness.effort = effort
-                traced = dg.trace(env, meta)
+                traced = when_free(dg.trace, env, meta)
                 with traced:
                     result, grade = play_episode(traced, harness, task=env.task, budget=budget)
                 if isinstance(harness, CodexAgent) and (

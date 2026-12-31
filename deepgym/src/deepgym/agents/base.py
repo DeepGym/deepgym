@@ -17,6 +17,7 @@ from deepgym.session import Session, StepResult
 from deepgym.traces.capture import TracedSession
 from deepgym.traces.redacted import redact_trajectory
 from deepgym.traces.schema import TraceMessage, Usage, sum_usage
+from deepgym.who_waits import agents_code
 
 logger = logging.getLogger(__name__)
 
@@ -277,7 +278,7 @@ def play_episode(
         The agent's result and the final grade.
     """
     initial = session.start()
-    result = agent.run(session, initial, task=task, budget=budget)
+    result = agents_code(agent.run, session, initial, task=task, budget=budget)
     reason = result.termination_reason
     if result.final_text and not result.replied:  # any Agent, not only ours
         session.reply(result.final_text)

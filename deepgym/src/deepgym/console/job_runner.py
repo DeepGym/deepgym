@@ -25,6 +25,7 @@ from deepgym.harbor import HarborEnvironment
 from deepgym.models import Environment, MultiTurnEnvironment, RunResult
 from deepgym.traces import AgentMeta, Trace, TracedSession, write_trace
 from deepgym.traces.completion import grade_and_trace, single_turn_prompt
+from deepgym.who_waits import when_free
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +126,7 @@ class JobRunner:
         )
         try:
             harness = build_agent(spec)
-            traced = dg.trace(env, agent, variant=0)
+            traced = when_free(dg.trace, env, agent, variant=0)
         except Exception:
             self._record_totals(key, None)
             raise

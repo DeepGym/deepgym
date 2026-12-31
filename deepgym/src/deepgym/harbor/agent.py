@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import shlex
 import time
+from collections.abc import Callable
 from contextlib import ExitStack
 from typing import NamedTuple
 
@@ -67,6 +68,9 @@ class AgentRun(NamedTuple):
     outputs: bytes = b''
     """What it left in Harbor's folder for outputs, as a gzipped tar; empty for nothing, for a
     snapshot, or when the task declares that folder itself."""
+
+    make_room: Callable[[], object] = lambda: None
+    """Deletes its sandbox if that still stands, for a grader that has to wait for a place."""
 
 
 def agent_backend(

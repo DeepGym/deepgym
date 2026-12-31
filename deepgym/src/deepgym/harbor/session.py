@@ -89,6 +89,11 @@ class HarborSession(Session):
         result = error_result(exc, self.sandbox_id) if phase == 'grader' else self._failure(exc)
         return result.model_copy(update={'metrics': failure_metrics(phase, exc)})
 
+    def _make_room(self) -> None:
+        """Close the session while it is graded. Nobody has a use for its sandbox any more."""
+        self._closed = True
+        self._backend.close()
+
     def _grade(self) -> RunResult:
         """Preserve abandoned episodes and collect files only after confirmed teardown."""
         if self._failed_result is not None:
@@ -118,6 +123,7 @@ class HarborSession(Session):
                     diagnostics,
                 )
                 phase = 'grader'
+                agent = agent._replace(make_room=self._make_room)
                 return self._grader.grade_submission(self._dg, agent, started)
             except Exception as exc:
                 result = self._grading_failure(exc, phase)

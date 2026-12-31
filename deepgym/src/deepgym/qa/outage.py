@@ -4,7 +4,7 @@ tell for certain, so QA asks the provider."""
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from operator import itemgetter
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, TypeVar
@@ -119,13 +119,14 @@ class QAClient:
 
     def run_episodes(
         self, env: MultiTurnEnvironment, plans: Sequence[Sequence[Action]]
-    ) -> list[tuple[Trajectory | None, RunResult]]:
+    ) -> Iterator[tuple[Trajectory | None, RunResult]]:
         """An episode for each of *plans*, which takes its actions, in their order. One that got
         lost has no trajectory.
 
         No more than :data:`_EPISODES` are played at a time, and in local mode only one. The next
-        ones start when all of these are over: then a provider that fails is asked before more runs
-        are lost. Those that are made once more go one at a time.
+        ones start when all of these are over and taken: then a provider that fails is asked before
+        more runs are lost, and only these, with their screenshots, are kept. Those that are made
+        once more go one at a time.
         """
         # In local mode all of them have the ports and the files of this machine.
         at_once = 1 if self._dg.backend == 'local' else _EPISODES
@@ -139,10 +140,10 @@ class QAClient:
             trajectories.update(zip(some, (trajectory for trajectory, _ in played)))
             return [result for _, result in played]
 
-        results: list[RunResult] = []
         for start in range(0, len(plans), at_once):
-            results += self._settled(env, range(len(plans))[start : start + at_once], make)
-        return [(trajectories.get(at), result) for at, result in enumerate(results)]
+            some = range(len(plans))[start : start + at_once]
+            for at, result in zip(some, self._settled(env, some, make)):
+                yield trajectories.pop(at, None), result
 
     def run_agent_phase(self, env: HarborEnvironment, script: str) -> AgentRun | RunResult:
         """:meth:`~deepgym.harbor.environment.HarborEnvironment.run_agent_phase`."""

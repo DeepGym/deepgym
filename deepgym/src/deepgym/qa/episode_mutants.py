@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -107,11 +107,11 @@ def with_write(env: MultiTurnEnvironment, index: int, content: str) -> list[Acti
 
 def replay_mutants(
     env: MultiTurnEnvironment, plans: Sequence[Sequence[Action]], dg: QAClient
-) -> list[tuple[Trajectory | None, RunResult]]:
+) -> Iterator[tuple[Trajectory | None, RunResult]]:
     """Replay each of *plans* as :func:`~deepgym.qa.checks.replay_episode` does, several at once
     where each has a machine of its own."""
-    played = dg.run_episodes(env, plans)
-    return [(trajectory, as_evidence(result)) for trajectory, result in played]
+    for trajectory, result in dg.run_episodes(env, plans):
+        yield trajectory, as_evidence(result)
 
 
 def _written_implementations(env: MultiTurnEnvironment) -> dict[str, int]:

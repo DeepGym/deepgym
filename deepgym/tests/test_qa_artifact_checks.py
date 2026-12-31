@@ -121,7 +121,7 @@ def test_a_replay_that_got_no_verdict_proves_nothing(
     tmp_path: Path, local_dg: DeepGym, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def replay_one_without_a_verdict(env: Any, plans: Any, dg: Any) -> list[tuple[Any, RunResult]]:
-        played = replay_mutants(env, plans, dg)
+        played = list(replay_mutants(env, plans, dg))
         (lost,) = (at for at, plan in enumerate(plans) if '"A"' not in plan[0].content)
         trajectory, result = played[lost]
         played[lost] = trajectory, result.model_copy(update={'exit_code': 2})  # its sandbox failed

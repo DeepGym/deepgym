@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import sys
 from argparse import Namespace
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -20,10 +20,12 @@ from deepgym.console.job_agents import (
     missing_sdk,
     single_reply,
     unisolated,
+    works_from_here,
 )
 from deepgym.console.schemas import CLI_AGENTS, AgentKind, ModelProvider
 from deepgym.factory.builder_start import NotReadyError
 from deepgym.factory.host_cli import host_cli
+from deepgym.harbor import HarborEnvironment
 from deepgym.sandboxes import PROVIDERS
 
 if TYPE_CHECKING:
@@ -84,24 +86,41 @@ def lacking(agent_kind: AgentKind, *, host_relay: bool) -> tuple[str | None, str
     return sdk, credential
 
 
-def check_fit(tasks: Mapping[str, Task], models: Mapping[str, AgentKind]) -> None:
+def _inside(args: Namespace) -> list[str]:
+    """The options of *args* that send a CLI agent into the sandbox of a session."""
+    options = ('allow_model_credentials', 'host_relay')
+    return [f'--{name.replace("_", "-")}' for name in options if getattr(args, name)]
+
+
+def check_fit(args: Namespace, tasks: Mapping[str, Task], models: Mapping[str, AgentKind]) -> None:
     """Make sure that the agent of each of *models* can run each of *tasks*.
 
     Raises:
         ValueError: With the first gym that one can't run, and the agents that can.
     """
+    options = _inside(args)
     for task_id, env in tasks.items():
         for kind in models.values():
-            if problem := _misfit(task_id, env, kind):
-                able = [other for other in AGENTS if not _misfit(task_id, env, other)]
-                raise ValueError(f'{problem}. Agents that can: {", ".join(able) or "none"}')
+            if problem := _misfit(task_id, env, kind, inside=bool(options)):
+                able = ', '.join(_able(task_id, env, options))
+                raise ValueError(f'{problem}. Agents that can: {able or "none"}')
 
 
-def _misfit(name: str, env: Task, kind: AgentKind) -> str | None:
+def _able(name: str, env: Task, options: list[str]) -> Iterator[str]:
+    """The agents that can run the gym *name*, with these *options* or without them."""
+    for kind in AGENTS:
+        if not _misfit(name, env, kind, inside=bool(options)):
+            yield kind
+        elif not _misfit(name, env, kind, inside=False):
+            yield f'{kind} without {" and ".join(options)}'
+
+
+def _misfit(name: str, env: Task, kind: AgentKind, *, inside: bool) -> str | None:
     """Why *kind* can't run the gym *name*; None when it can. Claude Code can give a gym its single
     answer, with no tool. Codex has no way to run without its shell."""
     if kind not in CLI_AGENTS or not single_reply(env, kind):
-        return misfit(name, env, kind)
+        from_here = works_from_here(env, kind, inside=inside)
+        return misfit(name, env, kind, from_here=from_here)
     if kind == 'codex':
         return f'{name} takes a single answer, and Codex cannot run without its shell'
     return None
@@ -110,8 +129,8 @@ def _misfit(name: str, env: Task, kind: AgentKind) -> str | None:
 def check_options(
     args: Namespace, tasks: Mapping[str, Task], models: Mapping[str, AgentKind]
 ) -> None:
-    """Make sure that *args* say where to grade, and how the CLI agents get at their models in a
-    sandbox. An agent that gives single answers alone runs in none.
+    """Make sure that *args* say where to grade, and how an agent that runs in a sandbox gets at
+    its model there.
 
     Raises:
         ValueError: With what is missing or does not go together.
@@ -129,26 +148,35 @@ def check_options(
             f'--mode is missing. It says where the answers are graded: {", ".join(PROVIDERS)} or '
             'daytona, or local with --allow-local-exec, which is this machine'
         )
-    in_sandbox = any(_has_sessions(kind, tasks) for kind in models.values())
-    choices = (args.allow_model_credentials, args.host_relay).count(True)
-    if not in_sandbox <= choices <= bool(CLI_AGENTS & {*models.values()}):
+    in_sandbox = any(
+        kind in CLI_AGENTS and False in works_here(kind, tasks, args) for kind in models.values()
+    )
+    if not in_sandbox <= len(_inside(args)) <= bool(CLI_AGENTS & {*models.values()}):
+        if in_sandbox and any(isinstance(env, HarborEnvironment) for env in tasks.values()):
+            raise ValueError(
+                'For a Harbor task a CLI agent needs --mode e2b --host-relay, and not '
+                '--allow-model-credentials'
+            )
         raise ValueError(
-            'CLI agents require --allow-model-credentials or --host-relay, one of them; other '
-            'agents use neither'
+            'A CLI agent in a sandbox needs --allow-model-credentials or --host-relay, one of '
+            'them. Other agents use neither'
         )
     if in_sandbox and args.mode == 'local':
         raise ValueError('CLI agents require an isolated sandbox provider')
     for kind in models.values():
         for task_id, env in tasks.items():
-            if problem := unisolated(task_id, env, kind, args.mode):
+            from_here = works_from_here(env, kind, inside=bool(_inside(args)))
+            if problem := unisolated(task_id, env, kind, args.mode, from_here=from_here):
                 raise ValueError(problem)
     if args.mode == 'local':
         _guard_local_model_code(args.mode, args.allow_local_exec)
 
 
-def _has_sessions(kind: AgentKind, tasks: Mapping[str, Task]) -> bool:
-    """Whether the CLI agent *kind* works in a sandbox at one of *tasks*."""
-    return kind in CLI_AGENTS and not all(single_reply(env, kind) for env in tasks.values())
+def works_here(kind: AgentKind, tasks: Mapping[str, Task], args: Namespace) -> set[bool]:
+    """What holds of *kind* at one of *tasks* at least: that it works from this machine (see
+    :func:`works_from_here`), and that it does not."""
+    inside = bool(_inside(args))
+    return {works_from_here(env, kind, inside=inside) for env in tasks.values()}
 
 
 def check_machine(
@@ -161,18 +189,20 @@ def check_machine(
         first = model == args.model
         option = '--agent' if first else '--second-agent'
         stops, lacks = [], []
-        if own := kind == 'claude-code' and any(single_reply(e, kind) for e in tasks.values()):
+        from_here = works_here(kind, tasks, args)
+        if own := True in from_here:
             try:
                 own_claude_code()
             except NotReadyError as exc:
                 stops.append(str(exc).rstrip('.'))
-        if not own or _has_sessions(kind, tasks):
+        if False in from_here:
             relayed = kind in CLI_AGENTS and args.host_relay
             sdk, credential = lacking(kind, host_relay=relayed)
             stops += filter(None, [sdk])
             lacks += filter(None, [credential])
         if stops or lacks:
-            said = '. '.join([*stops, *lacks, _instead(kind, option, own=own)])
+            instead = _instead(kind, option, tasks, own=own)
+            said = '. '.join(filter(None, [*stops, *lacks, instead]))
             what = 'Error' if stops and first else 'Warning'
             can = "can't" if stops else 'may fail to'  # a key can come from a place not known here
             print(f'{what}: {option} {kind} {can} call {model}: {said}', file=sys.stderr)
@@ -180,14 +210,20 @@ def check_machine(
                 sys.exit(2)
 
 
-def _instead(kind: AgentKind, option: str, *, own: bool) -> str:
-    """What to use in place of *kind*. *own* is Claude Code on this machine."""
+def _instead(kind: AgentKind, option: str, tasks: Mapping[str, Task], *, own: bool) -> str:
+    """What to use for *tasks* in place of *kind*, if there is something. *own* is Claude Code on
+    this machine."""
+
+    def fits(other: AgentKind) -> bool:
+        return not any(_misfit(name, env, other, inside=False) for name, env in tasks.items())
+
     if own:
-        return f'With an API key, use {option} anthropic-completion'
+        by_key = filter(fits, ('anthropic-completion', 'anthropic-tool'))
+        return next((f'With an API key, use {option} {other}' for other in by_key), '')
     whose = 'an OpenAI' if AGENTS[kind].provider == 'anthropic' else 'a Claude'
     other = f'For {whose} model, use {option} {other_agent(kind)}'
-    if kind == 'openai-completion':
+    if kind in CLI_AGENTS or not fits('claude-code'):
+        return other
+    if AGENTS[kind].provider == 'openai':
         return f'{other}, or claude-code for {_OWN}'
-    if kind == 'anthropic-completion':
-        return f'For {_OWN}, use {option} claude-code. {other}'
-    return other
+    return f'For {_OWN}, use {option} claude-code. {other}'

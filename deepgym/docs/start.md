@@ -48,10 +48,10 @@ On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there.
    Needs Docker.
 4. **See how hard it is:** `deepgym screen ./my_gym --mode docker --agent claude-code --model opus --effort high --attempts 3`\
    Needs Claude Code and Docker. Without Claude Code it needs an API key: `--agent openai-completion`
-   with `deepgym[openai]`, or `--agent anthropic-completion` with `deepgym[anthropic]`. It works for a
-   gym that takes a single answer, as a built one usually does. If no attempt solves it, run it again
-   without `--effort` and with `--out highest.jsonl` before you call it hard: the model then thinks as
-   hard as it can. That takes much longer, and it may never finish an answer.
+   with `deepgym[openai]`, or `--agent anthropic-completion` with `deepgym[anthropic]`. If the solver
+   works in a shell and leaves files, these two are `openai-tool` and `anthropic-tool`. If no attempt
+   solves it, run it again without `--effort` and with `--out highest.jsonl` before you call it hard:
+   the model then thinks as hard as it can. That takes much longer, and it may never finish an answer.
 5. **Read `verifier.py` and the end of `SOURCE.md`, and approve:** `deepgym qa ./my_gym --mode docker --mutants --approve --by NAME`\
    Needs Docker, and your judgement. The build shows that end above its verdict, with the file's path.
 
@@ -64,15 +64,17 @@ marks, repair `verifier.py` and repeat step 3 ([more on such answers][answers]),
 
 **Without Docker,** step 1 takes `--mode local --unsafe-local-qa`, step 4 `--mode local --allow-local-exec`,
 and each `qa` goes without `--mode docker`. The grader then runs on your own machine as you, so read
-`verifier.py` once your answers are written, and before your first `qa`.
+`verifier.py` once your answers are written, and before your first `qa`. A gym whose solver works in a
+shell needs a sandbox for step 4, such as `--mode e2b`.
 
 **You build with the Claude Code or Codex that you already have** (`--agent codex`), and step 4 measures
-with that Claude Code too: it is asked once per attempt, without tools ([how][measure]). If your login
-expires during a build and no other Claude Code on this machine renews it, the build ends. Start
-`claude`, which renews it or asks you to sign in. Then run the command that the build printed last, and
-it goes on where it stopped. A token from `claude setup-token`, set as `CLAUDE_CODE_OAUTH_TOKEN`, avoids that
-([more][login]). If an API key is set in your terminal, the build and step 4 both take it, and the
-provider bills it. Codex can't run without its shell, so with Codex alone step 4 needs an API key.
+with that Claude Code too: it gives its one answer without tools, or works in the gym's sandbox
+([how][measure]). If your login expires during a build and no other Claude Code on this machine
+renews it, the build ends. Start `claude`, which renews it or asks you to sign in. Then run the
+command that the build printed last, and it goes on where it stopped. A token from
+`claude setup-token`, set as `CLAUDE_CODE_OAUTH_TOKEN`, avoids that ([more][login]). If an API key is
+set in your terminal, the build and step 4 both take it, and the provider bills it. Codex can't run
+without its shell, so with Codex alone step 4 needs an API key.
 
 Later: `deepgym register ./my_gym --as NAME` collects gyms under one name, which `check`, `qa` and
 `screen` take in place of a folder. See [each run in your browser](console.md),

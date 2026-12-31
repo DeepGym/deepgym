@@ -203,6 +203,7 @@ def test_session_setup_failure_keeps_a_trace(
     monkeypatch.setattr(client, 'session', Mock(side_effect=SandboxError('failed to boot')))
     outcome = screen_runner.make_runner(client, 'openai-tool')(env, 'fake-model', 1)
     assert outcome.score is None and outcome.reason == 'sandbox_error'
+    assert outcome.effort is None  # Which level is this model's highest was not asked yet.
     trace = load_trace(tmp_path / f'{outcome.trace_id}.jsonl')
     assert trace.error == 'failed to boot' and trace.result and not trace.result.has_verdict
 

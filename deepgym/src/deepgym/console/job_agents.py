@@ -158,8 +158,26 @@ def single_reply(
     return isinstance(env, Environment) and not _harbor_cli(env, kind)
 
 
-def misfit(name: str, env: Environment | MultiTurnEnvironment, kind: AgentKind) -> str | None:
-    """Why *kind* can't drive environment *name*; None when it can."""
+def works_from_here(
+    env: Environment | MultiTurnEnvironment, kind: AgentKind, *, inside: bool
+) -> bool:
+    """Whether *kind* works at *env* from this machine, which only Claude Code can: it gives the one
+    answer of a gym that takes no more, and acts in a session with DeepGym's tools. *inside* is
+    whether the caller chose that a CLI agent runs in the sandbox of a session."""
+    if kind != 'claude-code':
+        return False
+    return single_reply(env, kind) or (isinstance(env, MultiTurnEnvironment) and not inside)
+
+
+def misfit(
+    name: str,
+    env: Environment | MultiTurnEnvironment,
+    kind: AgentKind,
+    *,
+    from_here: bool = False,
+) -> str | None:
+    """Why *kind* can't drive environment *name*, *from_here* or in its sandbox; None when it
+    can."""
     if _harbor_cli(env, kind):
         return None
     spec = AGENTS[kind]
@@ -168,22 +186,27 @@ def misfit(name: str, env: Environment | MultiTurnEnvironment, kind: AgentKind) 
         return f'{name} is {actual}; {spec.label} runs {spec.env_kind} environments'
     if not isinstance(env, MultiTurnEnvironment):
         return None
-    if kind in _TOOL_AGENTS:
+    if from_here or kind in _TOOL_AGENTS:
         try:
             tool_specs(env)
         except ValueError as exc:
             return f'{name} has {exc}'
-    if kind in CLI_AGENTS and not env.cli_provider_egress:
+    elif kind in CLI_AGENTS and not env.cli_provider_egress:
         return f'{name} does not allow CLI provider egress, which {spec.label} needs'
     return None
 
 
 def unisolated(
-    name: str, env: Environment | MultiTurnEnvironment, kind: AgentKind, provider: str
+    name: str,
+    env: Environment | MultiTurnEnvironment,
+    kind: AgentKind,
+    provider: str,
+    *,
+    from_here: bool = False,
 ) -> str | None:
-    """Why *kind* must not work in the shell of environment *name* on *provider*: a local session
-    has no sandbox around the commands of a model. None when it may."""
-    if provider != 'local' or kind not in _TOOL_AGENTS:
+    """Why *kind* must not work in the shell of environment *name* on *provider*, *from_here* or
+    not: a local session has no sandbox around the commands of a model. None when it may."""
+    if provider != 'local' or not (from_here or kind in _TOOL_AGENTS):
         return None
     if not isinstance(env, MultiTurnEnvironment) or env.tools:
         return None

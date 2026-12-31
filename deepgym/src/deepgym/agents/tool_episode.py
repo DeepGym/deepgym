@@ -4,29 +4,30 @@ where it declares none, its shell (see :mod:`deepgym.agents.shell`), and done.""
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 
-from deepgym.agents.base import Budget
+from deepgym.agents.base import AgentResult, Budget, TokenPrices
 from deepgym.agents.episode import Episode
+from deepgym.agents.providers import account, anthropic_ended, anthropic_incomplete
 from deepgym.agents.shell import ToolSpec, shell_action, shell_result, shell_tools
 from deepgym.exceptions import ActionError
 from deepgym.models import Action, MultiTurnEnvironment, Observation
 from deepgym.session import Session
 from deepgym.tools import DONE_TOOL
 
-_API_SYSTEM = (
+_API = (
     "Complete the user task using only the provided tools, which call the application's HTTP "
     'API. Each tool result is a JSON record of the request and the full response. A result '
     'with "uncertain": true means a write may or may not have been applied: check the '
-    "application's state before repeating it. Call done once the task is finished, or when "
-    'it cannot be finished.'
+    "application's state before repeating it."
 )
-_SHELL_SYSTEM = (
+_SHELL = (
     'Complete the user task using only the provided tools, which act in a sandbox. Files carry '
-    'over from one call to the next, a change of directory or a variable does not. Call done once '
-    'the task is finished, or when it cannot be finished. What you say in that reply is your final '
-    'answer.'
+    'over from one call to the next, a change of directory or a variable does not.'
 )
-_SKIPPED = 'Not executed: an earlier call in this batch failed'
+_CALL_DONE = 'Call done once the task is finished, or when it cannot be finished.'
+_LAST_REPLY = 'What you say in that reply is your final answer.'
+SKIPPED = 'Not executed: an earlier call in this batch failed'
 _DONE_DESCRIPTION = 'End the episode. Call it once the task is finished, or when it cannot be.'
 _DONE_SCHEMA = {'type': 'object', 'properties': {}, 'additionalProperties': False}
 
@@ -47,17 +48,50 @@ def tool_specs(env: MultiTurnEnvironment) -> list[ToolSpec]:
     return [*tools, (DONE_TOOL, _DONE_DESCRIPTION, _DONE_SCHEMA)]
 
 
-class ToolEpisode(Episode):
-    """An episode whose actions are the calls of the environment's tools, and done."""
+def reply_text(reply: dict[str, Any]) -> str:
+    """What the model says in a *reply* of Anthropic's, beside its calls."""
+    return ' '.join(part['text'] for part in reply['content'] if part['type'] == 'text')
 
-    def __init__(self, session: Session, budget: Budget, task: str, initial: Observation) -> None:
+
+class ToolEpisode(Episode):
+    """An episode whose actions are the calls of the environment's tools, and done. *ends* tells
+    the model how it ends if that is not by a call of done."""
+
+    def __init__(
+        self,
+        session: Session,
+        budget: Budget,
+        task: str,
+        initial: Observation,
+        ends: str | None = None,
+    ) -> None:
         self._shell = None if session.tools else session.environment
-        self.system = _SHELL_SYSTEM if self._shell else _API_SYSTEM
+        if self._shell:
+            self.system = f'{_SHELL} {ends or f"{_CALL_DONE} {_LAST_REPLY}"}'
+        else:
+            self.system = f'{_API} {ends or _CALL_DONE}'
         self.prompt = f'{task}\n\n{initial.content}' if initial.content else task
         super().__init__(session, budget, self.system, self.prompt)
         self.answer = ''
         """What the model said last in a reply without a call. It is its final answer if the
         reply that calls done says nothing."""
+
+    def takes(self, reply: dict[str, Any], prices: TokenPrices | None) -> AgentResult | None:
+        """Put a *reply* of Anthropic's on the record, whole or marked incomplete, and tell how it
+        ends the run. None if the run goes on."""
+        self.tracker.served_models.append(reply.get('model'))
+        self.say('assistant', reply)
+        if incomplete := anthropic_incomplete(reply):
+            reason, error = incomplete
+            return self.result(reason, error=error)
+        self.answered = True
+        account(self.tracker, reply.get('usage'), prices, 'anthropic')
+        if self.tracker.cut_at_output_limit(reply.get('stop_reason')):
+            return self.result('output_limit', error='Provider cut off this response')
+        if ended := anthropic_ended(reply):
+            reason, error = ended
+            return self.result(reason, reply_text(reply), error=error)
+        return None
 
     def remind(self, said: str, note: str) -> None:
         """Go on with *note* after a reply without a call, in which the model *said* this."""
@@ -102,7 +136,7 @@ class ToolEpisode(Episode):
         outcomes: list[tuple[str, bool]] = []
         for name, arguments in calls:
             if outcomes and outcomes[-1][1]:
-                outcomes.append((_SKIPPED, True))
+                outcomes.append((SKIPPED, True))
             elif name == DONE_TOOL:
                 self.act(Action(action_type='done'))
                 return None

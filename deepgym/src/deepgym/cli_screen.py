@@ -56,7 +56,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         '--mode',
         '--provider',
         choices=('local', 'daytona', *PROVIDERS),
-        help='Where the answers are graded (required)',
+        help='Where a session runs and answers are graded (required)',
     )
     parser.add_argument(
         '--attempts', type=int, help='Attempts per model and task (8, or 3 with --gate)'
@@ -83,13 +83,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--allow-model-credentials',
         action='store_true',
-        help='Allow the CLI agent to read its model provider credential in the sandbox',
+        help='Run the CLI agent in the sandbox of a session, where it can read its model provider '
+        'credential. Without this and --host-relay, claude-code works there from this machine',
     )
     parser.add_argument(
         '--host-relay',
         action='store_true',
-        help="Keep the CLI agent's model credential on the host, which forwards its calls with "
-        "its own key or login, as the host's CLI finds them",
+        help='Run the CLI agent in the sandbox of a session, and keep its model credential on the '
+        "host, which forwards its calls with its own key or login, as the host's CLI finds them",
     )
     parser.add_argument(
         '--concurrency',
@@ -177,7 +178,7 @@ def run(args: argparse.Namespace) -> None:
     priced = prices is not None
     spend = Spend(args.max_spend)
     tasks = resolve_screen_tasks(args.tasks, suite=args.suite, harbor=args.harbor)
-    check_fit(tasks, models)
+    check_fit(args, tasks, models)
     check_options(args, tasks, models)
     for kind in models.values():
         check_harbor_job(

@@ -193,7 +193,7 @@ def test_what_anthropic_does_not_tell_is_left_to_the_attempts(
 ) -> None:
     lookup = Mock(side_effect=[found])
     monkeypatch.setattr(screen_effort, 'anthropic_limits', lookup)
-    args = Namespace(effort='xhigh', host_relay=False)
+    args = Namespace(effort='xhigh', host_relay=False, allow_model_credentials=False)
 
     screen_effort.check_effort(args, {'t': ENV}, {'claude-x': 'anthropic-tool', 'x': 'openai-tool'})
 
@@ -207,29 +207,60 @@ def test_any_level_that_the_model_has_will_do(monkeypatch: pytest.MonkeyPatch) -
         monkeypatch.setattr(module, 'anthropic_limits', lookup)
 
     for effort in ('low', None):
-        args = Namespace(effort=effort, host_relay=False)
+        args = Namespace(effort=effort, host_relay=False, allow_model_credentials=False)
         screen_effort.check_effort(args, {'t': ENV}, {'claude-x': 'anthropic-tool'})
 
     lookup.assert_called_once()
     assert screen_runner._anthropic_maximum('claude-x') == ('claude-x', 'max', 128000)
 
 
+@pytest.mark.parametrize('kind', ['anthropic-tool', 'claude-code'])
 def test_a_screen_goes_on_without_an_answer_that_takes_long(
-    serve, monkeypatch: pytest.MonkeyPatch
+    kind: str,
+    serve,
+    bare_host: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Also with the host's own Claude Code, whose key and way to the API are then used."""
     pytest.importorskip('anthropic')
     over, waited = threading.Event(), []
     models = serve(lambda _: waited.append(over.wait(20)))
     monkeypatch.setenv('ANTHROPIC_API_KEY', 'k-123')
     monkeypatch.setenv('ANTHROPIC_BASE_URL', models.url)
     monkeypatch.setattr(screen_effort, '_LOOK_S', 0.2)
-    args = Namespace(effort='high', host_relay=False)
+    args = Namespace(effort='high', host_relay=False, allow_model_credentials=False)
 
-    screen_effort.check_effort(args, {'t': ENV}, {'claude-x': 'anthropic-tool'})
+    screen_effort.check_effort(args, {'t': ENV}, {'claude-x': kind})
 
     assert waited == []  # Nobody has answered it yet.
     over.set()
     assert len(models.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ('gyms', 'option', 'own'),
+    [
+        (['one'], None, True),
+        (['session'], None, True),
+        (['session'], 'host_relay', True),
+        (['session'], 'allow_model_credentials', False),  # The CLI there gets the terminal's key.
+        (['one', 'session'], 'allow_model_credentials', False),
+    ],
+    ids=['one-answer', 'session', 'relayed', 'in-the-sandbox', 'one-of-two-there'],
+)
+def test_claude_codes_model_is_looked_up_with_the_key_that_it_uses(
+    gyms: list[str], option: str | None, own: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    envs = {'one': load_environment('fizzbuzz'), 'session': ENV}
+    lookup = Mock(return_value=None)
+    monkeypatch.setattr(screen_effort, 'anthropic_limits', lookup)
+    options = dict.fromkeys(('host_relay', 'allow_model_credentials'), False)
+    args = Namespace(effort='high', **{**options, **({option: True} if option else {})})
+
+    tasks = {name: envs[name] for name in gyms}
+    screen_effort.check_effort(args, tasks, {'claude-x': 'claude-code'})
+
+    lookup.assert_called_once_with('claude-x', own, within_s=10)
 
 
 def test_a_level_that_openai_refuses_is_no_verdict_and_the_end_says_why(

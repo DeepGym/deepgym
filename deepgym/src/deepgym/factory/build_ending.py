@@ -7,6 +7,7 @@ import shlex
 import shutil
 from pathlib import Path
 
+from deepgym.console.job_agents import misfit
 from deepgym.factory.build_again import again
 from deepgym.factory.build_record import BuildRecord
 from deepgym.factory.builder_gate import EVIDENCE_CHECK
@@ -106,17 +107,21 @@ def _up_to_approval(gym: str, mode: str, command: str, excused: str) -> str:
     """What to do with the gym in *gym*, in the order of doing. Whoever knows its grader no longer
     sees what it misses, so their own answers come first, or those of a second AI if that can run
     here. With *mode* local, scoring them runs the grader as the person, who reads it before that.
-    A multi-turn gym takes no answers. *command* is its QA, and *excused* names the reasons for the
-    mutants that do not count."""
+    A multi-turn gym takes no answers, but a model can work in it. *command* is its QA, and
+    *excused* names the reasons for the mutants that do not count."""
     verifier = shlex.quote(f'{gym}/verifier.py')
     approve = f'approve the gym: {command} --approve --by "YOUR NAME"'
     approve += f'\nTo see it in the DeepGym UI: {shlex.join(["deepgym", "register", gym])}'
     if not any(Path(gym).glob('reference_solution.*')):
-        return f'Next: read {verifier}{excused}, and {approve}'
+        session, first = _session(gym), 'Next: '
+        if session and not misfit(gym, session, 'openai-tool'):
+            sandbox = 'docker' if mode == 'local' else mode  # The model's commands need one.
+            first = f'Next: {_try_it(gym, sandbox, "openai-tool")}Then '
+        return f'{first}read {verifier}{excused}, and {approve}'
     own, score = 'answers of your own, right and wrong ones', f'{command} --answers FOLDER\n'
     if _second_ai_can_try(gym):
         score += f'Or let Claude Code write them, {SECOND_AI}: {command} --second-ai claude\n'
-    score += _try_it(gym, mode)
+    score += f'Then {_try_it(gym, mode, "openai-completion")}'
     if mode == 'local':
         return (
             f'Next, before you open the grader: write {own}, into a folder.\n'
@@ -130,9 +135,9 @@ def _up_to_approval(gym: str, mode: str, command: str, excused: str) -> str:
     )
 
 
-def _try_it(gym: str, mode: str) -> str:
+def _try_it(gym: str, mode: str, by_key: str) -> str:
     """How to see whether the gym in *gym* is too easy: with the Claude Code that is here, or else
-    with an API key."""
+    with an API key and the agent *by_key*."""
     # At its highest effort a model can take many minutes and never finish an answer.
     whom, asked = (
         'the Claude Code you already have',
@@ -141,14 +146,14 @@ def _try_it(gym: str, mode: str) -> str:
     if shutil.which('claude') is None:
         whom, asked = (
             'a model, asked with your OPENAI_API_KEY,',
-            ['openai-completion', '--model', 'MODEL'],
+            [by_key, '--model', 'MODEL'],
         )
     elif os.environ.get('ANTHROPIC_API_KEY'):  # Claude Code takes it before its login.
         whom += ', billed to your ANTHROPIC_API_KEY,'
     command = ['deepgym', 'screen', gym, '--agent', *asked, '--attempts', '3', '--mode', mode]
     allowed = ['--allow-local-exec'] if mode == 'local' else []
     return (
-        f'Then let {whom} try it three times, to see if it is too easy: '
+        f'let {whom} try it three times, to see if it is too easy: '
         f'{shlex.join([*command, *allowed])}\n'
     )
 
@@ -178,14 +183,21 @@ def _second_ai_can_try(gym: str) -> bool:
     return Path(gym, 'reference_solution.diff').is_file() and shutil.which('claude') is not None
 
 
+def _session(gym: str) -> MultiTurnEnvironment | None:
+    """The multi-turn gym in *gym*. None if that takes a single answer, or can't be loaded: the
+    gate's table says what is wrong with it."""
+    try:
+        env = load_environment_dir(Path(gym))
+    except (OSError, ValueError):
+        return None
+    return env if isinstance(env, MultiTurnEnvironment) else None
+
+
 def _grades_session_code(gym: str) -> bool:
     """Whether the solver of the multi-turn gym in *gym* writes code. Only E2B has what grading
     it takes: a judge that stays offline, and a user of its own for the code."""
-    try:
-        env = load_environment_dir(Path(gym))
-    except (OSError, ValueError):  # The gate's table says what is wrong with it.
-        return False
-    return isinstance(env, MultiTurnEnvironment) and coding_episode(env)
+    env = _session(gym)
+    return env is not None and coding_episode(env)
 
 
 def _why(check: QACheck) -> str:

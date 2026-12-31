@@ -14,9 +14,44 @@ from deepgym.traces import AgentMeta, Trace, write_trace
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
+    from deepgym.traces.capture import TracedSession
 
 
-def ungraded(exc: Exception) -> RunResult:
+def ended_by(
+    exc: Exception,
+    dg: DeepGym,
+    env: Task,
+    meta: AgentMeta,
+    traced: TracedSession | None,
+    unknown_cost: str | None,
+) -> ScreenAttempt:
+    """The attempt at *env* that *exc* ended, with the trace of its session *traced* or, if that had
+    not started, one without steps."""
+    grade = _ungraded(exc)
+    if traced is not None and traced.path.is_file():
+        trace = traced.trace
+    else:
+        trace = Trace(
+            trace_id=uuid4().hex,
+            task=env.task,
+            provenance=dg.provenance(env, meta),
+            result=grade,
+            error=grade.output,
+            finished_at=datetime.now(timezone.utc),
+        )
+        write_trace(trace)
+    effort = meta.sampling.get('effort')
+    return ScreenAttempt.from_result(
+        grade,
+        trace.trace_id,
+        termination_reason=grade.error_type,
+        effort=None if effort == 'maximum' else effort,  # Which one that is, is not known then.
+        cost_usd=trace.cost_usd,
+        unknown_cost_reason=unknown_cost,
+    )
+
+
+def _ungraded(exc: Exception) -> RunResult:
     """The result of an attempt that *exc* ended. It has no verdict, and its ``error_type`` says
     whose fault it was."""
     grade = error_result(exc)
@@ -26,25 +61,3 @@ def ungraded(exc: Exception) -> RunResult:
     elif isinstance(exc, (ImportError, ValueError)):
         reason = 'setup_error'
     return grade.model_copy(update={'error_type': reason})
-
-
-def without_steps(
-    dg: DeepGym, env: Task, meta: AgentMeta, exc: Exception, unknown_cost: str | None
-) -> ScreenAttempt:
-    """Record an attempt at *env* that *exc* ended before it had a trace of its own."""
-    grade = ungraded(exc)
-    trace = Trace(
-        trace_id=uuid4().hex,
-        task=env.task,
-        provenance=dg.provenance(env, meta),
-        result=grade,
-        error=grade.output,
-        finished_at=datetime.now(timezone.utc),
-    )
-    write_trace(trace)
-    return ScreenAttempt.from_result(
-        grade,
-        trace.trace_id,
-        termination_reason=grade.error_type,
-        unknown_cost_reason=unknown_cost,
-    )

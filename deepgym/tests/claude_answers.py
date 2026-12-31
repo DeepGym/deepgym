@@ -5,13 +5,15 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from itertools import count
 from pathlib import Path
 from typing import Any
 
 MODEL = 'claude-haiku-5-5'
 TOKEN = 'sk-ant-oat01-' + 'A1b2C3d4E5' * 4
 Event = dict[str, Any]
+_NUMBERS = count(1)  # Claude Code takes two replies with the same number for one.
 
 # Each run writes down what it was given, prints events.jsonl and then does what end.py says.
 _PROGRAM = """#!{python}
@@ -48,47 +50,66 @@ def _streamed(event: Event) -> Event:
     return {'type': 'stream_event', 'event': event, 'parent_tool_use_id': None}
 
 
+STOP = _streamed({'type': 'message_stop'})
+"""The end of a reply."""
+
+
 def started() -> list[Event]:
     return [{'type': 'system', 'subtype': 'init', 'tools': [], 'claude_code_version': '2.1.358'}]
 
 
-def answer(text: str, stop: str | None = 'end_turn') -> list[Event]:
-    """The events of an answer: its thoughts, then *text* in two parts. Without a *stop* it broke
-    off there."""
+THOUGHT = {'type': 'thinking', 'thinking': 'Two times x.', 'signature': 'c2ln'}
+
+
+def text(said: str) -> Event:
+    return {'type': 'text', 'text': said}
+
+
+def answer(said: str, stop: str | None = 'end_turn') -> list[Event]:
+    """The events of an answer, which says this after its thoughts."""
+    return reply(THOUGHT, text(said), stop=stop)
+
+
+def reply(*blocks: Event, stop: str | None) -> list[Event]:
+    """The events of a reply that has these *blocks*. Without a *stop* it broke off after them."""
     message = {
-        **{'id': 'msg_1', 'type': 'message', 'role': 'assistant', 'model': MODEL, 'content': []},
+        **{'id': f'msg_{next(_NUMBERS)}', 'type': 'message', 'role': 'assistant'},
+        **{'model': MODEL, 'content': []},
         **{'stop_reason': None, 'usage': {'input_tokens': 11, 'output_tokens': 1}},
     }
-    half = len(text) // 2
-    events = [
-        {'type': 'message_start', 'message': message},
-        *_block(0, {'type': 'thinking'}, {'thinking': 'Two times x.'}, {'signature': 'c2ln'}),
-        *_block(1, {'type': 'text'}, {'text': text[:half]}, {'text': text[half:]}),
-    ]
+    events = [{'type': 'message_start', 'message': message}]
+    for index, block in enumerate(blocks):
+        events += ({**event, 'index': index} for event in _parts(block))
     if stop:
         ends = {'stop_reason': stop, 'stop_sequence': None}
         events.append({'type': 'message_delta', 'delta': ends, 'usage': {'output_tokens': 77}})
-    return [*map(_streamed, [*events, {'type': 'message_stop'}])]
+    return [*map(_streamed, events), STOP]
 
 
-def _block(index: int, kind: Event, *parts: dict[str, str]) -> list[Event]:
-    """The events of the block *index*, which starts empty and comes in *parts*."""
-    empty = kind | {name: '' for part in parts for name in part}
-    deltas = [
-        {'type': f'{name}_delta', name: said} for part in parts for name, said in part.items()
-    ]
-    return [
-        {'type': 'content_block_start', 'index': index, 'content_block': empty},
-        *({'type': 'content_block_delta', 'index': index, 'delta': delta} for delta in deltas),
-        {'type': 'content_block_stop', 'index': index},
-    ]
+def _parts(block: Event) -> Iterator[Event]:
+    """The events of a *block*, which starts empty and comes in halves. An input that is a string
+    comes as it is: it may be no JSON at all."""
+    said = {name: block[name] for name in ('thinking', 'text', 'signature') if name in block}
+    empty = dict.fromkeys(said, '')
+    if 'input' in block:
+        given, empty = block['input'], {'input': {}}
+        said = {'partial_json': given if isinstance(given, str) else json.dumps(given)}
+    yield {'type': 'content_block_start', 'content_block': block | empty}
+    for name, whole in said.items():
+        kind = 'input_json_delta' if name == 'partial_json' else f'{name}_delta'
+        for part in (whole[: len(whole) // 2], whole[len(whole) // 2 :]):
+            yield {'type': 'content_block_delta', 'delta': {'type': kind, name: part}}
+    yield {'type': 'content_block_stop'}
 
 
-def failed(said: str, error: str, status: int | None = None) -> list[Event]:
+def failed(
+    said: str, error: str, status: int | None = None, *, why: str = 'api_error'
+) -> list[Event]:
     """The events of a request that failed for good: Claude Code's own words, and its result."""
     message = {'model': '<synthetic>', 'content': [{'type': 'text', 'text': said}]}
     words = {'type': 'assistant', 'message': message, 'error': error, 'api_error_status': status}
-    return [words, {'type': 'result', 'subtype': 'success', 'is_error': True, 'result': said}]
+    result = {'type': 'result', 'subtype': 'success', 'is_error': True, 'result': said}
+    return [words, result | {'terminal_reason': why}]
 
 
 def limited(**limit: object) -> Event:

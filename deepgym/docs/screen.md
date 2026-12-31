@@ -11,8 +11,7 @@ deepgym screen oss_python_fixes/range_equality oss_python_fixes/inexact_range \
   --out screen.jsonl --keep keep.txt
 ```
 
-If a task takes a single answer, [the Claude Code you already have](#the-claude-code-you-already-have)
-will do, without an API key:
+Without an API key, [the Claude Code you already have](#the-claude-code-you-already-have) will do:
 
 ```bash
 deepgym screen ./my_gym --agent claude-code --model opus --effort high --attempts 3 --mode docker
@@ -22,17 +21,18 @@ Without `--effort high` the model thinks as hard as it can. That takes much long
 its output limit before it has an answer. So begin with `high`, and leave it out for a task that isn't
 solved, before you call that one hard.
 
-If it is a session, in which the solver runs commands and leaves files, a model works there
-through `anthropic-tool` or `openai-tool`:
+With an API key, a task that takes a single answer needs `anthropic-completion` or
+`openai-completion`. If it is a session, in which the solver runs commands and leaves files, a model
+works there through `anthropic-tool` or `openai-tool`:
 
 ```bash
 deepgym screen ./my_gym --agent anthropic-tool --model claude-opus-5-6 --attempts 3 --mode docker
 ```
 
-For everything but a single answer from `claude-code`, set the model provider's API key and install
+For everything but the Claude Code on your machine, set the model provider's API key and install
 the corresponding DeepGym extra: `deepgym[openai]` for the `openai-*` harnesses, and
-`deepgym[anthropic]` for the `anthropic-*` harnesses and the sessions of `claude-code`. Without the
-SDK the command says so and exits 2 before any attempt starts. If it finds no key and no other
+`deepgym[anthropic]` for the `anthropic-*` harnesses and a `claude-code` inside the sandbox. Without
+the SDK the command says so and exits 2 before any attempt starts. If it finds no key and no other
 credential that the provider's SDK takes, such as `ANTHROPIC_AUTH_TOKEN`, it warns and goes on. For
 the second model of a gate, a missing SDK is a warning too. Without `--agent`, the command calls
 OpenAI: for a Claude model, name an `anthropic-*` harness or `claude-code`.
@@ -58,9 +58,10 @@ and the neighbours it imports (the modules and packages beside it) are forgotten
 so another file imports its own; a virtual environment kept in the same folder stays
 loaded. The file can live anywhere, and the report names the task by the file's full path
 and `NAME`. A relative `Path` in it is read from the folder you run the command in, so name
-a file beside it as `Path(__file__).with_name(...)`. For Claude Code or Codex, the
-environment boots an image with the CLIs (on E2B, a template you built, see
-[agent setup](agent-harnesses.md#upgrading-the-clis)) and allows CLI provider egress:
+a file beside it as `Path(__file__).with_name(...)`. For Codex, and for Claude Code if it
+works in the sandbox, the environment boots an image with the CLIs (on E2B, a template you
+built, see [agent setup](agent-harnesses.md#upgrading-the-clis)) and allows CLI provider
+egress:
 
 ```python
 # ~/private/envs.py
@@ -89,9 +90,9 @@ what the harness needs on your machine. No attempt starts before that.
 |---|---|
 | Single answer | `openai-completion` (default), `anthropic-completion` or `claude-code` |
 | Harbor solution script | `openai-completion` (default) or `anthropic-completion` |
-| Session with [a shell](agent-harnesses.md#in-a-session-with-a-shell) or with API tools | `openai-tool` or `anthropic-tool` |
+| Session with [a shell](agent-harnesses.md#in-a-session-with-a-shell) or with API tools | `openai-tool`, `anthropic-tool` or `claude-code` |
 | Session with a desktop | `openai-computer` or `anthropic-computer` |
-| CLI-enabled session | `codex` or `claude-code` |
+| CLI-enabled session, with the CLI inside the sandbox | `codex` or `claude-code`, with `--host-relay` or `--allow-model-credentials` |
 | Imported Harbor task as a live session, on E2B with `--host-relay` | `codex` or `claude-code` |
 
 A single-answer harness sends the task and one sentence on which fenced code block is
@@ -103,11 +104,12 @@ fenced code block can be graded on another block. A task row keeps the same
 
 Specify the sandbox with `--mode` or `--provider`. Local model-generated code
 requires `--allow-local-exec`. With `--mode local` a session has no sandbox, so no model gets
-a shell there. In a session, a CLI agent requires a configured sandbox
+a shell there. A CLI agent inside the sandbox of a session requires a configured sandbox
 and one credential choice. `--allow-model-credentials` puts the provider key in the
 sandbox, where the commands the model runs can read it. `--host-relay` keeps the
 credential on the host, which forwards the CLI's model calls with the key or the
-login the host's own `claude` or `codex` uses. See the
+login the host's own `claude` or `codex` uses. `codex` always runs inside, and `claude-code` only
+with one of the two. See the
 [agent setup guide](agent-harnesses.md#with-the-host-relay) for each harness's
 environment requirements.
 
@@ -117,11 +119,11 @@ the host's `claude` in use so it refreshes its stored login. A login has no USD
 cost per call, so its attempts record an unknown cost, and `--max-spend` stops
 the screen after its first attempts. Leave `--max-spend` off on a login.
 
-Anthropic harnesses, including Claude Code in a session, use the host Anthropic SDK
+Anthropic harnesses, including Claude Code inside the sandbox, use the host Anthropic SDK
 to look up the selected model's effort levels and maximum output. With `--host-relay`,
 Claude Code's lookup uses the host's key. A host with only a login gets no
-lookup: DeepGym sends no request of its own on a login. Claude Code then gets, as for
-a single answer, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` above every model's upper limit, which it clamps
+lookup: DeepGym sends no request of its own on a login. Claude Code then gets, as it does on your
+own machine, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` above every model's upper limit, which it clamps
 to its upper limit for the model, and effort `max` or the one you name; each trace records that
 Claude Code's upper limit applies. Codex uses the sandbox CLI's bundled model catalog.
 Without `--effort`, OpenAI API harnesses start at the effort level `ultra` and ask for the next
@@ -155,19 +157,30 @@ was planned, such as a verifier file edited on disk.
 
 ## The Claude Code you already have
 
-With `--agent claude-code`, a task that takes a single answer needs no API key, no SDK and no
-credential choice. Each attempt starts the `claude` of your machine once, in an empty folder, with
-no tools and none of your settings, hooks and MCP servers. What your organization manages for Claude
-Code still applies: its settings and what its hooks add reach the model.
+With `--agent claude-code`, a screen needs no API key, no SDK and no credential choice. Only an
+imported Harbor task needs `--mode e2b --host-relay`, since there Claude Code works
+[inside the sandbox](agent-harnesses.md#with-the-host-relay). For any other task each attempt starts
+the `claude` of your machine once, in an empty folder, with none of its own tools and none of your
+settings, hooks and MCP servers. What your organization manages for Claude Code still applies: its
+settings and what its hooks add reach the model.
 
 Claude Code signs in as you do. If `ANTHROPIC_API_KEY` is set in your terminal, it uses that instead,
 and the provider bills each attempt. It gets the prompt that the other harnesses send, at effort `max`
-or the one you name, and the model's upper output limit. The answer is then graded where `--mode`
-says, and no sandbox sees the login.
+or the one you name, and the model's upper output limit. No sandbox sees the login.
 
+- **If the task takes a single answer,** the model is asked once, without tools. The answer is graded
+  where `--mode` says.
+- **If the task is a session,** the model gets the tools of the gym, the same as from `anthropic-tool`:
+  [a shell](agent-harnesses.md#in-a-session-with-a-shell) or the API tools that the gym declares.
+  Claude Code reaches them through an MCP server that DeepGym starts for the attempt. All that the
+  model does with them happens in the gym's sandbox, and nothing on your machine. If your
+  organization forbids such a server, or a newer Claude Code brings a tool that DeepGym doesn't know,
+  the attempt has no verdict and says so. Of an output with more than 500,000 characters the model
+  gets the start and the end, since Claude Code passes on no more.
 - **It isn't quite the bare API.** Claude Code adds a line on what the model is, and after the prompt
-  its notes on the folder, the system, the model and the date. So don't mix pass rates of
-  `claude-code` with those of `anthropic-completion`, and screen two models that you want to
+  its notes on the folder, the system, the model and the date. It also sums up a long session where
+  the API would run into the model's context window. So don't mix pass rates of
+  `claude-code` with those of the `anthropic-*` harnesses, and screen two models that you want to
   [compare](compare.md) with the same one. Each trace names the harness, its version, the model that
   answered, the effort it was asked for and the system prompt.
 - **If you name the model in full,** such as `claude-opus-5-6`, an answer from another model has no
@@ -177,15 +190,20 @@ says, and no sandbox sees the login.
 - **When the login's limit is reached,** that attempt has no verdict (`login_limit`), no further one
   starts, and the command repeats what Claude Code said, such as when the limit ends. The attempts
   left out are in `not_run`.
-- **A refused login or a lost connection** is no verdict either. A refusal by the model and an answer
+- **A refused login or a lost connection** is no verdict either. A refusal by the model and a reply
   that was cut off at its output limit are a judged 0, as with the API. Claude Code would ask the
-  model to go on after some of these. The screen ends it at the first answer.
+  model to go on after some of these. The screen ends the attempt there.
 - **Each attempt is a program of its own on your machine.** Lower `--concurrency` if that is too much
   for it. With `--mode local` on a Mac, an answer that is graded can read the login of an attempt
   that still runs, as it can read [an API key](sandboxes.md#isolation).
 
-Codex can't run without its shell, so it gives no single answers. Use `openai-completion` with an API
-key for them.
+To screen a session with Claude Code inside the sandbox and with its own tools, add `--host-relay`
+or `--allow-model-credentials` ([what that needs](agent-harnesses.md#with-the-host-relay)). That is
+another harness: its traces say `claude-code`, and those of a session from your machine
+`claude-code-outside`.
+
+Codex can't run without its shell, so it gives no single answers and works inside the sandbox only.
+Use `openai-completion` or `openai-tool` with an API key in its place.
 
 ## Grade the start state first
 

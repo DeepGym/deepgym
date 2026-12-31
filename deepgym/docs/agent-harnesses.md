@@ -451,7 +451,8 @@ and its cost total null. So an incomplete CLI run keeps its partial CLI cost in
 
 An environment that declares no API tools lets its solver work with shell actions. There the
 same two agents give the model those that `allowed_actions` has, each call one step of the
-session:
+session. So does [the Claude Code on your machine](screen.md#the-claude-code-you-already-have) in
+`deepgym screen`:
 
 | Tool | Action | What the model gets back |
 |---|---|---|
@@ -820,9 +821,9 @@ result = agent.run(session, session.start(), task=task, budget=budget)
 ```
 
 `deepgym screen` requires `--mode e2b --host-relay` for a Harbor task with a
-CLI agent. For other sessions of a CLI agent, choose exactly one of `--host-relay` and
-`--allow-model-credentials`. A task that takes a single answer needs neither: `claude-code` then
-runs [on your own machine](screen.md#the-claude-code-you-already-have), without tools.
+CLI agent. To run a CLI agent inside the sandbox of another session, choose exactly one of
+`--host-relay` and `--allow-model-credentials`. With neither, `claude-code` runs
+[on your own machine](screen.md#the-claude-code-you-already-have) and has no tools but the gym's.
 
 ```bash
 deepgym screen my_task --agent claude-code --model claude-opus-5-5 --mode e2b --host-relay

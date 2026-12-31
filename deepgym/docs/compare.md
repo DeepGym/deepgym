@@ -30,8 +30,7 @@ Tasks are paired by their name, or by their content if only the name differs.
 
 - **With [the Claude Code you already have](screen.md#the-claude-code-you-already-have),** add
   `--agent claude-code --effort high` to both screens and name two Claude models in full, such as
-  `claude-haiku-5-5` and `claude-opus-5-6`. That needs no API key, and works for tasks that take a
-  single answer.
+  `claude-haiku-5-5` and `claude-opus-5-6`. That needs no API key.
 - **For a single gym, take at least 4 attempts with each model.** With 3, "Could that be chance?" is
   always answered with "It may", even if one model solves all of them and the other none, and the
   command says so. The 8 that `deepgym screen` makes without `--attempts` tell more.

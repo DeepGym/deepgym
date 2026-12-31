@@ -21,7 +21,7 @@ interface Billing {
 
 /** A finished run of the CLI agent `agent` that used tokens, billed as `billing` says. */
 export function screened(
-  agent: 'claude-code' | 'codex',
+  agent: 'claude-code' | 'claude-code-outside' | 'codex',
   { cost_usd = null, unpriced }: Billing = {},
 ): TraceDetail {
   const run = detail(agent, { agent });

@@ -11,9 +11,9 @@ from typing import TYPE_CHECKING, get_args
 
 from deepgym.agents.providers import SDK_RETRIES, AnthropicEffort, anthropic_client, api_error
 from deepgym.cli_host_login import trusted_context
-from deepgym.console.job_agents import AGENTS, single_reply
+from deepgym.console.job_agents import AGENTS
 from deepgym.console.schemas import CLI_AGENTS, AgentKind
-from deepgym.screen_ready import host_login
+from deepgym.screen_ready import host_login, works_here
 
 if TYPE_CHECKING:
     from anthropic import Anthropic
@@ -58,7 +58,7 @@ def check_effort(
     for model, kind in models.items() if args.effort else ():
         if AGENTS[kind].provider != 'anthropic':
             continue
-        own = kind == 'claude-code' and all(single_reply(env, kind) for env in tasks.values())
+        own = works_here(kind, tasks, args) == {True}
         try:
             relayed = own or (kind in CLI_AGENTS and args.host_relay)
             found = anthropic_limits(model, relayed, within_s=_LOOK_S)

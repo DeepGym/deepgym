@@ -28,7 +28,6 @@ from pydantic import JsonValue
 from deepgym.agents.base import Budget
 from deepgym.agents.cli import ClaudeCodeAgent
 from deepgym.case_text import written_out
-from deepgym.claude_code_reply import MOST_OUTPUT_TOKENS
 from deepgym.cli_host_login import claude_login
 from deepgym.cli_runtime import CliExecution, CliRequest, EventObserver
 from deepgym.exceptions import DeepGymError, SandboxError
@@ -39,6 +38,7 @@ from deepgym.harbor.environment import HarborEnvironment
 from deepgym.harbor.images import agent_image
 from deepgym.harbor.session import HarborSession
 from deepgym.json_reading import read_json
+from deepgym.own_claude_code import MOST_OUTPUT_TOKENS
 from deepgym.qa.solution_signs import blob_id
 from deepgym.redaction import redactor
 from deepgym.session import OUTPUT_DIR, _standalone

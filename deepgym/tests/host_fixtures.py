@@ -1,8 +1,11 @@
 """A host with nothing of the developer's: no model credential, cloud setting or CLI home."""
 
+import sys
 from pathlib import Path
 
 import pytest
+
+_PLATFORM = sys.platform
 
 # Every variable a host may name a model credential, endpoint, cloud provider or certificate
 # file with, or switch metrics off, for its CLI agents on the host relay and its build agents; each
@@ -56,3 +59,10 @@ def bare_host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr('deepgym.factory.host_cli.check_cli', lambda agent, binary, source: '')
     monkeypatch.setattr('deepgym.factory.host_cli.check_claude', lambda banner: None)
     return tmp_path
+
+
+@pytest.fixture
+def cli_host(bare_host: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The same for a CLI that really runs there: it needs this system's rules."""
+    monkeypatch.setattr('sys.platform', _PLATFORM)
+    return bare_host

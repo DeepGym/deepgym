@@ -72,7 +72,7 @@ def test_claude_code_on_a_login_gets_its_upper_limit_and_says_why_its_cost_is_un
     limit = config['env']['CLAUDE_CODE_MAX_OUTPUT_TOKENS']
     assert limit == str(screen_runner.MOST_OUTPUT_TOKENS) and int(limit) > 128000
     sampling = _sampling(host, attempt.trace_id)
-    assert sampling['max_tokens'] == screen_runner._LOGIN_MAXIMUM
+    assert sampling['max_tokens'] == screen_runner.LOGIN_MAXIMUM
     reason = claude_login().billing  # the login's own reason, as the relay gives it
     assert (attempt.cost_usd, attempt.unknown_cost_reason) == (None, reason)
     assert sampling['cost'] == f'unknown: {reason}'

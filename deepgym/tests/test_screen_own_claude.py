@@ -124,7 +124,7 @@ def test_each_attempt_takes_the_login_of_its_time(
     own_claude(host, [*started(), *answer(SOLVES)])
     renewed = [TOKEN, TOKEN.swapcase()]
     logins = (HostCredential({'CLAUDE_CODE_OAUTH_TOKEN': t}, {}, frozenset(), '') for t in renewed)
-    monkeypatch.setattr('deepgym.screen_runner.host_credential', lambda _: next(logins))
+    monkeypatch.setattr('deepgym.screen_own_claude.host_credential', lambda _: next(logins))
 
     screen('fizzbuzz', '--attempts', '2', '--concurrency', '1')
 
@@ -143,6 +143,7 @@ def test_a_login_at_its_limit_ends_the_screen(
     assert code == 2 and len(given(host)) == 1  # nothing was measured, and one asked
     first, second = rows
     assert (first['band'], first['no_verdict_reasons']) == ('unmeasured', {'login_limit': 1})
+    assert first['attempts'][0]['effort'] == 'max'
     left = [(entry['number'], entry['reason']) for entry in first['not_run'] + second['not_run']]
     assert left == [(number, 'not run (login limit)') for number in (2, 3, 1, 2, 3)]
     assert (summary['attempts'], summary['not_run'], second['attempts']) == (1, 5, [])

@@ -401,6 +401,12 @@ class TracedSession:
                 )
                 self._write({'event': 'served_models', 'models': tuple(models)})
 
+    def record_agent_version(self, version: str | None) -> None:
+        """Record the *version* of the agent system, if it names one, once that is known."""
+        with self._lock:
+            self._check_open()
+            self._agent_version(version)
+
     def abandon(
         self, error_type: Literal['provider_error', 'setup_error', 'model_mismatch'], detail: str
     ) -> None:
@@ -471,7 +477,7 @@ class TracedSession:
                 result = call()
             except BaseException as exc:
                 if isinstance(exc, CliExecutionError):
-                    self._cli_version(exc.cli_version)
+                    self._agent_version(exc.cli_version)
                 # Only the session knows whether a failed operation changed the sandbox.
                 applied = len(trajectory.steps) > applied_before
                 observation = trajectory.final_observation if applied else None
@@ -494,7 +500,7 @@ class TracedSession:
                 self._provenance = self._provenance.model_copy(update={'harbor': trajectory.harbor})
                 self._write({'event': 'harbor', 'conditions': trajectory.harbor})
             if isinstance(result, CliExecution) and result.cli_version is not None:
-                self._cli_version(result.cli_version)
+                self._agent_version(result.cli_version)
             observation = (
                 result.observation
                 if isinstance(result, StepResult)
@@ -515,7 +521,7 @@ class TracedSession:
             )
             return result
 
-    def _cli_version(self, version: str | None) -> None:
+    def _agent_version(self, version: str | None) -> None:
         if version is not None:
             self._provenance = self._provenance.model_copy(
                 update={'agent': self._provenance.agent.model_copy(update={'version': version})}

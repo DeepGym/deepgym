@@ -3,8 +3,10 @@ import { CLAUDE_CODE_LOGIN, CODEX_SIGNS_ITS_CALLS, screened } from '@/test/billi
 import { detail } from '@/test/traces';
 import { usedLogin } from './billing';
 
-test('a Claude Code run on the host login names that login', () => {
-  expect(usedLogin(screened('claude-code', { unpriced: CLAUDE_CODE_LOGIN }).trace)).toBe('Claude Code login');
+test('a Claude Code run on the host login names that login, in the sandbox and outside it', () => {
+  for (const agent of ['claude-code', 'claude-code-outside'] as const) {
+    expect(usedLogin(screened(agent, { unpriced: CLAUDE_CODE_LOGIN }).trace)).toBe('Claude Code login');
+  }
 });
 
 test('a Codex run names no login: it is billed per token on a key, and its own way on a provider that signs its calls', () => {

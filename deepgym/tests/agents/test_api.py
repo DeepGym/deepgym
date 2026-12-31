@@ -14,7 +14,7 @@ import pytest
 from deepgym.agents import AnthropicToolAgent, Budget, OpenAIToolAgent, TokenPrices, Usage, api
 from deepgym.agents.api import _NO_CALL
 from deepgym.agents.providers import ANTHROPIC_MAX_TOKENS, SDK_RETRIES
-from deepgym.agents.tool_episode import _API_SYSTEM, _SKIPPED
+from deepgym.agents.tool_episode import _API, _CALL_DONE, SKIPPED
 from deepgym.models import MultiTurnEnvironment
 from deepgym.session import LocalBackend, Session
 from deepgym.traces import AgentMeta, EnvFingerprint, Provenance, TracedSession, load_trace
@@ -290,7 +290,7 @@ def test_injection_shaped_calls_are_rejected_and_the_rest_of_the_batch_skipped(a
 
     results = sent[1]['body']['messages'][2]['content']
     assert results[0]['is_error'] and results[0]['content'].startswith('Tool call rejected')
-    assert [r['content'] for r in results[1:]] == [_SKIPPED, _SKIPPED]
+    assert [r['content'] for r in results[1:]] == [SKIPPED, SKIPPED]
     assert all(r['is_error'] for r in results)
     assert app.requests == []
     assert result.termination_reason == 'completed'
@@ -624,7 +624,7 @@ def test_traced_steps_and_result_carry_every_message(app, monkeypatch, tmp_path)
     assert trace.provenance.agent.served_models == ('test',)
     first, done = trace.steps
     assert [m.role for m in first.messages] == ['system', 'user', 'assistant']
-    assert first.messages[0].content == _API_SYSTEM
+    assert first.messages[0].content == f'{_API} {_CALL_DONE}'
     assert json.loads(first.messages[-1].content)['usage']['input_tokens'] == 100
     assert first.action.tool == 'tracker' and first.action.arguments == GET_BUG
     assert BIG in first.observation.content

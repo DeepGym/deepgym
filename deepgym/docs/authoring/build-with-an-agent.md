@@ -168,8 +168,8 @@ an empty folder, which is no repository. At the end only the delivered copy is c
 run no Git command in the workspace.
 Review the citations to confirm they support the task. QA does not measure difficulty, so a built
 gym says `unmeasured` in its `metadata.json`. If a word such as `easy` stands there, it is the
-agent's guess. For a gym that takes a single answer, [`deepgym screen`](../screen.md) measures it, also
-with [the Claude Code you already have](../screen.md#the-claude-code-you-already-have).
+agent's guess. [`deepgym screen`](../screen.md) measures it, also with
+[the Claude Code you already have](../screen.md#the-claude-code-you-already-have).
 For a multi-turn delivery that writes data and no code, the builder grades wrong
 versions of each data file the reference writes, if `write_file` is all it uses to act.
 For example, a ledger report can preserve the grand total while assigning amounts to the

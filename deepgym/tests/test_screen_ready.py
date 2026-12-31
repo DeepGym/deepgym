@@ -11,15 +11,20 @@ import pytest
 
 from tests.claude_answers import TOKEN, own_claude
 from tests.test_factory import _cli
+from tests.test_harbor import HELLO
 
 ONE_ANSWER = 'fizzbuzz'
-SESSION, SHELL, API, DESKTOP = (
-    f'gyms.py:{name}' for name in ('SESSION', 'SHELL', 'API', 'DESKTOP')
+SESSION, SHELL, API, DESKTOP, NO_TOOL = (
+    f'gyms.py:{name}' for name in ('SESSION', 'SHELL', 'API', 'DESKTOP', 'NO_TOOL')
 )
+HARBOR = str(HELLO)
 LOCAL = ('--mode', 'local', '--allow-local-exec')
 CREDENTIAL = (
-    'CLI agents require --allow-model-credentials or --host-relay, one of them; other agents use '
-    'neither'
+    'A CLI agent in a sandbox needs --allow-model-credentials or --host-relay, one of them. Other '
+    'agents use neither'
+)
+HARBORS = (
+    'For a Harbor task a CLI agent needs --mode e2b --host-relay, and not --allow-model-credentials'
 )
 NO_MODE = (
     '--mode is missing. It says where the answers are graded: apple, docker, modal, e2b or '
@@ -34,6 +39,7 @@ SHELL = MultiTurnEnvironment(task='t', final_verifier_code='')
 SESSION = SHELL.model_copy(update={'cli_provider_egress': True})
 API = app_env('http://127.0.0.1:1')
 DESKTOP = SHELL.model_copy(update={'desktop': True, 'os': 'windows'})
+NO_TOOL = SHELL.model_copy(update={'allowed_actions': {'done'}})
 """
 
 
@@ -96,13 +102,26 @@ def says(capsys: pytest.CaptureFixture[str]):
             SHELL,
             'codex',
             'gyms.py:SHELL does not allow CLI provider egress, which Codex CLI needs',
-            'anthropic-tool, openai-tool',
+            'anthropic-tool, openai-tool, claude-code',
         ),
         (
-            API,
+            SHELL,
+            'claude-code --host-relay',
+            'gyms.py:SHELL does not allow CLI provider egress, which Claude Code CLI needs',
+            'anthropic-tool, openai-tool, claude-code without --host-relay',
+        ),
+        (
+            NO_TOOL,
             'claude-code',
-            'gyms.py:API does not allow CLI provider egress, which Claude Code CLI needs',
-            'anthropic-tool, openai-tool',
+            'gyms.py:NO_TOOL has no tool for a model: the environment declares no API tools, and '
+            'does not allow done together with bash, code or write_file',
+            'none',
+        ),
+        (
+            DESKTOP,
+            'claude-code',
+            'gyms.py:DESKTOP is computer-use; Claude Code CLI runs multi-turn environments',
+            'anthropic-computer, openai-computer',
         ),
         (
             DESKTOP,
@@ -116,7 +135,7 @@ def test_an_agent_that_cannot_run_the_gym_is_told_before_all_else_which_ones_can
     gym: str, agent: str, why: str, able: str, says
 ) -> None:
     """No key and no option helps against that, and none of them is there."""
-    assert says(gym, '--agent', agent) == f'Error: {why}. Agents that can: {able}'
+    assert says(gym, '--agent', *agent.split()) == f'Error: {why}. Agents that can: {able}'
 
 
 @pytest.mark.parametrize('agent', ['claude-code', 'openai-completion'])
@@ -132,12 +151,14 @@ def test_local_grading_is_asked_for_before_a_key(says) -> None:
 @pytest.mark.parametrize(
     ('gyms', 'agent', 'flags', 'why'),
     [
-        ([ONE_ANSWER], 'claude-code', [], None),  # No sandbox sees its login.
+        ([ONE_ANSWER, SHELL, API], 'claude-code', [], None),  # No sandbox sees its login.
         ([ONE_ANSWER], 'claude-code', ['--host-relay'], None),
         ([SESSION], 'claude-code', ['--host-relay'], None),
         ([SESSION], 'codex', ['--allow-model-credentials'], None),
-        ([SESSION], 'claude-code', [], CREDENTIAL),
-        ([ONE_ANSWER, SESSION], 'claude-code', [], CREDENTIAL),
+        ([SESSION], 'codex', [], CREDENTIAL),
+        ([ONE_ANSWER, HARBOR], 'claude-code', [], HARBORS),
+        ([HARBOR], 'codex', ['--host-relay', '--allow-model-credentials'], HARBORS),
+        ([HARBOR], 'openai-completion', ['--host-relay'], CREDENTIAL),
         ([SESSION], 'claude-code', ['--host-relay', '--allow-model-credentials'], CREDENTIAL),
         ([ONE_ANSWER], 'claude-code', ['--host-relay', '--allow-model-credentials'], CREDENTIAL),
         ([ONE_ANSWER], 'openai-completion', ['--host-relay'], CREDENTIAL),
@@ -175,7 +196,7 @@ def test_an_effort_that_cannot_be_asked_for_is_refused(
     assert says(gym, '--agent', agent, *flags, '--effort', 'low') == f'Error: {why}'
 
 
-@pytest.mark.parametrize('agent', ['anthropic-tool', 'openai-tool'])
+@pytest.mark.parametrize('agent', ['anthropic-tool', 'openai-tool', 'claude-code'])
 def test_a_model_never_runs_its_commands_on_this_machine(agent: str, says) -> None:
     """A local session has no sandbox, so --allow-local-exec does not help there. In a sandbox the
     screen goes on to what this machine lacks, and a gym with API tools does so anywhere."""
@@ -194,15 +215,33 @@ def test_a_cli_agents_sandbox_is_never_this_machine(says, signed_in: None) -> No
     assert said == 'Error: CLI agents require an isolated sandbox provider'
 
 
-def test_claude_code_needs_nothing_but_its_login_for_one_answer(says, signed_in: None) -> None:
-    """No SDK and no key: here its sessions would need the first."""
-    assert says(ONE_ANSWER, '--agent', 'claude-code', *LOCAL) == 'Error: it starts'
+@pytest.mark.parametrize('gym', [ONE_ANSWER, SHELL, API])
+def test_claude_code_needs_nothing_here_but_its_login(gym: str, says, signed_in: None) -> None:
+    """No SDK and no key: in a sandbox it would need the first."""
+    assert says(gym, '--agent', 'claude-code', '--mode', 'docker') == 'Error: it starts'
 
 
-def test_without_a_claude_code_the_screen_does_not_start(says) -> None:
-    assert says(ONE_ANSWER, '--agent', 'claude-code', *LOCAL) == (
+def test_where_it_works_in_a_sandbox_too_it_needs_the_same_as_there(says, signed_in: None) -> None:
+    inside = ('--allow-model-credentials', '--mode', 'docker')
+    said = says(ONE_ANSWER, SESSION, '--agent', 'claude-code', *inside)
+    assert said.startswith("Error: --agent claude-code can't call some-model: ")
+    assert 'anthropic' in said
+
+
+@pytest.mark.parametrize(
+    ('gyms', 'instead'),
+    [
+        ([ONE_ANSWER], '. With an API key, use --agent anthropic-completion'),
+        ([SHELL, API], '. With an API key, use --agent anthropic-tool'),
+        ([ONE_ANSWER, SHELL], ''),
+    ],
+)
+def test_without_a_claude_code_the_screen_does_not_start(
+    gyms: list[str], instead: str, says
+) -> None:
+    assert says(*gyms, '--agent', 'claude-code', '--mode', 'docker') == (
         "Error: --agent claude-code can't call some-model: claude is not on PATH. Install and sign "
-        'in to the CLI first. With an API key, use --agent anthropic-completion'
+        f'in to the CLI first{instead}'
     )
 
 

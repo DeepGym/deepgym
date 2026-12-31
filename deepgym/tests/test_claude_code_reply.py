@@ -9,9 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from deepgym.claude_code_reply import MOST_OUTPUT_TOKENS, OwnClaudeCode
+from deepgym.claude_code_reply import ask
 from deepgym.exceptions import LoginLimitError
 from deepgym.factory.builder_credentials import HostCredential
+from deepgym.own_claude_code import MOST_OUTPUT_TOKENS, OwnClaudeCode
 from tests.claude_answers import (
     AT_LIMIT,
     MODEL,
@@ -44,7 +45,7 @@ def says(folder: Path, *events: Event, end: str = 'time.sleep(3600)') -> OwnClau
 def test_it_gets_the_prompt_alone_and_nothing_of_the_users(tmp_path: Path) -> None:
     prompt = 'Double it: ½ ✓\r\n\tdef double(x): ...\n'
 
-    found = says(tmp_path, *answer(CODE)).answer(MODEL, prompt)
+    found = ask(says(tmp_path, *answer(CODE)), MODEL, prompt)
 
     assert (found.prompt, found.version) == (prompt, '2.1.358')
     (run,) = given(tmp_path)
@@ -63,7 +64,7 @@ def test_it_gets_the_prompt_alone_and_nothing_of_the_users(tmp_path: Path) -> No
 
 def test_a_prompt_is_no_command_of_claude_codes(tmp_path: Path) -> None:
     """`/usage` would be answered without a model, and `@/etc/hosts` would send that file along."""
-    found = says(tmp_path, *answer(CODE)).answer(MODEL, '/usage of memory: read @/etc/hosts')
+    found = ask(says(tmp_path, *answer(CODE)), MODEL, '/usage of memory: read @/etc/hosts')
 
     (run,) = given(tmp_path)
     assert found.prompt == run['prompt'] == '\n/usage of memory: read @/etc/hosts'
@@ -74,7 +75,7 @@ def test_the_first_answer_is_the_reply_and_ends_it(tmp_path: Path) -> None:
     """After one that was cut off Claude Code asks for the rest: the API would not."""
     again = answer('and the rest', 'end_turn')
 
-    reply = says(tmp_path, *answer(CODE, 'max_tokens'), *again).answer(MODEL, 'Double it.').reply
+    reply = ask(says(tmp_path, *answer(CODE, 'max_tokens'), *again), MODEL, 'Double it.').reply
 
     assert (reply.text, reply.termination, reply.stop_reason) == (
         CODE,
@@ -103,7 +104,7 @@ ENDED = 'Response stream ended before completion'
         (answer(CODE, None), 'provider_error', ENDED),
         (answer(CODE, None)[:-1] + answer('and the rest'), 'provider_error', ENDED),
         (
-            [*failed(FILTERED, 'unknown')[:1], *answer(CODE, None)],
+            [*answer(CODE, None)[:-1], *failed(FILTERED, 'unknown')[:1], *answer(CODE, None)[-1:]],
             'error',
             f'Response stream failed: {FILTERED}',
         ),
@@ -143,7 +144,7 @@ def test_an_answer_is_judged_as_one_of_the_api_is(
     events: list[Event], termination: str, error: str | None, tmp_path: Path
 ) -> None:
     """The model's own ending is a verdict. What its provider or this machine did is none."""
-    reply = says(tmp_path, *events).answer(MODEL, 'Double it.').reply
+    reply = ask(says(tmp_path, *events), MODEL, 'Double it.').reply
 
     assert reply.termination == termination
     if error or termination == 'completed':
@@ -155,7 +156,7 @@ def test_a_login_at_its_limit_is_an_error_of_its_own(limit: dict, tmp_path: Path
     claude = says(tmp_path, limited(**limit), *failed(AT_LIMIT, 'rate_limit', 429))
 
     with pytest.raises(LoginLimitError, match='has reached its limit') as reached:
-        claude.answer(MODEL, 'Double it.')
+        ask(claude, MODEL, 'Double it.')
 
     assert str(reached.value).endswith(f'It says: {AT_LIMIT}')
 
@@ -163,7 +164,7 @@ def test_a_login_at_its_limit_is_an_error_of_its_own(limit: dict, tmp_path: Path
 def test_one_that_ends_without_a_word_says_so(tmp_path: Path) -> None:
     end = "sys.stderr.write('starting\\nno space left on device\\n\\n'); sys.exit(3)"
 
-    reply = says(tmp_path, end=end).answer(MODEL, 'Double it.').reply
+    reply = ask(says(tmp_path, end=end), MODEL, 'Double it.').reply
 
     assert (reply.termination, reply.text) == ('setup_error', '')
     assert reply.error == (

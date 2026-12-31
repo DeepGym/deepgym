@@ -13,7 +13,10 @@ const UNPRICED = 'unknown: ';
  * the host's login. Codex is not here: DeepGym refuses its ChatGPT login for a run, so an unpriced
  * Codex run used a model provider that signs its own calls, and that is no login.
  */
-const LOGINS = new Map([['claude-code', 'Claude Code login']]);
+const LOGINS = new Map([
+  ['claude-code', 'Claude Code login'],
+  ['claude-code-outside', 'Claude Code login'],
+]);
 
 /**
  * The login that a run's model calls went through, such as "Claude Code login"; null for a run

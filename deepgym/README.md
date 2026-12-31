@@ -168,15 +168,16 @@ Then put the gym to use:
    `difficulty` in its `metadata.json` is `unmeasured`, or a guess of whoever built it.
 
 The third needs an API key in `ANTHROPIC_API_KEY`, the SDK for it, and Docker or a cloud sandbox
-such as `--mode e2b` ([sandboxes][sandboxes]). The model's provider bills the attempts:
+such as `--mode e2b` ([sandboxes][sandboxes]). The model's provider bills the attempts. For a gym in
+which an agent works step by step, take `anthropic-tool` in place of `anthropic-completion`:
 
 ```bash
 pip install "deepgym[anthropic]"
 deepgym screen ./my_gym --agent anthropic-completion --model claude-opus-5-6 --effort high --mode docker
 ```
 
-Without an API key, the Claude Code you already have will do for a gym that grades a single answer.
-It is asked once per attempt, without tools ([how][own-claude-code]):
+Without an API key, the Claude Code you already have will do for both kinds of gym. It gets none of
+its own tools, and what it does in a gym happens in the gym's sandbox ([how][own-claude-code]):
 
 ```bash
 deepgym screen ./my_gym --agent claude-code --model opus --effort high --mode docker
@@ -190,9 +191,9 @@ Without `--effort high` the model thinks as hard as it can: that takes much long
 may never lead to an answer. Try that only with a task that isn't solved at `high`, before you call it
 hard. The command makes 8 graded attempts and records each as a trace.
 `screen.jsonl` holds the gym's pass rate, the spread of its rewards and the trace ID of every
-attempt. The agent must fit the gym: one reply from a model API or from Claude Code for a gym that
-grades a single answer, or a tool-calling, computer-use or coding-agent CLI loop for a session
-([harnesses][harnesses] lists them and what each needs).
+attempt. The agent must fit the gym: one reply from a model API for a gym that grades a single
+answer, or a tool-calling, computer-use or coding-agent CLI loop for a session. `claude-code` does
+both ([harnesses][harnesses] lists them and what each needs).
 
 ## Install
 

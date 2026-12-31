@@ -39,8 +39,6 @@ from deepgym.agents.providers import (
     OpenAIMaximum,
     account,
     anthropic_client,
-    anthropic_ended,
-    anthropic_incomplete,
     anthropic_message,
     anthropic_stop,
     anthropic_thinking,
@@ -52,7 +50,7 @@ from deepgym.agents.providers import (
     unresolved_usage,
     validate_budget,
 )
-from deepgym.agents.tool_episode import ToolEpisode, tool_specs
+from deepgym.agents.tool_episode import ToolEpisode, reply_text, tool_specs
 from deepgym.exceptions import DeepGymError
 from deepgym.json_reading import read_json
 from deepgym.models import Observation
@@ -122,21 +120,10 @@ class AnthropicToolAgent:
                     messages=messages,
                     timeout=tracker.request_timeout,
                 )
-                tracker.served_models.append(response.get('model'))
-                episode.say('assistant', response)
-                if incomplete := anthropic_incomplete(response):
-                    reason, error = incomplete
-                    return episode.result(reason, error=error)
-                episode.answered = True
-                account(tracker, response.get('usage'), self.prices, 'anthropic')
-                if tracker.cut_at_output_limit(response.get('stop_reason')):
-                    return episode.result('output_limit', error='Provider cut off this response')
-                content = response['content']
+                if result := episode.takes(response, self.prices):
+                    return result
+                content, text = response['content'], reply_text(response)
                 messages.append({'role': 'assistant', 'content': content})
-                text = ' '.join(part['text'] for part in content if part['type'] == 'text')
-                if ended := anthropic_ended(response):
-                    reason, error = ended
-                    return episode.result(reason, text, error=error)
                 calls = [part for part in content if part['type'] == 'tool_use']
                 if not calls:
                     finished = anthropic_stop(response.get('stop_reason')) == 'completed'

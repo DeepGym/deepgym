@@ -22,6 +22,7 @@ const LIBRARY_AGENTS = new Map([
   ['openai-tool', 'OpenAI API tools'],
   ['ClaudeCodeAgent', 'Claude Code CLI'],
   ['claude-code', 'Claude Code CLI'],
+  ['claude-code-outside', 'Claude Code, outside the sandbox'], // claude_code_session.py
   ['CodexAgent', 'Codex CLI'],
   ['codex', 'Codex CLI'],
   ['anthropic-completion', 'Anthropic reply'],

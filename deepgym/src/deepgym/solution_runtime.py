@@ -228,7 +228,8 @@ def _plain(obj: Any) -> Any:
     for base in _PLAIN:
         if isinstance(obj, base):
             return base(obj)
-    if type(obj).__module__ == 'numpy' and getattr(obj, 'ndim', None) == 0:
+    # A class that type() makes in an exec has no module.
+    if getattr(type(obj), '__module__', None) == 'numpy' and getattr(obj, 'ndim', None) == 0:
         return obj.item()
     return obj
 

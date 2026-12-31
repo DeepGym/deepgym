@@ -39,15 +39,25 @@ class Yes:
     def __float__(self):
         return 1.0
 
+def bare(*kinds):  # a class without a __module__, as type() makes it in an exec
+    return eval('type("Bare", kinds, {})', {"kinds": kinds})
+
 answer = load_solution(sys.argv[1])
 ok = answer.add(1, 2) == 3
 """
 WITH_NUMPY = f'import numpy as np\n{LOADS}'
+OLD_NUMPY = f"""{LOADS}
+numpy = sys.modules["numpy"] = type(sys)("numpy")
+numpy.bool_ = type("bool_", (complex,), {{"__module__": "numpy"}})
+"""
 CURE = 'return "score" and "passed", with "passed" True only if the answer solves the task'
+TWENTY = ', '.join(map(str, range(20)))
 
 
-def _graded(dg: DeepGym, value: str, answer: str = RIGHT, *, first: str = LOADS) -> RunResult:
-    """The result of a verifier that returns *value*."""
+def _graded(dg: DeepGym, value: str, answer: str = RIGHT, *, first: str = '') -> RunResult:
+    """The result of a verifier that returns *value* after the lines *first*, or after those that
+    *value* needs: with numpy, with a stand-in for numpy 1, or with neither."""
+    first = first or (WITH_NUMPY if 'np.' in value else OLD_NUMPY if 'numpy.' in value else LOADS)
     return dg.run(Environment(task='Add.', verifier_code=f'{first}return {value}\n'), answer)
 
 
@@ -69,17 +79,18 @@ def _with(field: str) -> str:
         pytest.param('np.int64(ok)', 1.0, 0.0, marks=needs_numpy),
         pytest.param('np.longdouble(ok)', 1.0, 0.0, marks=needs_numpy),
         pytest.param('np.where(ok, 1.0, 0.0)', 1.0, 0.0, marks=needs_numpy),
+        ('numpy.bool_(ok)', 1.0, 0.0),
         ('Fraction(3 if ok else 1, 4)', 0.75, 0.25),
         ('Decimal("0.75") if ok else Decimal("0.25")', 0.75, 0.25),
         ('{"score": Fraction(3 if ok else 1, 4), "passed": ok}', 0.75, 0.25),
         ('type("Own", (dict,), {"get": {"score": float(ok), "passed": ok}.get})()', 1.0, 0.0),
+        ('bare(dict)(score=float(ok), passed=ok)', 1.0, 0.0),
     ],
 )
 def test_a_number_or_bool_of_another_kind_is_a_score(
     local_dg: DeepGym, value: str, right: float, wrong: float
 ) -> None:
-    first = WITH_NUMPY if value.startswith('np.') else LOADS
-    results = [_graded(local_dg, value, answer, first=first) for answer in (RIGHT, WRONG)]
+    results = [_graded(local_dg, value, answer) for answer in (RIGHT, WRONG)]
 
     assert [(result.score, result.passed) for result in results] == [(right, True), (wrong, False)]
     assert [result.error_type for result in results] == [None, None]
@@ -97,7 +108,7 @@ NUMPYS = """{
 
 @needs_numpy
 def test_numpys_values_in_a_dict_cost_no_score(local_dg: DeepGym) -> None:
-    result = _graded(local_dg, NUMPYS, first=WITH_NUMPY)
+    result = _graded(local_dg, NUMPYS)
 
     assert (result.score, result.passed, result.truncated, result.seed) == (1.0, True, True, 7)
     assert result.metrics == {
@@ -140,9 +151,10 @@ def test_what_is_only_there_to_be_read_may_be_of_any_kind(local_dg: DeepGym, gra
         ('[{3}, datetime.date(2026, 1, 2)]', "['{3}', '2026-01-02']"),
         ('Silent()', 'Silent object at 0x'),
         ('[Silent()]', 'Silent object at 0x'),
+        ('bare()()', 'Bare object at 0x'),
         ('{"x" * 1_000_000}', f"{{'{'x' * 1_000_000}'}}"),
     ],
-    ids=['an error', 'in a list', 'without words', 'one of them without words', 'a megabyte'],
+    ids=['an error', 'in a list', 'silent', 'one of them silent', 'of no module', 'a megabyte'],
 )
 def test_details_that_json_has_no_kind_for_are_kept_as_text(
     local_dg: DeepGym, details: str, said: str
@@ -201,6 +213,9 @@ def test_passed_beside_an_error_gives_no_score(local_dg: DeepGym, error: str) ->
         ('{"passed": ok, "reward_components": {"a": 0.4}}', 'only passed, reward_components; '),
         ('{"reward": 1.0}', f'only reward; {CURE}'),
         ('{}', f'it is empty; {CURE}'),
+        ('{Silent(): 1}', 'only <'),
+        ('dict.fromkeys(range(20))', f'only {TWENTY}; {CURE}'),
+        ('dict.fromkeys(range(200_000))', f'only {TWENTY} and 199,980 more; {CURE}'),
         ('{"details": ["my words"]}', 'only details; '),
     ],
 )
@@ -221,10 +236,12 @@ def test_a_dict_that_leaves_the_score_open_gets_0_and_says_so(
         'answer.thing()',
         'Yes()',
         'type("bool_", (Yes,), {"__module__": "numpy"})()',
+        'type("bool_", (Yes,), {"__module__": numpy.__name__})()',
         '{"passed": answer.thing()}',
         '{"score": answer.thing(), "passed": ok}',
         '{"score": 1.0, "passed": Yes()}',
         '{"score": 1.0, "passed": True, "cases": [{"passed": Yes()}]}',
+        '{"score": None, "passed": True}',
         '{"score": 1.0, "passed": 1}',
         '{"passed": 1}',
         '"1.0"',
@@ -237,8 +254,7 @@ def test_a_dict_that_leaves_the_score_open_gets_0_and_says_so(
 )
 def test_what_is_no_number_or_bool_by_its_type_is_no_result(local_dg: DeepGym, value: str) -> None:
     thing = 'class Thing:\n    item = __float__ = __bool__ = lambda self: 1.0\nthing = Thing\n'
-    first = WITH_NUMPY if 'np.' in value else LOADS
-    result = _graded(local_dg, value, RIGHT + thing, first=first)
+    result = _graded(local_dg, value, RIGHT + thing)
 
     assert (result.score, result.passed, result.error_type) == (0.0, False, 'solution_error')
     assert result.output.startswith(f'{NO_VALID_VERDICT}: ')

@@ -14,8 +14,9 @@ def _dg_is(value, *names):
     """Whether *value* is of one of the kinds *names*, such as "numpy.bool_", by its type alone. No
     stand-in for the module has a part in that, nor has a class that only calls itself so."""
     for kind in type(value).__mro__:
-        if f"{kind.__module__}.{kind.__name__}" in names:
-            return getattr(_dg_sys.modules.get(kind.__module__), kind.__name__, None) is kind
+        module = getattr(kind, "__module__", None)  # A class that type() makes in an exec has none.
+        if f"{module}.{kind.__name__}" in names:
+            return getattr(_dg_sys.modules.get(module), kind.__name__, None) is kind
     return False
 
 
@@ -66,6 +67,8 @@ _dg_strict = {"score", "passed", "truncated", "seed", "error_type", "reward_comp
 _dg_shown = {"details", "metrics", "cases"}
 # What "passed" may stand beside to give the score too: none of these can hold another one.
 _dg_beside = _dg_shown | {"schema_version", "passed", "truncated", "seed", "error_type"}
+# How many names of a dict without a score the output tells.
+_dg_most = 20
 
 
 def _dg_fields(fields):
@@ -103,7 +106,9 @@ def _dg_read(result):
         return read
     if passed is True and _dg_beside.issuperset(result):
         return {**read, "score": 1.0}
-    found = f'only {", ".join(map(str, result))}' if result else "it is empty"
+    names = list(result)
+    more = f" and {len(names) - _dg_most:,} more" if len(names) > _dg_most else ""
+    found = f'only {", ".join(map(_dg_text, names[:_dg_most]))}{more}' if names else "it is empty"
     cure = 'return "score" and "passed", with "passed" True only if the answer solves the task'
     said = f'The dict that the verifier returned has no "score", {found}; {cure}'
     if read.get("details") is not None:

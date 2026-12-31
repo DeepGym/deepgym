@@ -1007,6 +1007,13 @@ return counts == {'a': 2} and color == 1 and table == {'k': [1]}
         )
         assert dg.run(env, solution).passed
 
+    def test_an_object_of_a_class_without_a_module_arrives(self, dg: DeepGym) -> None:
+        solution = """
+def point():
+    return eval("type('Point', (), {'x': lambda self: 1})", {})()  # as in an exec
+"""
+        assert dg.run(_env('return sol.point().x() == 1'), solution).passed
+
     def test_solution_source_falls_back_to_whole_file(self, dg: DeepGym) -> None:
         env = _env(
             """

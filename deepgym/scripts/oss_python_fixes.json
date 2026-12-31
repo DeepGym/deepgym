@@ -27,7 +27,8 @@
       ],
       "report_examples": [
         "test_max_split-7"
-      ]
+      ],
+      "task_note": "`split_after` must still yield each list before it reads the next item. Once `maxsplit` is reached, it must not call `pred` again."
     },
     {
       "slug": "zip_broadcast",
@@ -66,7 +67,8 @@
         "test_strict-40",
         "test_strict-42",
         "test_strict-52"
-      ]
+      ],
+      "task_note": "Without `strict=True`, `zip_broadcast` must still take no more from an iterator than `zip` does. An error that one of the iterables raises must reach the caller as it is."
     },
     {
       "slug": "empty_range",

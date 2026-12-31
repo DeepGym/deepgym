@@ -22,6 +22,6 @@ Do I just misunderstand how `split_after` is supposed to work? If so, how should
 
 ## Checkout
 
-The reports above apply to `more-itertools/more-itertools` at `6793bd3e4ed15318746ed2511733f12a9932eb64`. Return a unified diff against the following files. Preserve existing behavior outside the reported bugs.
+The reports above apply to `more-itertools/more-itertools` at `6793bd3e4ed15318746ed2511733f12a9932eb64`. Return a unified diff against the following files. Preserve existing behavior outside the reported bugs. `split_after` must still yield each list before it reads the next item. Once `maxsplit` is reached, it must not call `pred` again.
 
 - [more_itertools/more.py](repo/more_itertools/more.py.txt)

@@ -36,6 +36,7 @@
     "test_strict-42",
     "test_strict-52"
   ],
+  "task_note": "Without `strict=True`, `zip_broadcast` must still take no more from an iterator than `zip` does. An error that one of the iterables raises must reach the caller as it is.",
   "as_of": "2021-10-09T08:06:56-05:00",
   "base_date": "2021-10-09T08:06:56-05:00",
   "fix_dates": [
@@ -922,7 +923,10 @@
     "generated-865",
     "generated-866",
     "generated-867",
-    "generated-868"
+    "generated-868",
+    "generated-869",
+    "generated-870",
+    "generated-871"
   ],
   "fail_to_pass": [
     "test_strict-36",
@@ -948,8 +952,8 @@
   ],
   "hidden_cases": {
     "seed": 0,
-    "candidates": 395,
-    "kept": 395
+    "candidates": 398,
+    "kept": 398
   },
   "upstream_exclusions": {
     "CallbackIterTests.test_abort": "passes only if the test sets the abort flag within about 0.2 s of wall time after reading the first item, which a loaded machine missed; test_partial_consumption still checks leaving callback_iter early",

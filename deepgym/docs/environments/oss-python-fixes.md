@@ -89,7 +89,10 @@ functions that sit next to the target and that a repair must leave alone: `split
 `split_before` and `split_when` beside `split_after`, and `zip_equal`, whose length check the
 `zip_broadcast` fix moved into a shared helper. A few calls are not left to chance: in every
 type, growing and falling, pairs of ranges with one, two and three values each that differ in
-the step alone. Each call runs on the fixed upstream code, which supplies the expected value.
+the step alone; for `split_after`, what it has read and what it has asked the predicate when
+each list comes; and for `zip_broadcast`, an input that raises a `ValueError` of its own, an
+item that equals anything, and what is left of a longer input. Each call runs on the fixed
+upstream code, which supplies the expected value.
 The task shows none of these inputs, and the report text is unchanged. Each task's provenance
 records the seed, how many calls were tried and how many were kept.
 
@@ -99,7 +102,9 @@ upstream's own repair answers it. So equal ranges must have equal hashes, and un
 may share one. Where upstream's own repair fails for inputs close by, as at the ends of the
 calendar, no case asks: it would tell good repairs apart by chance. For no items and
 `maxsplit=0`, `split_after` gave `[[]]` at this fix and gives `[]` in later versions, so no
-case asks for that either. Each task's `controls/must_pass/` holds a right repair that is
+case asks for that either. In three tasks the text behind the report also says what a good
+repair could miss, for example that `split_after` must still yield each list before it reads the
+next item. Each task's `controls/must_pass/` holds a right repair that is
 written another way than upstream's and must get full marks.
 
 One case comes from a later upstream commit. The upstream `test_eq` at the fix revision means
@@ -156,12 +161,17 @@ replaces the strict check with a `len()` comparison of the sized inputs,
 input, `builtin_strict.diff` raises a plain `ValueError` where the report expects
 `UnequalIterablesError`, `zip_wrong_scalar_types.diff` treats only `str` and `bytes` as
 scalars in strict mode, `zip_iterable_abc.diff` detects iterables with the `Iterable` ABC,
+`any_value_error.diff` says that the lengths differ when an input raises a `ValueError` of its
+own, `marker_by_equality.diff` takes an item that equals anything for the end of an input,
+`one_more_of_each.diff` takes one item too many from each longer input, also without `strict`,
 and `zip_equal_plain.diff` adds to the upstream repair a `zip_equal` that stops checking
 lengths. In `split_after`, `drop_trailing_empty.diff` builds the whole result and drops
 a final empty piece, `none_sentinel.diff` peeks past the last split with `None` as the
 end marker, `strict_boolean_predicate.diff` splits only when the predicate returns
-`True`, `split_at_copy.diff` copies the upstream change into `split_at`, and
-`renamed_keyword.diff` gives `maxsplit` another name. In
+`True`, `split_at_copy.diff` copies the upstream change into `split_at`,
+`renamed_keyword.diff` gives `maxsplit` another name, `asks_to_the_end.diff` goes on asking the
+predicate after the last split, `asks_twice.diff` asks it twice about an item, and
+`reads_one_ahead.diff` looks whether an item follows before it gives a list. In
 `range_equality`, `eq_ignores_step.diff` compares the first value and the length,
 ignoring the step, `two_values_as_one.diff` ignores it for ranges of two values,
 `both_ends_only.diff` compares the first and the last value, `last_value_only.diff` the length

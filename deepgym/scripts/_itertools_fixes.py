@@ -196,6 +196,12 @@ class _LegacySequence:
         return f'_LegacySequence({self._items!r})'
 
 
+class _Same:
+    # An item that equals anything, as unittest.mock.ANY does.
+    def __eq__(self, other: object) -> bool:
+        return True
+
+
 def _counted(items: list[int], most: int) -> list[int]:
     # The same numbers, but all of them raise an error once they have been hashed or compared by
     # == or < more than *most* times together. The orders of nine of them need millions of that,
@@ -234,6 +240,7 @@ def _long_ranges(start: object, step: object, shortest: int) -> list:
 # What a task's adapter does before its first case. No case reads more than 4,340 permutations
 # from a right answer.
 ADAPTER_SETUP = {
+    561: '\n\n' + inspect.getsource(_Same),
     832: (
         '\n\n'
         + inspect.getsource(_stopped)
@@ -673,6 +680,21 @@ _CALLS = {
 # so. The docstring of distinct_permutations says that duplicates "are not generated and thrown
 # away", and the report of inexact_range wants it for exact types.
 _FIXED_CALLS = {
+    # Each list, with what had been read and what the predicate had been asked by then. It fails for
+    # 'a', about which the old code didn't ask it either.
+    658: [
+        '(lambda read, asked: [_wire([part, read, asked]) for part in mi.split_after('
+        "(read.append(x) or x for x in [1, 2, 'a']), lambda x: asked.append(x) or x > 0, "
+        'maxsplit=1)])([], [])'
+    ],
+    561: [
+        # Both have two items, so the error is the first one's own.
+        "_wire(list(mi.zip_broadcast(map(int, ['1', 'a']), [5, 6], strict=True)))",
+        '[n for _, n in mi.zip_broadcast([_Same()], [1], strict=True)]',
+        # zip() stops at the first iterable that has ended, and takes nothing from those behind it.
+        "(lambda rest: _wire([list(mi.zip_broadcast([1], rest, 'a')), list(rest)]))"
+        '(iter([2, 3, 4]))',
+    ],
     832: ['_bag(mi.distinct_permutations(_counted([0] * 8 + [1], 100_000)))', *_iterator_calls()],
     1214: _step_alone_calls(),
     1247: [
@@ -929,12 +951,53 @@ REPAIR_VARIANTS = {
             'def split_after(iterable, pred, maxsplit=-1):\n',
             'def split_after(iterable, pred, limit=-1):\n    maxsplit = limit\n',
         ),
+        # Goes on asking the predicate after the last split, about items it may not be able to take.
+        'asks_to_the_end.diff': (
+            '        if pred(item) and buf:\n            yield buf\n'
+            '            if maxsplit == 1:\n                buf = list(it)\n'
+            '                if buf:\n                    yield buf\n                return\n',
+            '        if pred(item) and maxsplit:\n            yield buf\n',
+        ),
+        'asks_twice.diff': (
+            '        buf.append(item)\n        if pred(item) and buf:\n',
+            '        buf.append(item)\n        if pred(item) and pred(item):\n',
+        ),
+        # Looks whether an item follows before it gives a list.
+        'reads_one_ahead.diff': (
+            '    it = iter(iterable)\n    for item in it:\n        buf.append(item)\n'
+            '        if pred(item) and buf:\n',
+            '    it = peekable(iterable)\n    for item in it:\n        buf.append(item)\n'
+            '        if pred(item) and it:\n',
+        ),
     },
     561: {
         # Raises a plain ValueError, not the UnequalIterablesError that the report expects.
         'builtin_strict.diff': (
             '    zipper = _zip_equal if strict else zip\n    for item in zipper(*iterables):\n',
             '    for item in zip(*iterables, strict=strict):\n',
+        ),
+        # Takes any ValueError for one of zip()'s, also one that an iterable raises itself.
+        'any_value_error.diff': (
+            '    zipper = _zip_equal if strict else zip\n    for item in zipper(*iterables):\n',
+            '    def rows():\n        try:\n            yield from zip(*iterables, strict=strict)\n'
+            '        except ValueError as error:\n'
+            '            raise UnequalIterablesError from error\n\n'
+            '    for item in rows():\n',
+        ),
+        # `in` compares with ==, so an item that equals anything passes for the marker.
+        'marker_by_equality.diff': (
+            '    zipper = _zip_equal if strict else zip\n    for item in zipper(*iterables):\n',
+            '    fill = {"fillvalue": _marker} if strict else {}\n'
+            '    for item in (zip_longest if strict else zip)(*iterables, **fill):\n'
+            '        if strict and _marker in item:\n            raise UnequalIterablesError\n',
+        ),
+        # Without strict too, takes one more item from each iterable that is longer.
+        'one_more_of_each.diff': (
+            '    zipper = _zip_equal if strict else zip\n    for item in zipper(*iterables):\n',
+            '    for item in zip_longest(*iterables, fillvalue=_marker):\n'
+            '        if any(value is _marker for value in item):\n'
+            '            if strict:\n                raise UnequalIterablesError\n'
+            '            return\n',
         ),
         # zip_equal stops checking lengths.
         'zip_equal_plain.diff': (

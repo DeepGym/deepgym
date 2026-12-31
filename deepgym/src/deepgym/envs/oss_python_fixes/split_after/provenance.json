@@ -26,6 +26,7 @@
   "report_examples": [
     "test_max_split-7"
   ],
+  "task_note": "`split_after` must still yield each list before it reads the next item. Once `maxsplit` is reached, it must not call `pred` again.",
   "as_of": "2022-11-22T10:44:54+00:00",
   "base_date": "2022-11-09T10:46:53-06:00",
   "fix_dates": [
@@ -881,7 +882,8 @@
     "generated-834",
     "generated-835",
     "generated-836",
-    "generated-837"
+    "generated-837",
+    "generated-838"
   ],
   "fail_to_pass": [
     "test_max_split-7",
@@ -936,8 +938,8 @@
   ],
   "hidden_cases": {
     "seed": 0,
-    "candidates": 376,
-    "kept": 376
+    "candidates": 377,
+    "kept": 377
   },
   "upstream_exclusions": {
     "CallbackIterTests.test_abort": "passes only if the test sets the abort flag within about 0.2 s of wall time after reading the first item, which a loaded machine missed; test_partial_consumption still checks leaving callback_iter early",

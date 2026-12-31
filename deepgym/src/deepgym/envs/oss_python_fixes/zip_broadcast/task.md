@@ -40,6 +40,6 @@ I think the problem is that `zip()` consumes extra elements from the iterables g
 
 ## Checkout
 
-The reports above apply to `more-itertools/more-itertools` at `c57021716aecf0f8da2e452349fcaa269a203177`. Return a unified diff against the following files. Preserve existing behavior outside the reported bugs.
+The reports above apply to `more-itertools/more-itertools` at `c57021716aecf0f8da2e452349fcaa269a203177`. Return a unified diff against the following files. Preserve existing behavior outside the reported bugs. Without `strict=True`, `zip_broadcast` must still take no more from an iterator than `zip` does. An error that one of the iterables raises must reach the caller as it is.
 
 - [more_itertools/more.py](repo/more_itertools/more.py.txt)

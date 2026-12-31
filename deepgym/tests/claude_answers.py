@@ -20,7 +20,8 @@ from pathlib import Path
 here = Path({folder!r})
 given = {{'argv': sys.argv[1:], 'env': dict(os.environ), 'files': os.listdir(), 'pid': os.getpid()}}
 given['prompt'] = sys.stdin.buffer.read().decode()
-(here / f'given-{{os.getpid()}}.json').write_text(json.dumps(given))
+(part := here / f'part-{{os.getpid()}}').write_text(json.dumps(given))
+part.rename(here / f'given-{{os.getpid()}}.json')  # A test may wait for it, so it comes whole.
 sys.stdout.write((here / 'events.jsonl').read_text())
 sys.stdout.flush()
 exec((here / 'end.py').read_text())

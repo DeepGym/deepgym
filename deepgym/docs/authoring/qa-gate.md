@@ -79,6 +79,7 @@ Each single-turn environment must pass:
   it, also when another run got no verdict.
 - `protocol`: the verifier prints a valid [result](verifiers.md#output-protocol), its run on the
   reference reports `cases`, a dict that it returns says `passed`, and each failed case says why.
+  If it prints 1 or `"yes"` for `passed`, which counts as true, the line says so and still passes.
   `deepgym check` asks for the same. Harbor tasks don't get this check, since their tests write a
   reward and print what they like.
 - `empty_fails`, `stub_fails`: an empty file, and a stub of the reference's functions

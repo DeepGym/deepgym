@@ -14,7 +14,7 @@ from deepgym.factory.check import check_env
 from deepgym.factory.scaffold import scaffold
 from deepgym.models import Environment, RunResult
 from deepgym.qa.protocol import protocol_check
-from deepgym.qa.report import QACheck
+from deepgym.qa.report import QACheck, QAReport, format_table
 from deepgym.qa.trace_checks import suspicious_success
 from deepgym.sandbox import parse_verifier_output
 from deepgym.traces import Trace
@@ -111,6 +111,37 @@ def test_check_names_a_verifier_that_leaves_it_out(tmp_path: Path) -> None:
     printed = _protocol(gym)
     assert printed.status == 'fail' and 'JSON has no "passed", only score' in printed.details
     assert 'ran:' not in printed.details
+
+
+@pytest.mark.parametrize(
+    ('right', 'wrong', 'remark'),
+    [
+        (True, False, ''),
+        (1, 0, "1 for 'passed', which counts as true"),
+        ('yes', 'no', "'yes' for 'passed', which counts as true"),
+        (True, 0.0, "0.0 for 'passed', which counts as false"),
+    ],
+)
+def test_check_remarks_on_what_a_script_prints_in_place_of_true_or_false(
+    right: object, wrong: object, remark: str
+) -> None:
+    """It counts as ever, so the gym still passes. QA's table says it too."""
+    code = f"""import json, sys
+if __name__ == '__main__':
+    ok = open(sys.argv[1]).read() == 'right'
+    verdict = {{'score': float(ok), 'passed': {right!r} if ok else {wrong!r}}}
+    print(json.dumps(verdict | {{'cases': [{{'id': 'a', 'passed': ok, 'error': 'no'}}]}}))
+"""
+    env = Environment(task='t', verifier_code=code)
+    results = [DeepGym(mode='local').run(env, answer) for answer in ('right', 'wrong')]
+    assert [(result.score, result.passed) for result in results] == [(1.0, True), (0.0, False)]
+
+    check = protocol_check(results)
+    said = f". But the verifier prints {remark}: print true or false itself, as in {{'score': "
+    assert check.passed and check.details.startswith('1 cases per run; every failed case says why')
+    assert (said in check.details) is bool(remark)
+    table = format_table([QAReport.from_run('gym', [check])])
+    assert (f'gym: protocol: {check.details}\n' in table) is bool(remark)
 
 
 @needs_sandbox

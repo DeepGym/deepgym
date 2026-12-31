@@ -173,6 +173,7 @@ def build_run_result(
         cases=verifier_result.cases,
     )
     result._execution_nonce = verifier_result._execution_nonce
+    result._passed_as = verifier_result._passed_as
     return result
 
 
@@ -450,9 +451,12 @@ def parse_verifier_output(stdout: str, context: str = '') -> VerifierResult:
             )
         raise VerifierError(message)
     try:
-        return VerifierResult.model_validate(data)
+        result = VerifierResult.model_validate(data)
     except ValueError as exc:
         raise VerifierError(f'Failed to parse verifier JSON: {exc}. Raw: {json_str!r}') from exc
+    if not isinstance(data['passed'], bool):
+        result._passed_as = data['passed']
+    return result
 
 
 def _extract_json_line(stdout: str) -> str | None:

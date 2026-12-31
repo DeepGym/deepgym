@@ -301,9 +301,10 @@ Verifiers print JSON to stdout:
 }
 ```
 
-- `score` is in [0, 1], and `passed` is true or false. A script has to print both. Optional
-  fields: `reward_components` (shaped rewards such as `{"correctness": 0.8}`), `metrics`,
-  `truncated` and `error_type`.
+- `score` is in [0, 1], and `passed` is true or false. A script has to print both. Don't print the
+  number of right cases for `passed`: 1 counts as true, which `deepgym check` and `deepgym qa`
+  remark on, and 2 is an error. Optional fields: `reward_components` (shaped rewards such as
+  `{"correctness": 0.8}`), `metrics`, `truncated` and `error_type`.
 - The last JSON line that a script itself prints is its verdict, whatever a server or the
   solution prints. Print it with Python's own `print` or `sys.stdout`, for every answer, as the
   last thing the script does. If a script that has read or run the solution ends without it, that

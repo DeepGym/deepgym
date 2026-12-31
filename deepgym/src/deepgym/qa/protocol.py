@@ -37,11 +37,12 @@ def protocol_check(results: Sequence[RunResult], *, witnessed_reference: bool = 
 
     *results* starts with a reference run. Every run must parse as protocol JSON
     with a matching exit code, unless the verifier was killed before it could, as a machine short
-    of memory does it. The reference run must report its cases, a verifier that
-    returns a dict must say in it whether the answer passed, and that a reference with full
-    marks did, and every failed case must say why (``error`` or ``actual_summary``). A
-    verifier that breaks by itself on every run fails. Any other run without a verdict shows
-    nothing of this, so unless another run breaks a rule the check is inconclusive.
+    of memory does it. The reference run must report its cases, a verifier that returns a dict
+    must say in it whether the answer passed, and that a reference with full marks did, and every
+    failed case must say why (``error`` or ``actual_summary``). A verifier that breaks by itself on
+    every run fails. Any other run without a verdict shows nothing of this, so unless another run
+    breaks a rule the check is inconclusive. A pass names a printed ``passed`` that only counts as
+    true or false, such as 1.
     """
     reference, *others = results
     results = [as_evidence(reference, must_pass=True), *map(as_evidence, others)]
@@ -98,7 +99,13 @@ def protocol_check(results: Sequence[RunResult], *, witnessed_reference: bool = 
         if results[0].cases
         else 'the reference test driver executed patched code and exited successfully'
     )
-    return QACheck(name='protocol', status='pass', details=details)
+    if odd := [result for result in results if result._passed_as is not None]:
+        details += (
+            f". But the verifier prints {odd[0]._passed_as!r} for 'passed', which counts as "
+            f'{str(odd[0].passed).lower()}: print true or false itself, as in '
+            "{'score': score, 'passed': score > 0.999999}"
+        )
+    return QACheck(name='protocol', status='pass', details=details, noted=bool(odd))
 
 
 def _breaks_it(result: RunResult) -> bool:

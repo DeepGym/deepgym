@@ -190,6 +190,9 @@ class QACheck(BaseModel):
     tried: bool = Field(default=False, exclude=True, repr=False)
     """True on a skipped check that graded answers all the same, which showed nothing either way:
     the table does not say 'not run' of it. No saved or served report holds this either."""
+    noted: bool = Field(default=False, exclude=True, repr=False)
+    """True on a passing check whose details the table prints all the same: they name something to
+    put right. No saved or served report holds this either."""
     questions: str = Field(default='', exclude=True, repr=False)
     """What a person reads to settle what the check leaves open (see
     :mod:`deepgym.qa.answer_questions`). No saved or served report holds it either."""
@@ -341,7 +344,7 @@ def read_report(path: Path) -> QAReport | None:
 
 
 def format_table(reports: Sequence[QAReport]) -> str:
-    """Render one row per environment, a legend, details of undecided, failed and scored
+    """Render one row per environment, a legend, details of undecided, failed, scored and noted
     checks, then how many environments got each result, and what a pass leaves out."""
     width = max(len('environment'), *(len(report.environment) for report in reports))
     rows = [['environment'.ljust(width), *_HEADERS.values(), 'result']]
@@ -370,7 +373,7 @@ def format_table(reports: Sequence[QAReport]) -> str:
             + ('not run: ' if check.status == 'skip' and not check.tried else '')
             + check.details
             for check in report.checks
-            if check.status in noted or check.name in _ALWAYS_NOTED
+            if check.status in noted or check.noted or check.name in _ALWAYS_NOTED
         )
     table = '\n'.join('  '.join(f'{cell:<5}' for cell in row).rstrip() for row in rows)
     statuses = [report.status for report in reports]

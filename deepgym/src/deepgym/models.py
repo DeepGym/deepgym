@@ -433,6 +433,8 @@ class _GradingRun:
     """Whether a :class:`~deepgym.exceptions.ProviderUnavailableError` ended the run."""
     _sandbox_died: bool = False
     """Whether a :class:`~deepgym.exceptions.SandboxDiedError` did."""
+    _passed_as: object = None
+    """What the verifier printed for ``passed`` if it is neither true nor false, such as 1."""
 
 
 class VerifierResult(_GradingRun, BaseModel):

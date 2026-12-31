@@ -19,6 +19,7 @@ from deepgym.cli import _build_parser
 from deepgym.console.job_agents import AGENTS
 from deepgym.console.security import TOKEN_HEADER
 from deepgym.factory.builder import check_agent
+from deepgym.factory.builder_request import read_request
 from tests.cli_relay_stand_ins import unreachable_url
 from tests.test_qa_mutants import needs_sandbox
 
@@ -74,6 +75,29 @@ def test_a_shell_takes_the_commands_of_the_other_pages_once_they_are_filled_in()
     ]
 
     assert mistaken == []
+
+
+def test_the_start_page_has_a_command_for_each_thing_that_a_person_has() -> None:
+    page = (ROOT / 'docs/start.md').read_text(encoding='utf-8')
+    ways = dict(re.findall(r'^- \*\*(.+):\*\* `deepgym (.+)`\\$', page, re.MULTILINE))
+    (words,) = re.findall(r'`--request "(.+?)"`', page)
+
+    assert len(ways) == len(re.findall(r'^- \*\*', page, re.MULTILINE))
+    assert 'Records, rules and past decisions' in ways
+    for command in ways.values():
+        _build_parser().parse_args(shlex.split(command))
+    assert read_request(words).origin == 'the command line'  # Not a file that is not there.
+
+
+def test_the_build_page_has_its_first_command_without_docker_beside_it() -> None:
+    page = (ROOT / 'docs/authoring/build-with-an-agent.md').read_text(encoding='utf-8')
+    first, beside = (
+        _build_parser().parse_args(shlex.split(block.splitlines()[0])[1:])
+        for block in SHELL_BLOCK.findall(page)[:2]
+    )
+
+    assert (beside.source, beside.agent) == (first.source, first.agent)
+    assert beside.mode == 'local' and beside.unsafe_local_qa
 
 
 def test_every_block_is_one_that_these_tests_read() -> None:

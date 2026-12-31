@@ -198,9 +198,9 @@ def run(args: argparse.Namespace) -> None:
     outputs = [args.out] if args.keep is None else [args.out, args.keep]
     if len({path.resolve() for path in outputs}) != len(outputs):
         raise ValueError('--out and --keep must name different files')
-    for path in outputs:
+    for option, path in zip(('--out', '--keep'), outputs):
         if path.exists():
-            raise FileExistsError(f'Output already exists: {path}')
+            raise FileExistsError(f'Output already exists: {path}. Name another file with {option}')
         path.parent.mkdir(parents=True, exist_ok=True)
     dg = DeepGym(mode=args.mode)
     runners = {

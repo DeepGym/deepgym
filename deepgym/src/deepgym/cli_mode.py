@@ -7,9 +7,13 @@ import argparse
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from deepgym.core import DeepGym
 from deepgym.sandboxes import MODES
+
+if TYPE_CHECKING:
+    from deepgym.factory.build_record import BuildRecord
 
 
 def add_mode(parser: argparse.ArgumentParser, default: str = 'local') -> None:
@@ -58,6 +62,16 @@ def _from_builds(gyms: Sequence[str | Path]) -> list[str | Path]:
         and (grader := _grader(folder))
         and (grader in graders or _is_one_of(folder, delivered))
     ]
+
+
+def build_of(gym: Path) -> BuildRecord | None:
+    """The last build of this user that delivered the grader of the gym in the folder *gym*: that
+    very folder, or one that it was copied from."""
+    from deepgym.factory.build_store import builds_dir, load_builds
+
+    grader = _grader(gym)
+    builds = load_builds(builds_dir()) if grader else []  # The newest first.
+    return next((b for b in builds if b.gym_path and _grader(Path(b.gym_path)) == grader), None)
 
 
 def folder_of(gym: str | Path) -> Path | None:

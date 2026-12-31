@@ -140,15 +140,17 @@ class BuildRecord(BaseModel):
     trace_id: str | None = None
     report: QAReport | None = None
 
+    @property
+    def where(self) -> list[str]:
+        """The ``deepgym build`` arguments that say where this build ran verifiers."""
+        return ['--mode', self.mode, *(['--unsafe-local-qa'] if self.unsafe_local_qa else [])]
+
     def arguments(self, *, headless: bool) -> list[str]:
         """Return the ``deepgym`` arguments that start this build again.
 
         ``--out`` is left out: it has to name a folder that does not exist yet.
         """
-        flags = ['--headless'] if headless else []
-        flags += ['--mode', self.mode]
-        if self.unsafe_local_qa:
-            flags.append('--unsafe-local-qa')
+        flags = [*(['--headless'] if headless else []), *self.where]
         if self.request:
             flags += ['--request', self.request]
         if self.image:

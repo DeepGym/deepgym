@@ -13,6 +13,13 @@ On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there.
   it was before, a grader, and wrong answers that must fail. Needs Docker running, and Claude Code
   with an API key or signed in (on Linux its sandbox needs `bubblewrap` and `socat`). Read next:
   [packages that your code needs][packages], and how to [choose the bug][request].
+- **Records, rules and past decisions:** `deepgym build ./records --agent claude --headless`\
+  Put into the folder the records, such as CSV files, the rules as text, and what people decided, with
+  dates. One build makes one task, not one for each decision: usually a function that applies the rules
+  to a record. To say which task you want, add its words, such as
+  `--request "Work out the refund that we owe a customer for a late delivery."` It takes as long as for
+  a repository and needs the same. The provider of Claude Code's model gets what the agent reads. Read
+  next: [the request][request].
 - **A function whose right answers you know:** `deepgym new my_gym --kind function`\
   In a second, you have a small gym that works, to rewrite for your function. Needs nothing else.
   Read next: [the files of a gym][files].

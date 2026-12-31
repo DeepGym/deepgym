@@ -69,8 +69,9 @@ deepgym build --repair ./my_gym --agent claude --headless
 
 **The provider of its model gets the gym for this, with its verifier.** That is the difference to
 `--second-ai`, which sends no verifier. What is hidden at the top of the gym's folder, such as an `.env`
-with your keys, stays with you. Like a build, a repair needs Docker running, or another `--mode`. Repairs
-took us 8 to 43 minutes. Without `--headless`, Claude Code works in your terminal.
+with your keys, stays with you. Like a build, a repair needs Docker running, or another `--mode`.
+`deepgym settle` ends with this command and the `--mode` that your gym was built with. Repairs took us 8
+to 43 minutes. Without `--headless`, Claude Code works in your terminal.
 
 It works on a copy, and `./my_gym` stays as it is. Of a wrong answer with full marks the agent gets the
 input, what that prints, the sentence of the task and your reason. It gets neither the answer itself nor

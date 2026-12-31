@@ -10,6 +10,7 @@ from pathlib import Path, PurePosixPath
 import deepgym
 from deepgym.cli_answers import kept_answers
 from deepgym.cli_marks import settled_again
+from deepgym.cli_mode import build_of
 from deepgym.factory.approval import APPROVAL_FILE, folder_argument
 from deepgym.harbor.environment import HarborEnvironment
 from deepgym.models import CONTROLS_DIR
@@ -100,8 +101,11 @@ def run(args: argparse.Namespace, target: str | Path) -> None:
             f'{APPROVAL_FILE} does not fit the environment any more. Delete it and approve again.'
         )
     asked = folder_argument(target) if isinstance(target, Path) else target
+    built = build_of(folder)
     if isinstance(env, HarborEnvironment):
         asked += ' --mode e2b'  # Local mode grades none of them, and Docker only a few.
+    elif built and built.mode != 'local':  # QA is local unless told otherwise.
+        asked += f' --mode {built.mode}'
     print(f'Next: deepgym qa {asked}')
     if args.word == 'open' or all(answer.right != (args.word == 'right') for answer in chosen):
         return
@@ -109,6 +113,8 @@ def run(args: argparse.Namespace, target: str | Path) -> None:
     print(f'If that fails, {_REPAIR[args.word]}, and run QA again.')
     if shutil.which('claude') and not isinstance(env, HarborEnvironment):
         repair = f'deepgym build --repair {folder_argument(folder)} --agent claude --headless'
+        if built:  # A repair runs in Docker unless told otherwise, which may not be here.
+            repair = ' '.join([repair, *built.where])
         print(
             'Or let Claude Code repair a copy, which took us 8 to 43 minutes. Its model provider '
             f'gets the gym for this, with its verifier: {repair}'

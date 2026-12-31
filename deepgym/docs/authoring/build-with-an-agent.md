@@ -13,6 +13,17 @@ deepgym build ./repo --agent claude
 deepgym build ./workflow-export --agent codex --headless --out ./workflow-build
 ```
 
+Both need Docker running. Without Docker, the grader that the agent writes runs on your own machine,
+as you:
+
+```sh
+deepgym build ./repo --agent claude --mode local --unsafe-local-qa
+```
+
+One build makes one task. From records, rules and past decisions that is usually a function that
+applies the rules to a record, and not one task for each decision. To say which task you want, give
+its words with [`--request`](#the-request).
+
 If your code imports packages, put them where the gym will run before you build. Otherwise the
 build ends without a gym that works: see [Packages that your code
 needs](#packages-that-your-code-needs).
@@ -318,7 +329,14 @@ fixed in the repository, give them to the build:
    deepgym build ./repo --agent claude --request issue.md
    ```
 
-In place of a file, `--request` also takes the words themselves.
+In place of a file, `--request` also takes the words themselves. For records, rules and past decisions
+one sentence is enough:
+
+```sh
+deepgym build ./records --agent claude --request "Work out the refund that we owe a customer for a late delivery."
+```
+
+Without it the agent chooses the task, writes that sentence itself, and says so in `SOURCE.md`.
 
 Before the CLI starts, the builder says how many words it read, from where, and how they begin. It
 puts them into the workspace as `REQUEST.md`, and a copy into the

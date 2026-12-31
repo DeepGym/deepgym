@@ -44,6 +44,9 @@ def codex_args(
     # path's table form, * ? [ ] are themselves, where an entry would read them as a glob. On
     # macOS Codex also lets commands read and write /tmp and /var/tmp, unless they are denied.
     # authoring_env points TMPDIR into the workspace, which leaves it the only writable root.
+    # On Linux Codex would look for the files of a pattern before each command, and start none
+    # when a file goes away meanwhile (0.180.0). There no build reads a folder that holds them: see
+    # check_apart.
     others = f'{_in_glob(home.resolve().parent.parent)}/*/home/auth.json'
     filesystem: dict[str, object] = {
         ':root': 'deny',
@@ -51,7 +54,7 @@ def codex_args(
         ':slash_tmp': 'deny',
         **({_VAR_TMP: 'deny'} if sys.platform == 'darwin' else {}),
         **{str(path): {'.': 'read'} for path in readable if not path.is_symlink()},
-        others: 'deny',
+        **({} if sys.platform == 'linux' else {others: 'deny'}),
         **{str(path): {'.': 'deny'} for path in unreadable},
     }
     return [

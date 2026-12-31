@@ -47,6 +47,7 @@ from deepgym.factory.builder_sandbox import AgentName, sandbox_args
 from deepgym.factory.builder_session import Session
 from deepgym.factory.builder_temp import claude_temp
 from deepgym.factory.builder_workspace import new_workspace
+from deepgym.factory.builds_apart import other_builds
 from deepgym.process_groups import INTERRUPTED_EXITS
 from deepgym.qa import QACheck, QAReport, format_table, write_report
 from deepgym.qa.report import CONTROLS_CHECK
@@ -184,7 +185,7 @@ def run_agent(
                 headless,
                 home,
                 readable,
-                unreadable_paths(home, binary),
+                (*unreadable_paths(home, binary), *other_builds(home, readable)),
                 workspace=workspace,
             ),
         ]

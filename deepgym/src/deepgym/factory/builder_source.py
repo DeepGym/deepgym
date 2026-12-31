@@ -1,4 +1,4 @@
-"""Refuse a local source that Claude Code's permission rules cannot let it read alone."""
+"""Refuse a local source that a build's agent cannot read alone."""
 
 from __future__ import annotations
 
@@ -36,13 +36,28 @@ class AgentRefusedError(ValueError):
 
 
 def check_source(agent: str, source: str) -> None:
-    """Refuse a Claude Code build from a local source that no Read rule lets it read alone.
+    """Refuse a build from a local source that its *agent* cannot read without more than that.
 
     Raises:
         AgentRefusedError: With the reason.
     """
-    if agent != 'claude' or urlsplit(source).scheme in {'http', 'https'}:
+    if urlsplit(source).scheme in {'http', 'https'}:
         return
+    # The store of the builds loads this module, by way of its records.
+    from deepgym.factory.builds_apart import check_apart, check_no_build
+
+    check_no_build(Path(source))
+    check_apart(source, is_source=True)
+    if agent == 'claude':
+        check_rule(source)
+
+
+def check_rule(source: str) -> None:
+    """Refuse a local *source* that no Read rule lets Claude Code read alone.
+
+    Raises:
+        AgentRefusedError: With the reason.
+    """
     if '?' in source:
         raise AgentRefusedError(_UNNAMED_SOURCE)
     if '\\(' in source or '\\)' in source:

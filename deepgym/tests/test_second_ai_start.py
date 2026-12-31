@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import pytest
 
 from deepgym.cli_second_ai import _why_not
-from deepgym.factory import second_ai, second_ai_probe
+from deepgym.factory import builder_system, second_ai, second_ai_probe
 from deepgym.factory.builder_credentials import HostCredential
 from deepgym.factory.builder_start import NotReadyError
 from deepgym.factory.scaffold import scaffold
@@ -19,6 +19,7 @@ from deepgym.qa.report import Outage, QAReport
 from tests import second_ai_stand_in, test_builder
 from tests.second_ai_stand_in import StandIn, qa
 from tests.test_answer_inputs import gym as gym_fixture  # noqa: F401
+from tests.test_builder_reads import claude_reads
 
 pytestmark = test_builder.pytestmark  # The host's CLI homes are the test's, as there.
 claude, gym = second_ai_stand_in.claude, second_ai_stand_in.gym  # Bound here for pytest.
@@ -97,6 +98,25 @@ def test_a_claude_code_that_does_not_get_through_is_no_proof(
     _, env, _ = claude.saw()
     assert env['ANTHROPIC_API_KEY'] == 'no-key' and 'my-own-key' not in json.dumps(env)
     assert env['ANTHROPIC_BASE_URL'].startswith('http://127.0.0.1:')
+
+
+@pytest.mark.parametrize('system', [False, True], ids=['in that of Python', 'in a system folder'])
+def test_no_folder_of_builds_is_open_to_it(
+    system: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also where a folder that it reads holds them."""
+    if system:
+        monkeypatch.setattr(builder_system, '_LINUX', (str(tmp_path),))
+    else:
+        monkeypatch.setattr(second_ai, 'readable_paths', lambda *_: (tmp_path,))
+    work, home = tmp_path / 'session/work', tmp_path / 'session/home'
+    work.mkdir(parents=True)
+    home.mkdir()
+    login = HostCredential({}, {}, frozenset())
+    session = second_ai.BlindSession('claude', login, work, home)
+    with session.locked(login) as (argv, _):
+        denied = claude_reads(argv)['denyRead']
+    assert {str(tmp_path / 'builds'), str(tmp_path / '.deepgym/builds')} <= {*denied}
 
 
 def test_another_model_goes_by_its_full_name(

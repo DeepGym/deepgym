@@ -56,8 +56,13 @@ def builds_dir() -> Path:
     By its real path, also where the home folder is a link: a build names files in it to its
     agent, and the agent's sandbox has them at that path alone.
     """
-    chosen = os.environ.get(BUILDS_DIR_ENV) or Path.home() / '.deepgym' / 'builds'
-    return Path(os.path.realpath(chosen))
+    chosen = os.environ.get(BUILDS_DIR_ENV)
+    return Path(os.path.realpath(chosen)) if chosen else usual_builds_dir()
+
+
+def usual_builds_dir() -> Path:
+    """The real path of ``~/.deepgym/builds``, the folder of every build that is given no other."""
+    return Path(os.path.realpath(Path.home() / '.deepgym' / 'builds'))
 
 
 def new_build_id() -> str:

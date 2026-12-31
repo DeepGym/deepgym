@@ -70,8 +70,9 @@ def test_codex_commands_read_only_the_system_and_the_readable_paths(
     """Checked with the real `codex sandbox` (test_builder_reads_cli.py): a command reads
     nothing at first, then Codex's own list of the system's folders and each readable path
     but a link, and in those no denied path nor the login copy of any build in its builds
-    folder. On macOS Codex lets commands read and write /tmp and /var/tmp unless denied. The
-    CLI reads its login itself, outside the sandbox."""
+    folder: on Linux no build reads a folder that holds one (test_builder_apart.py). On macOS
+    Codex lets commands read and write /tmp and /var/tmp unless denied. The CLI reads its login
+    itself, outside the sandbox."""
     monkeypatch.setattr('sys.platform', platform)
     home = tmp_path / 'builds' / ('0' * 32) / 'home'
     readable = (tmp_path / 'ws', tmp_path / 'link')
@@ -84,11 +85,12 @@ def test_codex_commands_read_only_the_system_and_the_readable_paths(
     )
 
     others = home.parent.parent.resolve() / '*' / 'home' / 'auth.json'
+    copies = f'"{others}" = "deny", ' if platform == 'darwin' else ''
     tmp = '"/private/var/tmp" = "deny", ' if platform == 'darwin' else ''
     denied = ', '.join(f'"{path}" = {{"." = "deny"}}' for path in unreadable)
     expected = (
         f'{{":root" = "deny", ":minimal" = "read", ":slash_tmp" = "deny", {tmp}'
-        f'"{readable[0]}" = {{"." = "read"}}, "{others}" = "deny", {denied}}}'
+        f'"{readable[0]}" = {{"." = "read"}}, {copies}{denied}}}'
     )
     assert f'permissions.deepgym_build.filesystem={expected}' in args
     # With a ChatGPT login, Codex's apps would add an MCP server the profile does not cover.
@@ -98,11 +100,18 @@ def test_codex_commands_read_only_the_system_and_the_readable_paths(
 def test_codex_commands_cannot_read_the_copy_of_another_build_that_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr('sys.platform', 'darwin')
     builds = tmp_path / 'builds'
     monkeypatch.setenv('DEEPGYM_BUILDS_DIR', str(builds))
     # One of the two fixes checked with the real `codex sandbox` 0.177.1.
     globs, _ = _denies(builds / ('0' * 32) / 'home', tmp_path)
-    assert globs == {f'{builds.resolve()}/*/home/auth.json'}
+    assert globs == {f'{builds.resolve()}/*/home/auth.json', '/private/var/tmp'}
+
+
+def test_on_linux_codex_has_no_pattern_to_look_for(tmp_path: Path) -> None:
+    """It would look through the folders of all builds before each command, and start none when a
+    file there goes away meanwhile (0.180.0)."""
+    assert _denies(tmp_path / 'builds' / ('0' * 32) / 'home', tmp_path)[0] == set()
 
 
 @pytest.mark.parametrize(
@@ -124,6 +133,7 @@ def test_every_copy_stays_denied_when_the_builds_folder_name_has_a_glob_characte
     commands read their own copy and another build's under a builds folder named `b[1]`,
     `b[!x]` or `b\\[1]`, and another build's under `b{1,2}` or `b\\x`. An entry names its path
     alone: the copy in a *decoy* folder, which the name read as a pattern matches, stays out."""
+    monkeypatch.setattr('sys.platform', 'darwin')
     builds = tmp_path / name
     monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'host-codex'))
     globs, _ = _denies(builds / ('b' * 32) / 'home', tmp_path)

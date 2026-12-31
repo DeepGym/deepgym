@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 from deepgym.factory.builder_codex import codex_args
 from deepgym.factory.builder_git import DENIED, allowed_git
 from deepgym.factory.builder_github import pages_only
-from deepgym.factory.builder_source import AgentRefusedError
+from deepgym.factory.builder_source import AgentRefusedError, check_rule
 from deepgym.factory.builder_source import check_source as check_source
 from deepgym.factory.builder_system import system_paths
 from deepgym.factory.builder_temp import shared_claude_temp
@@ -134,7 +134,7 @@ def _rule_alone(tool: Literal['Read', 'Edit'], folder: Path) -> list[str]:
     """The rule for *folder*, or none for a folder no rule can name alone: with a ? in its path the
     file tools would read a folder beside it too, for what they may edit they may read."""
     try:
-        check_source('claude', str(folder))
+        check_rule(str(folder))
     except AgentRefusedError:
         return []
     return [] if _has_twin(folder) else [_path_rule(tool, str(folder))]

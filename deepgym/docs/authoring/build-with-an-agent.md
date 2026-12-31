@@ -453,6 +453,7 @@ these stay unreadable too, whether or not they exist when the build starts:
 - Your Codex home, also when `CODEX_HOME` names another folder, and the login copy in the
   home of every build in the builds folder this build uses: its own, that of any other,
   also one that starts later.
+- `~/.deepgym/builds`, if this build uses another builds folder.
 
 Codex sets these rules in its permission profile, and Claude Code with
 `sandbox.filesystem.denyRead` and `allowRead` (seen with Codex 0.177.1 and Claude Code
@@ -472,6 +473,11 @@ Other failures, and what to do:
 
 - A file a build needs outside these paths, such as data in another folder, is unreadable
   to its commands: put it in the source folder, or build from a folder that holds it.
+- On Linux a build does not start from a folder that holds the folder of all builds, as your
+  home folder holds `~/.deepgym/builds`. Build from the folder of your project, or give the
+  builds another folder: `DEEPGYM_BUILDS_DIR=/some/other/folder deepgym build ...`. DeepGym
+  makes that folder if it is not there. In an image whose home folder lies inside Python's own
+  folder or a system folder, such as `/usr/src/app`, every build needs the variable.
 - A program that is on your `PATH` only in your home folder itself, such as `~/git` with
   `~` on `PATH`, stops the build with a message, as a build reads nothing of your home
   folder itself. Put the program in a folder of its own on `PATH`.
@@ -804,7 +810,8 @@ the real local gate checks both the reference and the shortcut.
 ## The build record
 
 Every build keeps a record of itself in `~/.deepgym/builds/` (set `DEEPGYM_BUILDS_DIR` to
-choose another folder). The DeepGym UI reads the records through its
+choose another folder, for later commands too: `deepgym qa` and `deepgym settle` look there for
+the build that made a gym). The DeepGym UI reads the records through its
 [build routes](../console.md#builds). A record is written when the build starts and again
 as it goes on: the source, agent and mode, the workspace, the gym the agent left, the copy
 the gate checked and the gate's report. A headless build also keeps the CLI's stdout events

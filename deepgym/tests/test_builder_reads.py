@@ -98,14 +98,10 @@ def test_a_build_denies_every_read_then_allows_its_own_files(
     (record,) = load_builds(builds_dir)
     folder = builds_dir.resolve() / record.id
     argv = json.loads((workspace / 'argv.json').read_text())
-    denied = [
-        f'{builds_dir.resolve()}/*/home/auth.json',
-        *(str(host / name) for name in _SECRETS),
-        str(folder / 'home' / 'auth.json'),
-    ]
+    denied = [*(str(host / name) for name in _SECRETS), str(folder / 'home' / 'auth.json')]
     if agent == 'claude':
         rules = claude_reads(argv)
-        assert rules['denyRead'] == ['/', *denied]
+        assert rules['denyRead'] == ['/', f'{builds_dir.resolve()}/*/home/auth.json', *denied]
         count = len(system_paths())
         system, allowed = rules['allowRead'][:count], rules['allowRead'][count:]
         assert system == list(system_paths())

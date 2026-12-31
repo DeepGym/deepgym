@@ -34,6 +34,7 @@ from deepgym.factory.builder_renewal import run_through_renewals
 from deepgym.factory.builder_sandbox import closed_claude_args
 from deepgym.factory.builder_start import check_claude_sandbox
 from deepgym.factory.builder_temp import claude_temp
+from deepgym.factory.builds_apart import other_builds
 from deepgym.factory.host_cli import host_cli
 from deepgym.factory.second_ai_end import (
     ANSWERS,
@@ -77,8 +78,9 @@ class BlindSession:
         (self.home.parent / 'bin' / 'deepgym').unlink(missing_ok=True)
         source = str(self.workspace)
         readable = readable_paths(self.workspace, self.home, source, None, self.binary, env)
+        closed = [*unreadable_paths(self.home, self.binary), *other_builds(self.home, readable)]
         # DeepGym's package can hold the fix of a gym made from DeepGym, and says how gyms grade.
-        closed = [*unreadable_paths(self.home, self.binary), *map(Path, deepgym_packages())]
+        closed += map(Path, deepgym_packages())
         with claude_temp() as temp:
             env['CLAUDE_CODE_TMPDIR'] = str(temp)
             args = closed_claude_args(self.workspace, self.home, (*mounted(readable), temp), closed)

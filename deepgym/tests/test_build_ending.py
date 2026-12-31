@@ -274,6 +274,7 @@ def test_a_pass_tells_how_to_see_whether_the_gym_is_too_easy(
     asked = parser.parse_args(shlex.split(command)[2:])
     assert (asked.tasks, asked.agent, asked.model) == ([str(tmp_path)], agent, model)
     assert (asked.attempts, asked.mode, asked.allow_local_exec) == (3, mode, mode == 'local')
+    assert asked.effort == ('high' if claude else None)  # Not every model of OpenAI's has levels.
 
 
 @pytest.mark.parametrize('status', ['pass', 'fail'])

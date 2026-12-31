@@ -46,11 +46,11 @@ On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there.
    start it before step 3: it does not start while an answer of yours still waits for you.
 3. **See whether one gets through:** `deepgym qa ./my_gym --mode docker --answers ./mine`\
    Needs Docker.
-4. **See how hard it is:** `deepgym screen ./my_gym --mode docker --agent claude-code --model opus --attempts 3`\
+4. **See how hard it is:** `deepgym screen ./my_gym --mode docker --agent claude-code --model opus --effort high --attempts 3`\
    Needs Claude Code and Docker. Without Claude Code it needs an API key: `--agent openai-completion`
    with `deepgym[openai]`, or `--agent anthropic-completion` with `deepgym[anthropic]`. It works for a
-   gym that takes a single answer, as a built one usually does. If it says `not measured`, add
-   `--effort high`.
+   gym that takes a single answer, as a built one usually does. Without `--effort high` the model thinks
+   as hard as it can: that takes much longer, and it may never finish an answer.
 5. **Read `verifier.py` and the end of `SOURCE.md`, and approve:** `deepgym qa ./my_gym --mode docker --mutants --approve --by NAME`\
    Needs Docker, and your judgement. The build shows that end above its verdict, with the file's path.
 

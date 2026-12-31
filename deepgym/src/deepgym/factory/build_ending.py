@@ -132,7 +132,11 @@ def _up_to_approval(gym: str, mode: str, command: str, excused: str) -> str:
 def _try_it(gym: str, mode: str) -> str:
     """How to see whether the gym in *gym* is too easy: with the Claude Code that is here, or else
     with an API key."""
-    whom, asked = 'the Claude Code you already have', ['claude-code', '--model', 'opus']
+    # At its highest effort a model can take many minutes and never finish an answer.
+    whom, asked = (
+        'the Claude Code you already have',
+        ['claude-code', '--model', 'opus', '--effort', 'high'],
+    )
     if shutil.which('claude') is None:
         whom, asked = (
             'a model, asked with your OPENAI_API_KEY,',

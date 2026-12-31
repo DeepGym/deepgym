@@ -172,25 +172,26 @@ such as `--mode e2b` ([sandboxes][sandboxes]). The model's provider bills the at
 
 ```bash
 pip install "deepgym[anthropic]"
-deepgym screen ./my_gym --agent anthropic-completion --model claude-opus-5-6 --mode docker
+deepgym screen ./my_gym --agent anthropic-completion --model claude-opus-5-6 --effort high --mode docker
 ```
 
 Without an API key, the Claude Code you already have will do for a gym that grades a single answer.
 It is asked once per attempt, without tools ([how][own-claude-code]):
 
 ```bash
-deepgym screen ./my_gym --agent claude-code --model opus --mode docker
+deepgym screen ./my_gym --agent claude-code --model opus --effort high --mode docker
 ```
 
 With `--mode local --allow-local-exec`, `screen` needs no Docker and no cloud, but on Linux it needs
 `bubblewrap` ([how to set it up][local-on-linux]). The model's code then runs on your own machine,
 and on a Mac it can read that key or login.
 
-The command makes 8 graded attempts and records each as a trace. `screen.jsonl` holds the gym's pass
-rate, the spread of its rewards and the trace ID of every attempt. The agent must fit the gym:
-one reply from a model API or from Claude Code for a gym that grades a single answer, or a
-tool-calling, computer-use or coding-agent CLI loop for a session ([harnesses][harnesses] lists
-them and what each needs).
+Without `--effort high` the model thinks as hard as it can: that takes much longer, costs more, and
+may never lead to an answer. The command makes 8 graded attempts and records each as a trace.
+`screen.jsonl` holds the gym's pass rate, the spread of its rewards and the trace ID of every
+attempt. The agent must fit the gym: one reply from a model API or from Claude Code for a gym that
+grades a single answer, or a tool-calling, computer-use or coding-agent CLI loop for a session
+([harnesses][harnesses] lists them and what each needs).
 
 ## Install
 

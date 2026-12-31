@@ -15,8 +15,11 @@ If a task takes a single answer, [the Claude Code you already have](#the-claude-
 will do, without an API key:
 
 ```bash
-deepgym screen ./my_gym --agent claude-code --model opus --attempts 3 --mode docker
+deepgym screen ./my_gym --agent claude-code --model opus --effort high --attempts 3 --mode docker
 ```
+
+Without `--effort high` the model thinks as hard as it can. That takes much longer, and it may reach
+its output limit before it has an answer.
 
 For every other harness, set the model provider's API key and install the corresponding DeepGym
 extra: `deepgym[openai]` for the `openai-*` harnesses, and `deepgym[anthropic]` for the

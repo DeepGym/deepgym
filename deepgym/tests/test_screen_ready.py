@@ -142,7 +142,9 @@ def test_without_a_login_the_screen_does_not_start(a_host_without_keys: Path, sa
 def test_a_gate_goes_on_without_the_claude_code_of_its_second_model(
     says, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delitem(sys.modules, 'openai')
+    # Python 3.10 can't import the one while the other, imported before, is None.
+    for name in ('anthropic', 'openai'):
+        monkeypatch.delitem(sys.modules, name)
     pytest.importorskip('openai')
     monkeypatch.setenv('OPENAI_API_KEY', TOKEN)
     second = ('--gate', '--second-model', 'other', '--second-agent', 'claude-code')

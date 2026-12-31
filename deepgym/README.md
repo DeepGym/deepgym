@@ -187,7 +187,8 @@ With `--mode local --allow-local-exec`, `screen` needs no Docker and no cloud, b
 and on a Mac it can read that key or login.
 
 Without `--effort high` the model thinks as hard as it can: that takes much longer, costs more, and
-may never lead to an answer. The command makes 8 graded attempts and records each as a trace.
+may never lead to an answer. Try that only with a task that isn't solved at `high`, before you call it
+hard. The command makes 8 graded attempts and records each as a trace.
 `screen.jsonl` holds the gym's pass rate, the spread of its rewards and the trace ID of every
 attempt. The agent must fit the gym: one reply from a model API or from Claude Code for a gym that
 grades a single answer, or a tool-calling, computer-use or coding-agent CLI loop for a session

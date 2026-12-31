@@ -179,7 +179,8 @@ or the template an environment's `image` names (below).
   for whatever an agent's code starts, and for a rollout of verl's that has a sandbox and opens
   another. If its model calls two tools in one turn, both sandboxes wait. But once one of them has
   its place, the other one gives up after a minute in which nothing happens. Open at most as many
-  sessions as your account has places.
+  sessions as your account has places. While runs wait, they take each place that gets free, so a
+  session that doesn't wait seldom gets one then.
 - While an episode is played, `dg.run`, `dg.run_batch` and `dg.eval` wait for as long as
   something happens in the process's sandboxes, and one minute more, since the agent could be
   waiting for them. They get their place before new episodes do. While a rollout of verl's is

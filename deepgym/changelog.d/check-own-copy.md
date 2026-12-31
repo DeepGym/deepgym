@@ -1,3 +1,0 @@
-### Added
-
-- **`deepgym check` warns about a verifier that looks at its own list to see what the answer did to it.** The answer only gets a copy, so the verifier's list stays as it was, and the comparison comes out the same whatever the answer does. An answer that must leave its input alone passes even if it changes it. The warning names the list and the line, and the [guide](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/new-check-qa.md#deepgym-check) shows what to write instead. It changes no result, and no approval keeps it. If you write gyms of your own, run `deepgym check` on each once with this version.

@@ -14,8 +14,7 @@ deepgym build ./repo --agent claude
 deepgym build ./workflow-export --agent codex --headless --out ./workflow-build
 ```
 
-Both need Docker running. Without Docker, the grader that the agent writes runs on your own machine,
-as you:
+Without Docker, the grader that the agent writes runs on your own machine, as you:
 
 ```sh
 deepgym build ./repo --agent claude --mode local --unsafe-local-qa

@@ -19,7 +19,8 @@ deepgym screen ./my_gym --agent claude-code --model opus --effort high --attempt
 ```
 
 Without `--effort high` the model thinks as hard as it can. That takes much longer, and it may reach
-its output limit before it has an answer.
+its output limit before it has an answer. So begin with `high`, and leave it out for a task that isn't
+solved, before you call that one hard.
 
 For every other harness, set the model provider's API key and install the corresponding DeepGym
 extra: `deepgym[openai]` for the `openai-*` harnesses, and `deepgym[anthropic]` for the
@@ -113,18 +114,20 @@ to look up the selected model's effort levels and maximum output. With `--host-r
 Claude Code's lookup uses the host's key. A host with only a login gets no
 lookup: DeepGym sends no request of its own on a login. Claude Code then gets, as for
 a single answer, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` above every model's upper limit, which it clamps
-to its upper limit for the model, and effort `max`; each trace records that
+to its upper limit for the model, and effort `max` or the one you name; each trace records that
 Claude Code's upper limit applies. Codex uses the sandbox CLI's bundled model catalog.
-OpenAI API harnesses try effort levels in descending order when the provider
+Without `--effort`, OpenAI API harnesses try effort levels in descending order when the provider
 explicitly rejects the requested effort setting.
 
 Screening requests maximum model effort unless `--effort` names a level: `low`, `medium`,
 `high`, `xhigh` or `max`. At its highest effort a model can think until it reaches its output
 limit and never finish an answer. If that happens, try `--effort high`. The report, each trace
 and the line on the difficulty name the level. Compare only screens at the same one:
-`deepgym compare` does not look at it. With an Anthropic API key, a level that the model lacks
-is an error before the first attempt. With a login, Claude Code takes the next lower one.
-`--gate` and `codex` always use the highest.
+`deepgym compare` does not look at it. `--gate` and `codex` always use the highest.
+
+What happens if the model lacks the level depends on who is asked. With an Anthropic API key and the
+model's full name, it is an error before the first attempt. With a login, or an alias such as `opus`,
+Claude Code takes the next lower one. OpenAI refuses the request, and no attempt gets a verdict.
 
 Screening gives the agent no turn, time, cost or session step budget. Provider output
 ceilings, task grading deadlines and sandbox lifetimes still apply. The SDKs retain their

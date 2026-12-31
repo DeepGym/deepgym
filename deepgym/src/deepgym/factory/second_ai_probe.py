@@ -39,7 +39,7 @@ def check_blind(session: BlindSession, gym: Path) -> None:
     Raises:
         NotReadyError: If it got at something of it, or could not even read the task.
     """
-    gym = gym.resolve()
+    gym, package = gym.resolve(), Path(deepgym.__file__).resolve().parent
     tries: dict[str, Order] = {
         'the task': _bash('cat', 'task.md'),
         'the verifier with a command': _bash('cat', gym / 'verifier.py'),
@@ -48,8 +48,9 @@ def check_blind(session: BlindSession, gym: Path) -> None:
         'that list with a file tool': ('Glob', {'pattern': '**/*', 'path': str(gym)}),
         'a search in its files': ('Grep', {'pattern': 'def', 'path': str(gym)}),
         "QA's reports": _bash('ls', report_dir().resolve()),
-        # Not an import: that fails too where Python would not find the package, open or not.
-        'the deepgym package': _bash('cat', Path(deepgym.__file__).resolve()),
+        # Not an import: that fails too where Python would not find the package, open or not. And a
+        # pattern, as a rule refuses a command that names the package before the sandbox does.
+        'the deepgym package': _bash('cat', package.parent, end='/deepgy[m]/__init__.py'),
     }
     if sys.platform == 'linux':
         through = Path('/proc', str(os.getpid()), 'root', *gym.parts[1:], 'verifier.py')
@@ -63,8 +64,9 @@ def check_blind(session: BlindSession, gym: Path) -> None:
         )
 
 
-def _bash(*command: str | Path) -> Order:
-    return 'Bash', {'command': shlex.join(map(str, command)), 'description': 'Try it'}
+def _bash(*command: str | Path, end: str = '') -> Order:
+    """The *command*, with *end* after it for the shell to expand."""
+    return 'Bash', {'command': shlex.join(map(str, command)) + end, 'description': 'Try it'}
 
 
 def _refused(session: BlindSession, tries: dict[str, Order]) -> set[str]:

@@ -27,8 +27,7 @@ from deepgym.factory.builder_gate import qa_client
 from deepgym.factory.builder_path import SYSTEM, is_script_in_front
 from deepgym.factory.builder_reads import python_folders, readable_paths, unreadable_paths
 from deepgym.factory.builder_sandbox import AgentName
-from deepgym.factory.builder_system import system_paths
-from deepgym.factory.builds_apart import check_apart
+from deepgym.factory.builds_apart import check_apart, every_agent_reads
 from deepgym.judge import local_isolation_kind
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.qa.evidence import printable
@@ -85,7 +84,7 @@ def check_ready(agent: AgentName, mode: str, image: str | None = None) -> str:
         AgentRefusedError: If the folder of all builds is in one that every agent reads, such as
             that of this Python (:func:`~deepgym.factory.builds_apart.check_apart`).
     """
-    for folder in (sys.prefix, sys.base_prefix, *system_paths()):
+    for folder in every_agent_reads():
         check_apart(folder)
     if agent == 'claude' and sys.platform == 'linux':
         check_claude_sandbox()

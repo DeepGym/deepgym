@@ -9,6 +9,7 @@ from deepgym.factory.builder_codex import lets_git_clone, reads_only
 from deepgym.factory.builder_git import git_prompt
 from deepgym.factory.builder_github import github_repository
 from deepgym.factory.builder_request import REQUEST_FILE
+from deepgym.factory.builder_rules import rule_alone
 from deepgym.factory.builder_sandbox import CURL, AgentName, source_origin
 
 _REPAIRING = Path(__file__).with_name('repairing.md')
@@ -19,6 +20,10 @@ CODEX_FETCH = (
     "Fetch pages with curl: Python 3.13 and later refuses the certificate of Codex's proxy."
 )
 CODEX_NOTE = ' Delete with rm or rm -r: Codex runs no rm with -f.'
+_BY_COMMANDS = (
+    " Read the source with commands, such as cat and grep. Your Read, Grep and Glob tools don't "
+    'open it, because another path differs from its path only in letter case.'
+)
 _LAST_WORDS = (
     ' Once the gym passes, or if you cannot finish, end your last message by asking the person to '
     'type /exit: the build checks the gym only after this session.'
@@ -60,6 +65,8 @@ def launch_prompt(
             prompt += _claude_notes(source, headless)
         else:
             prompt += _codex_notes(source)
+    elif agent == 'claude' and not rule_alone('Read', Path(source)):
+        prompt += _BY_COMMANDS
     if agent == 'codex':
         prompt += CODEX_NOTE
     if limits:

@@ -6,6 +6,7 @@ import re
 import sys
 import unicodedata
 from collections.abc import Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import Literal
 
@@ -62,11 +63,21 @@ def _named(path: str) -> str:
     return _PATTERN.sub(r'\\\1', composed.replace('\\', '\\' * 4))
 
 
-def _has_twin(folder: Path) -> bool:
-    """Whether, as the build starts, a name in the path of *folder* stands beside one that differs
-    from it in letter case only, as Gym beside gym can on Linux. A rule for either names both (seen
-    with Claude Code 2.1.358)."""
-    return any(
-        sum(beside.name.casefold() == path.name.casefold() for beside in path.parent.glob('*')) > 1
-        for path in (folder, *folder.parents)
-    )
+def _has_twin(path: Path) -> bool:
+    """Whether, as the build starts, the path of another file or folder differs from *path* in
+    letter case only, as Gym from gym can on Linux. A rule for either names both (seen with Claude
+    Code 2.1.358)."""
+    here, others = Path(path.anchor), list[Path]()
+    for name in path.parts[1:]:
+        entries = [entry for folder in (here, *others) for entry in folder.glob('*')]
+        here /= name
+        named = [entry for entry in entries if entry.name.casefold() == name.casefold()]
+        others = [entry for entry in named if not _same(entry, here)]
+    return bool(others)
+
+
+def _same(entry: Path, path: Path) -> bool:
+    """Whether both lead to one file or folder. macOS finds it by its name in any letter case."""
+    with suppress(OSError):  # A link to nothing.
+        return entry.samefile(path)
+    return False

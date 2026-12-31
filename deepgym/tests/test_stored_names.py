@@ -46,7 +46,10 @@ def test_a_path_stays_as_it_was_typed_where_macos_names_nothing(
 ) -> None:
     typed = folder.with_name(_TYPED) / 'NOTES'
     (folder / 'Notes').chmod(0)  # Closed to this user, so only the folder above has a name.
-    assert as_stored(typed) == folder / 'NOTES'
+    try:
+        assert as_stored(typed) == folder / 'NOTES'
+    finally:
+        (folder / 'Notes').chmod(0o700)
     monkeypatch.setattr('fcntl.fcntl', Mock(side_effect=OSError(errno.ENOTSUP, 'not here')))
     assert as_stored(typed) == typed
 

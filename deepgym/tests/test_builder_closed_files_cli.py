@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from deepgym.factory.stand_in_model import Order
-from tests.test_builder_commands_cli import _BOTH_MODES, _build
+from tests.test_builder_commands_cli import _BOTH_MODES, _bash, _build
 from tests.test_builder_reads_cli import planted, pytestmark, source
 
 __all__ = ['planted', 'pytestmark', 'source']  # Fixtures, bound here so pytest finds them.
@@ -67,3 +67,26 @@ def test_the_file_tools_get_at_no_closed_file_of_a_readable_folder(
     names = ('id_key', '.netrc', 'auth.json')
     assert not any(name in session.said['list the source'] for name in names)
     assert [path.read_text() for path in closed.values()] == [_MADE_UP] * 3
+
+
+@_BOTH_MODES
+def test_the_file_tools_read_nothing_beside_the_source(
+    headless: bool, source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not even a folder whose name differs from its only in letter case. No rule names that source
+    alone, so the agent reads it with commands."""
+    if (beside := source.with_name(source.name.upper())).exists():
+        pytest.skip('this disk takes the two names for one')
+    beside.mkdir()
+    (beside / 'task.md').write_text(_MADE_UP)
+    orders = {
+        'read beside it': ('Read', {'file_path': f'{beside}/task.md'}),
+        'search beside it': ('Grep', {'pattern': 'made up', 'path': str(beside)}),
+        'read it': ('Read', {'file_path': f'{source}/task.md'}),
+        'read it with a command': _bash(f"cat '{source}/task.md'"),
+    }
+
+    session, _ = _build(orders, source, tmp_path, monkeypatch, headless=headless)
+
+    assert session.asked == {'read beside it', 'search beside it', 'read it'}
+    assert 'Implement' in session.said['read it with a command']

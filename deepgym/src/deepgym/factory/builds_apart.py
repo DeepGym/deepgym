@@ -33,6 +33,12 @@ def check_no_build(source: Path) -> None:
         )
 
 
+def every_agent_reads() -> tuple[str, ...]:
+    """The folders that the agent of a build reads whatever its source is: those of this Python and
+    of the system."""
+    return (sys.prefix, sys.base_prefix, *system_paths())
+
+
 def check_apart(folder: str, *, is_source: bool = False) -> None:
     """Refuse a build on Linux whose agent reads a *folder* that holds the folder of all builds:
     there the two must be apart.
@@ -41,10 +47,10 @@ def check_apart(folder: str, *, is_source: bool = False) -> None:
         AgentRefusedError: With how to start the build.
     """
     builds = builds_dir()
-    if sys.platform != 'linux' or not builds.is_relative_to(Path(folder).resolve()):
+    if sys.platform != 'linux' or not within(builds, [Path(folder).resolve()]):
         return
     where, way = f'{folder}, which the agent reads', 'Give'
-    if is_source:
+    if is_source and not within(builds, [Path(each).resolve() for each in every_agent_reads()]):
         where, way = 'the folder you build from', 'Build from the folder of your project, or give'
     raise AgentRefusedError(
         f'DeepGym keeps its builds in {builds}, inside {where}. On Linux the two must be apart.\n'

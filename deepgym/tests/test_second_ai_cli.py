@@ -7,13 +7,18 @@ from __future__ import annotations
 import shutil
 import sys
 from pathlib import Path
+from subprocess import CompletedProcess
+from typing import Any
 
 import pytest
 
+from deepgym.factory import second_ai_probe
+from deepgym.factory.build_store import session_events
 from deepgym.factory.builder_path import cli_program
 from deepgym.factory.builder_start import NotReadyError
 from deepgym.factory.second_ai import BlindSession
 from deepgym.factory.second_ai_probe import MADE_UP, check_blind
+from deepgym.factory.stand_in_model import run_claude
 from tests import test_builder
 from tests.test_answer_inputs import gym
 from tests.test_builder_reads_cli import _cli
@@ -37,6 +42,24 @@ def session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> BlindSession:
 
 def test_it_cannot_get_at_the_verifier(session: BlindSession, gym: Path) -> None:
     check_blind(session, gym)
+
+
+def test_its_sandbox_refuses_the_commands(
+    session: BlindSession, gym: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If a rule did, nothing would be known of the sandbox."""
+    said: list[str] = []
+
+    def run(*args: Any, **more: Any) -> CompletedProcess[str]:
+        done = run_claude(*args, **more)
+        said.append(done.stdout)
+        return done
+
+    monkeypatch.setattr(second_ai_probe, 'run_claude', run)
+    check_blind(session, gym)
+
+    end = next(event for event in session_events(said[0]) if event.get('type') == 'result')
+    assert {denied['tool_name'] for denied in end['permission_denials']} == {'Read', 'Glob', 'Grep'}
 
 
 def test_a_name_that_a_shell_would_cut_hides_nothing(session: BlindSession, gym: Path) -> None:

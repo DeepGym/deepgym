@@ -9,7 +9,9 @@ from unittest.mock import Mock
 import pytest
 
 from deepgym.cli import main
+from deepgym.factory.builder import build
 from deepgym.factory.builder_process import run_cli
+from deepgym.factory.builder_rules import rule_alone
 from deepgym.factory.builder_sandbox import AgentRefusedError, check_source, sandbox_args
 from tests import test_builder
 from tests.test_builder import _install
@@ -60,6 +62,82 @@ def test_the_read_rule_has_an_accent_as_claude_code_wants_it(
     settings = json.loads(claude[claude.index('--settings') + 1])
     written = unicodedata.normalize(form, 'Résumé')
     assert f'Read(/{tmp_path}/{written}/**)' in settings['permissions']['allow']
+
+
+@pytest.mark.parametrize('headless', [False, True], ids=['terminal', 'headless'])
+@pytest.mark.parametrize(
+    ('neighbour', 'alone'),
+    [('lib2', True), ('../PROJECTS', True), ('Lib', False), ('../PROJECTS/lib', False)],
+    ids=['another name', 'one above it alone', 'the same letters', 'the same letters above it'],
+)
+def test_the_agent_reads_a_source_that_no_rule_names_alone_with_commands(
+    neighbour: str,
+    alone: bool,
+    headless: bool,
+    source: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Claude Code's rules take no account of letter case (2.1.358), so one for ~/lib names a folder
+    ~/Lib too."""
+    (projects := tmp_path / 'projects').mkdir()
+    source = source.rename(projects / 'lib')
+    if (other := projects / neighbour).exists():
+        pytest.skip('this disk takes the two names for one')
+    other.mkdir(parents=True)
+    _install('claude', source, 'crash', tmp_path, monkeypatch)
+    workspace = tmp_path / 'ws'
+
+    with pytest.raises(ValueError, match='exited with code 17'):
+        build(str(source), 'claude', workspace, headless=headless, mode='docker')
+
+    argv = json.loads((workspace / 'argv.json').read_text())
+    rules = json.loads(argv[argv.index('--settings') + 1])['permissions']['allow']
+    assert [rule for rule in rules if str(projects) in rule] == [f'Read(/{source}/**)'] * alone
+    assert ('Read the source with commands, such as cat and grep.' in argv[-1]) is not alone
+
+
+def test_codex_hears_nothing_of_tools_that_it_does_not_have(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source.with_name(source.name.upper()).mkdir(exist_ok=True)
+    _install('codex', source, 'crash', tmp_path, monkeypatch)
+    workspace = tmp_path / 'ws'
+
+    with pytest.raises(ValueError, match='exited with code 17'):
+        build(str(source), 'codex', workspace, headless=True, mode='docker')
+
+    assert 'Grep' not in json.loads((workspace / 'argv.json').read_text())[-1]
+
+
+def test_a_link_to_nothing_beside_the_source_counts(tmp_path: Path) -> None:
+    """Something can be there later."""
+    (source := tmp_path / 'lib').mkdir()
+    if (other := tmp_path / 'LIB').exists():
+        pytest.skip('this disk takes the two names for one')
+    other.symlink_to(tmp_path / 'nothing')
+
+    assert rule_alone('Read', source) == []
+
+
+def test_another_name_of_the_source_is_no_other_folder(tmp_path: Path) -> None:
+    """On macOS it has one in any letter case. On Linux a link gives it another."""
+    (source := tmp_path / 'lib').mkdir()
+    if not (other := tmp_path / 'LIB').exists():
+        other.symlink_to(source)
+
+    for name in (source, other):
+        assert rule_alone('Read', name) == [f'Read(/{name}/**)']
+
+
+def test_a_source_in_a_folder_that_nobody_may_list_keeps_its_rule(tmp_path: Path) -> None:
+    """As /home on a machine that many people share."""
+    (source := tmp_path / 'home/lib').mkdir(parents=True)
+    source.parent.chmod(0o311)
+    try:
+        assert rule_alone('Read', source) == [f'Read(/{source}/**)']
+    finally:
+        source.parent.chmod(0o755)
 
 
 @pytest.mark.parametrize('name', ['b (1) x', 'b) x', 'b),x'])

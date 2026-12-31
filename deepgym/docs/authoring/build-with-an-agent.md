@@ -705,7 +705,9 @@ home folder, the message says so.
   without asking, and refuse to write anywhere else. The logins, keys and builds that are closed to
   the commands are closed to them too. A local source with `?`, `\(` or `\)`
   in its path, or with a folder or file name in its path that ends in whitespace, a dot or
-  U+FEFF, is refused before the build starts: move or rename it first.
+  U+FEFF, is refused before the build starts: move or rename it first. If another path differs from
+  that of the source only in letter case, such as `~/project` from `~/Project` on Linux, the file
+  tools open neither of the two, and the agent reads the source with commands.
   Claude Code keeps the
   provider key for its own requests, and its sandbox starts no command with it. Its
   commands get the builder's other variables except `CLAUDE_CONFIG_DIR`,

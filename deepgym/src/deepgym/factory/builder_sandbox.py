@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from deepgym.factory.builder_codex import codex_args
 from deepgym.factory.builder_git import DENIED, allowed_git
 from deepgym.factory.builder_github import pages_only
-from deepgym.factory.builder_rules import closed_rules, package_rule, path_rule, rule_alone
+from deepgym.factory.builder_rules import closed_rules, package_rule, rule_alone
 from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.factory.builder_source import check_source as check_source
 from deepgym.factory.builder_system import system_paths
@@ -138,11 +138,11 @@ def _listed_commands(source: str, mode: str) -> list[str]:
 
 
 def _source_rules(source: str, host: str | None) -> list[str]:
-    """What the tools of Claude Code may do with the source unasked: read a local one, fetch a
-    remote one."""
+    """What the tools of Claude Code may do with the source unasked: read a local one that a rule
+    can name alone, fetch a remote one."""
     if host is None:
         # The file tools ask before a read outside the workspace. Headless, that is a refusal.
-        return [path_rule('Read', source)]
+        return rule_alone('Read', Path(source))
     return [f'WebFetch(domain:{name})' for name in (host, *pages_only(source))]
 
 

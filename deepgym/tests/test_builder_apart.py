@@ -120,7 +120,8 @@ def test_on_macos_they_are_the_same_however_they_are_typed(
 ) -> None:
     user = home.with_name('USER')
     typed, usual, own = user / '.DeepGym/Builds', home / '.deepgym/builds', f'{_BUILD}/home'
-    for folder in (typed, typed / own, typed / own.upper()):
+    monkeypatch.setenv('HOME', str(user))
+    for folder in (usual, typed, typed / own, typed / own.upper()):
         with pytest.raises(AgentRefusedError):
             check_source('codex', str(folder))
     monkeypatch.setenv('DEEPGYM_BUILDS_DIR', str(typed))
@@ -232,7 +233,7 @@ def test_on_linux_nothing_else_that_every_agent_reads_holds_the_builds(
     """Such as the folder of a virtual environment, or /usr."""
     opened = str(home.parent / named)
     if folder == 'system':
-        monkeypatch.setattr(builder_start, 'system_paths', lambda: (opened,))
+        monkeypatch.setattr(builder_system, '_LINUX', (opened,))
     else:
         monkeypatch.setattr(sys, folder, opened)
 
@@ -243,6 +244,16 @@ def test_on_linux_nothing_else_that_every_agent_reads_holds_the_builds(
         f'DeepGym keeps its builds in {home}/.deepgym/builds, inside {opened}, which the agent '
         f'reads. On Linux the two must be apart.\nGive {_CURE}'
     )
+
+
+def test_from_a_home_in_a_system_folder_only_another_folder_for_the_builds_helps(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Such as /usr/src/app, whatever the source is: here it is that home itself."""
+    monkeypatch.setattr(builder_system, '_LINUX', (str(home.parent),))
+    with pytest.raises(AgentRefusedError) as refused:
+        check_source('codex', str(home))
+    assert str(refused.value).endswith(f' On Linux the two must be apart.\nGive {_CURE}')
 
 
 def test_a_look_at_the_cli_alone_is_no_build(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:

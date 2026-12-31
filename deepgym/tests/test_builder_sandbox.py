@@ -41,26 +41,27 @@ def test_claude_code_may_read_a_local_source_and_nothing_else_outside(tmp_path: 
 
 @pytest.mark.parametrize(
     ('name', 'beside'),
-    [('gym?', 'gym1'), ('gym ', 'gym'), ('Gym', 'gym'), ('Gyms/new', 'gyms')],
+    [('gym?', 'gym1'), ('gym ', 'gym'), ('Gym', 'gym'), ('Gyms/new', 'gyms/new')],
 )
-def test_claude_code_gets_no_edit_rule_that_names_more_than_the_workspace(
+def test_claude_code_gets_no_rule_that_names_more_than_the_workspace(
     name: str, beside: str, tmp_path: Path
 ) -> None:
-    """Such a rule lets the file tools read what is *beside* it too, unasked."""
+    """Such a rule lets the file tools read what is *beside* it too, unasked. In a repair, which
+    this is, the workspace is the source as well."""
     from deepgym.factory.builder_sandbox import sandbox_args
 
     workspace, other = tmp_path / name, tmp_path / beside
     workspace.mkdir(parents=True)
     if other.exists():
         pytest.skip('this disk takes the two names for one')
-    other.mkdir()
+    other.mkdir(parents=True)
 
     claude = sandbox_args(
-        'claude', str(tmp_path), 'docker', True, tmp_path, (), (), workspace=workspace
+        'claude', str(workspace), 'docker', True, tmp_path, (), (), workspace=workspace
     )
 
     rules = json.loads(claude[claude.index('--settings') + 1])['permissions']['allow']
-    assert [rule for rule in rules if rule.startswith('Edit(')] == ['Edit(./**)']
+    assert rules == ['Edit(./**)', 'Bash', f'Read(/{_BESIDE}/**)']
 
 
 def test_claude_code_gets_the_same_sandbox_in_both_build_modes(

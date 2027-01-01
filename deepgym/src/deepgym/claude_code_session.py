@@ -51,10 +51,15 @@ SYSTEM_PROMPT = (
     'its notes on the folder, the system, the model and the date'
 )
 """What a trace says of the system prompt of such a run."""
+_NOTES = 'The notes on your environment describe another machine, which no tool reaches.'
+_FOLDER = (
+    'So your working directory is not the one that they name: it is the folder in which each '
+    'command starts.'
+)
+"""Without it a model can begin with ``cd`` to the folder on this machine, which its notes name."""
 _ENDS = (
-    'The notes on your environment describe another machine, which no tool reaches. When the task '
-    'is finished, or when it cannot be finished, stop calling tools. What you say then is your '
-    'final answer.'
+    'When the task is finished, or when it cannot be finished, stop calling tools. What you say '
+    'then is your final answer.'
 )
 _HANGS_S = 3600
 """After so long without a word Claude Code hangs, and the run ends. A model whose stream is silent
@@ -85,7 +90,8 @@ class ClaudeCodeOutside:
         """
         validate_budget(budget, self.prices)
         tools = [tool for tool in tool_specs(session.environment) if tool[0] != DONE_TOOL]
-        episode, server = ToolEpisode(session, budget, task, initial, _ENDS), ToolServer(tools)
+        ends = f'{_NOTES} {_ENDS}' if session.tools else f'{_NOTES} {_FOLDER} {_ENDS}'
+        episode, server = ToolEpisode(session, budget, task, initial, ends), ToolServer(tools)
         run = _Run(episode, server, self.prices, self.claude.credential.renew)
         inbox: _Inbox = SimpleQueue()
         asked = (self.model, episode.system, as_prompt(episode.prompt))

@@ -74,6 +74,7 @@ def test_it_is_started_with_our_tools_alone_and_nothing_is_left(tmp_path: Path) 
     assert run['env']['HOME'] != str(tmp_path) and run['files'] == ['.tmp']
     assert options['--model'] == MODEL
     assert run['prompt'] == '\n/clear the table'  # Else it is a command of Claude Code's.
+    assert 'it is the folder in which each command starts' in options['--system-prompt']
     assert 'What you say then is your final answer.' in options['--system-prompt']
     assert LOGIN.env['CLAUDE_CODE_OAUTH_TOKEN'] not in str(run['argv'])
     server = json.loads(options['--mcp-config'])['mcpServers']['deepgym']
@@ -201,6 +202,13 @@ def test_an_app_gets_the_numbers_that_the_model_wrote(app: App, tmp_path: Path) 
     (step,) = played.trace.steps
     assert json.dumps(step.action.arguments['body']) == json.dumps(NUMBERS)
     assert app.requests[-1]['body'] == json.dumps(NUMBERS)
+
+
+def test_a_gym_without_a_shell_hears_nothing_of_commands(app: App, tmp_path: Path) -> None:
+    plays(tmp_path, *DONE, env=app_env(app.url))
+
+    (run,) = given(tmp_path)
+    assert 'command' not in run['argv'][run['argv'].index('--system-prompt') + 1]
 
 
 def test_a_call_without_input_is_told_what_is_missing(tmp_path: Path) -> None:

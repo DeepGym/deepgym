@@ -20,8 +20,9 @@ themselves::
 The solution process can't read the judge's files or memory, so it can't see
 expected answers, patch the verifier, or print a fake score. Only plain data
 crosses the boundary (None, bool, int, float, complex, str, bytes, list, tuple,
-set, frozenset, dict). Any other object comes back as an opaque handle, so a value
-that claims to equal everything can't fake a pass.
+set, frozenset, dict, and the values of Python's own in :data:`_VALUES`, such as a
+Decimal or a date). Any other object comes back as an opaque handle, so a value that
+claims to equal everything can't fake a pass.
 
 Each call is bounded by DEEPGYM_CASE_TIMEOUT (or the limit a ``with case_timeout(s):``
 block sets) and by the run's overall DEEPGYM_DEADLINE, so a slow case fails on its own
@@ -78,6 +79,7 @@ import importlib.util
 import itertools
 import json
 import math
+import operator
 import os
 import re
 import select
@@ -242,6 +244,23 @@ class NoNamespaceError(LaunchError):
 
 
 _PLAIN = (bool, int, float, str, bytes, list, tuple, set, frozenset, dict)
+_VALUES = {
+    'Decimal': ('decimal', 'value'),
+    'Fraction': ('fractions', 'numerator denominator'),
+    'UUID': ('uuid', 'int'),
+    'ZoneInfo': ('zoneinfo', 'key'),
+    'date': ('datetime', 'year month day'),
+    'datetime': ('datetime', 'year month day hour minute second microsecond tzinfo fold'),
+    'time': ('datetime', 'hour minute second microsecond tzinfo fold'),
+    'timedelta': ('datetime', 'days seconds microseconds'),
+    'timezone': ('datetime', 'offset name'),
+}
+"""Classes of Python's own whose objects cross too: the module of each, and the arguments that make
+one. The module is imported only when one comes, since most solutions never use it."""
+_MAX_DIGITS = 1 << 17
+"""With so many digits, written without an exponent, a Decimal or Fraction still crosses. ``int()``
+or ``round()`` of it takes the judge up to half a second. ``int(Decimal('1E+999999'))`` takes it 20
+seconds or more, and with a larger exponent it runs out of memory."""
 
 
 def _plain(obj: Any) -> Any:
@@ -259,6 +278,55 @@ def _plain(obj: Any) -> Any:
     if getattr(type(obj), '__module__', None) == 'numpy' and getattr(obj, 'ndim', None) == 0:
         return obj.item()
     return obj
+
+
+def _is_giant(kind: str, parts: Iterable[Any]) -> bool:
+    """Whether these parts make a number of more than :data:`_MAX_DIGITS` digits."""
+
+    def digits(part: Any) -> float:
+        if kind == 'Fraction':  # Of two ints only: a short text can make a giant.
+            return operator.index(part).bit_length() * math.log10(2)
+        number, _, exponent = str.upper(part).partition('E')
+        return len(number) + abs(float(exponent or 0))
+
+    return kind in ('Decimal', 'Fraction') and any(digits(part) > _MAX_DIGITS for part in parts)
+
+
+def _parts(obj: Any) -> list[Any] | None:
+    """The arguments that make *obj* again, or None if it is not exactly one of :data:`_VALUES`, or
+    a giant number. An object of a subclass may have methods for the judge to call, and so may one
+    of a ``fractions.py`` that the solution brings."""
+    kind = type(obj).__name__
+    name, arguments = _VALUES.get(kind, ('', ''))
+    module = sys.modules.get(name)
+    if getattr(module, kind, None) is not type(obj):
+        return None
+    if not (getattr(module, '__file__', None) or '').startswith(os.path.dirname(os.__file__)):
+        return None
+    if kind == 'Decimal':
+        parts = [str(obj)]
+    elif kind == 'timezone':
+        parts = [*obj.__getinitargs__()]  # its name only if it was given one
+    else:
+        parts = [getattr(obj, argument) for argument in arguments.split()]
+    return None if _is_giant(kind, parts) else parts
+
+
+def _made(data: dict, resolve: Callable[[dict], Any]) -> Any:
+    """One of :data:`_VALUES` from its parts. If this Python can't make it, as it doesn't know the
+    zone, it stays an object of the solution's."""
+    try:
+        kind, *parts = data['$v']
+        name, arguments = _VALUES[kind]
+        parts = [_decode(part, resolve) for part in parts]
+        if _is_giant(kind, parts):
+            raise ValueError(f'a {kind} with too many digits')
+        make = getattr(importlib.import_module(name), kind)
+        return make(**dict(zip(arguments.split(), parts)))
+    except Exception as exc:
+        if '$h' not in data or _by_a_handler(exc):
+            raise
+        return resolve(data)
 
 
 def _encode(obj: Any, handles: dict[int, Any] | None, depth: int = 0) -> Any:
@@ -289,11 +357,19 @@ def _encode(obj: Any, handles: dict[int, Any] | None, depth: int = 0) -> Any:
         return {'$b': base64.b64encode(obj).decode('ascii')}
     if isinstance(obj, _RemoteObject):
         return {'$h': obj._handle}
+    value: dict[str, Any] = {}
+    if (parts := _parts(obj)) is not None:
+        parts = [_encode(part, handles) for part in parts]
+        value = {'$v': [kind.__name__, *parts]}
+        # The judge may not know a zone, so that and what is in it go as an object too.
+        in_a_zone = any(type(part) is dict and '$h' in part for part in parts)
+        if handles is None or not (in_a_zone or kind.__name__ == 'ZoneInfo'):
+            return value
     if handles is None:
         raise TypeError(f'cannot send {kind.__name__} to the solution; use plain data')
     handle = next(reversed(handles)) + 1  # after the last one
     handles[handle] = obj
-    return {'$h': handle, 'type': kind.__name__}
+    return {**value, '$h': handle, 'type': kind.__name__}
 
 
 def _decode(data: Any, resolve: Callable[[dict], Any]) -> Any:
@@ -317,6 +393,8 @@ def _decode(data: Any, resolve: Callable[[dict], Any]) -> Any:
         return {_decode(k, resolve): _decode(v, resolve) for k, v in data['$d']}
     if '$b' in data:
         return base64.b64decode(data['$b'])
+    if '$v' in data:
+        return _made(data, resolve)
     if '$h' in data:
         return resolve(data)
     raise ValueError(f'unknown value tag: {sorted(data)}')

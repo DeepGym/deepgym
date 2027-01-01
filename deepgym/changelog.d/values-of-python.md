@@ -1,0 +1,3 @@
+### Fixed
+
+- **A right answer got a 0 if it returned a `Decimal`, a `Fraction`, a `date`, a `time`, a `datetime`, a `timedelta` or a `UUID`** and your verifier compared it, as in `sol.total(prices) == Decimal('3.30')` or `math.isclose(sol.total(prices), 3.3)`. These now reach your verifier as what they are, also in a list, a dict or a set, and you can hand them to the answer. Before, such a value was an object that equals nothing and is always true. So `sol.new_id() != sol.new_id()` held for every answer, and now it holds only if the two differ. `if not sol.total([])` is now true for a `Decimal('0')`, as in plain Python.

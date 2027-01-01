@@ -91,6 +91,8 @@ agent's work directory.
   a result, the run has no verdict (`verifier_error`).
 - If DeepGym itself is stopped, a run that this cuts off has no verdict at any point. `systemctl
   stop` sends its signal to the judges on this machine too, and that is not the policy's doing.
+- The same holds if Docker is restarted, for example by an update, and
+  [stops the containers](../sandboxes.md#docker-and-apple-container).
 - A provider or network failure has no verdict at any point, except some on a desktop
   once the agent's first action is sent and under a Windows capture once it has acted
   (see below), one while a session's final verifier or the agent's reply is uploaded to a

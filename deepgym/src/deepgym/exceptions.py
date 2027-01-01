@@ -122,7 +122,8 @@ class SandboxUnreachableError(SandboxError):
     supervisor that did not start, died or failed its own setup before it started its CLI,
     or printed a poll the host cannot read then, on the policy's first action; once the
     policy may be why, those are scored (see :func:`deepgym.cli_runtime.execute_cli`). So is a
-    container that stopped before the policy's first action in a session.
+    container that stopped before the policy's first action in a session, or that Docker's own
+    restart stopped.
     Infrastructure, never the policy's doing (see :func:`is_infrastructure_failure`)."""
 
 

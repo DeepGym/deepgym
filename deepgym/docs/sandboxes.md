@@ -149,6 +149,10 @@ the VM-based providers (Apple container, E2B, Daytona).
   `exec "$@"`. When it ends, the container stops, and the run's error names it. In a session
   that gives no verdict before the agent's first action, and a 0 after it. If the task doesn't
   need the `ENTRYPOINT`, the line `ENTRYPOINT []` in its Dockerfile turns it off.
+- A restart of Docker, for example by an update, stops the containers. The runs at work in them
+  have no verdict: grade those answers again. With Docker's settings `live-restore` or
+  `"bridge": "none"` DeepGym can't tell that Docker was restarted, and the answers that this cut
+  off get a 0: grade them again too.
 - Sessions run offline; servers inside the sandbox still work on localhost.
 - In Docker, DeepGym can't grade code that an agent wrote in a session
   ([why](environments/sessions.md#writing-a-multi-turn-environment)). Take [E2B](#e2b) for that.

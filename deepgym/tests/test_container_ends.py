@@ -75,7 +75,9 @@ class _Docker:
 def docker(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> _Docker:
     docker = _Docker(*request.param)
     monkeypatch.setattr(subprocess, 'run', docker.run)
-    clock = SimpleNamespace(monotonic=lambda: docker.now, sleep=docker.sleep)
+    clock = SimpleNamespace(
+        monotonic=lambda: docker.now, sleep=docker.sleep, time_ns=lambda: round(docker.now * 1e9)
+    )
     monkeypatch.setattr(sandbox, 'time', clock)
     return docker
 

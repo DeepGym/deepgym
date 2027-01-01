@@ -14,12 +14,21 @@ import shlex
 import subprocess
 import time
 
-from deepgym.exceptions import SandboxError
+from deepgym.exceptions import SandboxError, SandboxUnreachableError
 from deepgym.sandboxes.cli import CliContainer, RunningSandbox
 from deepgym.sandboxes.protocol import SandboxImage
 
 _ENDING_S = 0.5
 """How long Docker gets to notice that a container has ended."""
+_NETWORK_S = 5
+"""How long Docker gets to say when it made its default network."""
+_MADE = (
+    '{{if index .Options "com.docker.network.bridge.default_bridge"}}{{.Created.UnixNano}}{{end}}'
+)
+"""That time. Podman has no such option: it makes its own default network anew while its containers
+live on."""
+_AHEAD_S = 60
+"""How far Docker's clock may be ahead of this machine's, in a virtual machine or on another one."""
 _ENTRYPOINT = (
     "Its main program was the image's ENTRYPOINT, %s, started with the arguments sleep infinity. "
     'When that program ends, the container stops. If the task does not need it, the line '
@@ -50,6 +59,11 @@ class DockerContainer(CliContainer):
     list_args = ('ps', '--filter', 'label=deepgym=1', '--format', '{{json .}}')
     network_blocked = True
 
+    def __init__(self, image: str | None = None) -> None:
+        super().__init__(image)
+        # Not before the start, which may be what brings Docker up.
+        self._started = time.time_ns()
+
     def _inspect_image(self) -> SandboxImage:
         """Read the registry digest of the image the container was created from.
 
@@ -68,11 +82,32 @@ class DockerContainer(CliContainer):
 
     def _gone(self, failed: subprocess.CompletedProcess | None = None) -> bool:
         """Also whether it is about to be: Docker lists a container until it has cleared up its
-        files, which can take longer than :data:`_ENDING_S`."""
+        files, which can take longer than :data:`_ENDING_S`.
+
+        Raises:
+            SandboxUnreachableError: Also if Docker was restarted, which ends its containers.
+        """
         until = time.monotonic() + (_ENDING_S if failed and _cut_off(failed) else 0)
         while time.monotonic() < until and self._runs():
             time.sleep(0.05)
-        return super()._gone(failed)
+        gone = super()._gone(failed)
+        if gone and self._restarted():
+            raise SandboxUnreachableError(
+                f'Docker was restarted, which stopped container {self.id}.'
+            )
+        return gone
+
+    def _restarted(self) -> bool:
+        """Whether Docker was started after this container. It doesn't say when that was, but each
+        start makes its default network anew, unless containers live on. If the look fails, the
+        answer is no. So it is if that time is still far off: then this machine's clock was set
+        back after Docker's start."""
+        look = ('network', 'inspect', '--format', _MADE, 'bridge')
+        try:
+            made = int(self._cli(*look, timeout=_NETWORK_S).stdout)
+        except Exception:
+            return False
+        return self._started < made < time.time_ns() + _AHEAD_S * 10**9
 
     def _stopped(self) -> bool:
         """Not by the listing alone, which has a container until it is cleared up."""

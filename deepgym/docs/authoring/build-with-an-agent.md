@@ -407,6 +407,8 @@ anything cannot go on. `--resume` then names the command that starts them again.
 A build that you stop while it checks its gym needs no agent any more. It prints the `deepgym qa` command
 that checks the gym, and `--resume` names the same one.
 
+The build's page in the DeepGym UI shows the command that goes on with it, or the one that checks its gym.
+
 ### Agent sandbox
 
 The builder starts a CLI only in a sandbox the agent cannot widen: writes stay in the

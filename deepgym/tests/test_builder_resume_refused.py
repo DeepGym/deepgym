@@ -147,7 +147,7 @@ def test_two_that_go_on_at_once(
     """The second one looked just before the first one began."""
     claude.built()
     ended, preview = claude.record(), claude.out / PREVIEW_DIR
-    monkeypatch.setattr('deepgym.factory.builder_resume.load_builds', lambda folder: [ended])
+    monkeypatch.setattr('deepgym.factory.builder_resume.last_build_in', lambda *_: ended)
 
     with BuildLog.start(ended.goes_on(), redactor(()), again=True):
         preview.mkdir(exist_ok=True)

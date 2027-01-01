@@ -16,6 +16,7 @@ export const INTERRUPTED: BuildDetail = {
   started_at: '2026-12-02T09:41:07Z',
   finished_at: '2026-12-02T09:42:31Z',
   command: 'deepgym build /home/demo/feeds --agent claude --headless --mode docker',
+  go_on_command: `deepgym build --resume ${FEEDS}`,
   workspace: FEEDS,
   gym_path: null,
   exit_code: 130,

@@ -152,6 +152,12 @@ export function EvalPicker({ a, b }: EvalPickerProps) {
                 <span>
                   Runs started together make an eval. Start them from <TextLink href="/runs/">Runs</TextLink>.
                 </span>
+                <span>
+                  To compare two reports of{' '}
+                  <code className="font-mono text-text-primary">deepgym screen</code>, run{' '}
+                  <code className="font-mono text-text-primary">deepgym compare A.jsonl B.jsonl</code> in a
+                  terminal.
+                </span>
               </EmptyState>
             ) : error ? (
               <TableLoadError what="evals" error={error} />

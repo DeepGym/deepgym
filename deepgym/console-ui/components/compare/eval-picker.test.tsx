@@ -197,11 +197,12 @@ test('the list is fetched a page at a time, and a tick is kept from one page to 
   expect(navigation.router.push.mock.calls).toEqual([[`/runs/compare/?a=${EVAL_B}&b=${EVAL_A}`]]);
 });
 
-test('before the first eval the list says in one line how to make one', async () => {
+test('before the first eval the list says how to make one, and how to compare in a terminal', async () => {
   await open('', listing([]));
 
   expect(bodyRows().map((item) => item.textContent)).toEqual([
-    'No evals yetRuns started together make an eval. Start them from Runs.',
+    'No evals yetRuns started together make an eval. Start them from Runs.' +
+      'To compare two reports of deepgym screen, run deepgym compare A.jsonl B.jsonl in a terminal.',
   ]);
   // The hint is one piece of the line: no gap parts the link from the words around it.
   expect(bodyRows()[0].querySelector('a')?.parentElement?.textContent).toBe(

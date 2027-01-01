@@ -14,6 +14,7 @@ import { BuildFiles } from './build-files';
 import { BuildStatusBadge } from './build-status-badge';
 import { BuildTranscript } from './build-transcript';
 import { GateCard } from './gate-card';
+import { GoOn } from './go-on';
 import { RunAgain } from './run-again';
 import { ShortId } from './short-id';
 import type { BuildDetail } from './types';
@@ -93,6 +94,7 @@ export function BuildDetailPage() {
           ))}
         </Notice>
       )}
+      <GoOn build={build} />
       {/* From xl: the open tab on the left, the gate and the details in a right column.
           Narrower: one column in the same order, so the tab row sits right above its panel. */}
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_24rem] xl:grid-rows-[auto_1fr] xl:items-start">

@@ -104,6 +104,8 @@ export interface BuildGate {
 export interface BuildDetail extends BuildSummary {
   /** The command line that started it. */
   command: string;
+  /** The command line that goes on with a build that ended early, null when there is none. */
+  go_on_command?: string | null;
   /** Absolute path of the workspace on the machine that ran the build. */
   workspace: string;
   /**

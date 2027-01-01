@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shlex
 from collections import Counter
 from pathlib import Path
@@ -20,6 +21,8 @@ from deepgym.console.build_schemas import (
 )
 from deepgym.console.deps import NO_QUERY, BuildsDirDep, QADirDep, RunnerDep, strict_query
 from deepgym.console.responses import AsciiJSONResponse
+from deepgym.factory.build_again import last_build_in
+from deepgym.factory.build_ending import go_on_command
 from deepgym.factory.build_record import BUILD_STATUSES, BuildRecord, BuildStatus
 from deepgym.factory.build_store import load_build, load_builds, read_events
 from deepgym.traces.redacted import redact_error
@@ -37,6 +40,9 @@ LOCAL_BUILD_DISABLED = (
     'machine. Restart deepgym console with --allow-local-exec to run it again from here, or '
     'run deepgym build from a terminal.'
 )
+
+_ENDED_EARLY = frozenset({'agent_crashed', 'agent_stopped', 'gate_not_run', 'interrupted'})
+"""The statuses of a build that ended without a gym, or before its gym was checked."""
 
 
 def _build_or_404(directory: Path, build_id: str) -> BuildRecord:
@@ -64,6 +70,18 @@ def _gate(record: BuildRecord) -> BuildGate | None:
         checked_at=report.created_at,
         environment_sha256=record.environment_sha256,
     )
+
+
+def _go_on_command(record: BuildRecord, directory: Path) -> str | None:
+    """Return the command that goes on with the build *record*, or None if nothing can."""
+    if record.status not in _ENDED_EARLY:
+        return None
+    # The folder that the command names may be gone by now, or a later build may work in it.
+    folder = record.gym_path or record.workspace
+    last = last_build_in(directory, folder)
+    if not os.path.isdir(folder) or (last and last.id != record.id):
+        return None
+    return go_on_command(record, directory) or None
 
 
 @router.get(
@@ -102,6 +120,7 @@ def get_build(build_id: str, directory: BuildsDirDep) -> BuildDetail:
     return BuildDetail(
         **_summary(record).model_dump(),
         command=shlex.join(['deepgym', *record.arguments(headless=record.headless)]),
+        go_on_command=_go_on_command(record, directory),
         workspace=record.workspace,
         gym_path=record.gym_path,
         exit_code=record.exit_code,

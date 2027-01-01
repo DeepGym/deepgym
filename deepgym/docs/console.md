@@ -496,8 +496,11 @@ holds and what each status means.
   `limit`). `total` counts the builds that match the filter. `counts` has the number of
   builds in each status whatever the filter and the page, with every status as a key.
 - `GET /api/builds/{id}` returns one build: what the list gives, and `command` (a line that
-  starts the same build, without `--out`), `workspace`, `gym_path`, `exit_code`, `error`,
-  `environment`, `session`, `files` and `gate`. A key with nothing to say is null.
+  starts the same build, without `--out`), `go_on_command`, `workspace`, `gym_path`, `exit_code`,
+  `error`, `environment`, `session`, `files` and `gate`. A key with nothing to say is null.
+  `go_on_command` is a line that
+  [goes on with a build that ended early](authoring/build-with-an-agent.md#go-on-with-a-build-that-ended-early),
+  or checks its gym if only that is missing.
   `gym_path` is the folder of the gym the gate checked. `environment` is what the
   Environments page opens a gym by, and is null for now: that page opens a registered
   name, and no registry holds this folder. `session` is null for an interactive build. For

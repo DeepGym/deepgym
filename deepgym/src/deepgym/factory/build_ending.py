@@ -94,13 +94,21 @@ def ending(record: BuildRecord) -> str:
     return f'Gate inconclusive: {report.environment}. {why}{kept}Next: {first}{qa}'
 
 
-def after_a_stop(record: BuildRecord) -> str:
-    """How to go on later with the build *record*, which was stopped: check its gym if there is one,
-    or else let its agent go on. '' if the build can only start again."""
+def go_on_command(record: BuildRecord, directory: Path | None = None) -> str:
+    """The command that goes on with the build *record*, which has no verdict: it checks the gym if
+    there is one, or else lets the agent go on. '' if the build can only start again. *directory*
+    is that of :func:`~deepgym.factory.build_again.why_not`."""
     if record.gym_path:
-        made = 'the repaired copy' if record.repair else 'its gym'
-        return f'To check {made} later: {qa_command(record.gym_path, record.mode)}'
-    return '' if why_not(record) else f'To go on with this build later: {again(record)}'
+        return qa_command(record.gym_path, record.mode)
+    return '' if why_not(record, directory) else again(record, directory)
+
+
+def after_a_stop(record: BuildRecord) -> str:
+    """How to go on later with the stopped build *record*, '' if it can only start again."""
+    command, goal = go_on_command(record), 'go on with this build'
+    if record.gym_path:
+        goal = 'check the repaired copy' if record.repair else 'check its gym'
+    return command and f'To {goal} later: {command}'
 
 
 def unchecked(record: BuildRecord, gym: str) -> str:

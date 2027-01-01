@@ -5,10 +5,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from deepgym.factory.build_again import moved_from, why_not
+from deepgym.factory.build_again import last_build_in, moved_from, why_not
 from deepgym.factory.build_ending import ending
 from deepgym.factory.build_record import BuildRecord
-from deepgym.factory.build_store import agent_home, builds_dir, load_builds
+from deepgym.factory.build_store import agent_home, builds_dir
 from deepgym.factory.builder import author_gym, gym_image
 from deepgym.factory.builder_preview import validate_preview_mode
 from deepgym.factory.builder_process import left_cli
@@ -77,8 +77,7 @@ def _ended(workspace: str) -> BuildRecord:
     there is none."""
     if not Path(workspace).is_dir():
         raise NotReadyError(f'There is no folder {workspace}')
-    builds = load_builds(directory := builds_dir())
-    record = next((build for build in builds if build.workspace == workspace), None)
+    record = last_build_in(directory := builds_dir(), workspace)
     if record is None:
         raise NotReadyError(
             f'No build has worked in {workspace}, as far as {directory} says. --resume takes the '

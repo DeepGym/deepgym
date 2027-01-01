@@ -82,6 +82,9 @@ class BuildDetail(BuildSummary):
 
     command: str
     """A command line that starts the same build, without ``--out``."""
+    go_on_command: str | None
+    """A command line that goes on with a build that ended early: ``deepgym build --resume``, or
+    ``deepgym qa`` if only the check of its gym is missing. None if there is none."""
     workspace: str
     gym_path: str | None
     """The copy of the gym the gate checked: the path ``deepgym build`` prints after ``Gym:``,

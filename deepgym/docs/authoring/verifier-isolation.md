@@ -43,9 +43,10 @@ flowchart LR
   that is neither a `timezone` nor a `ZoneInfo`, and a `Decimal` or `Fraction` with more than
   131,072 digits. The judge can call the object's methods through the handle. It can't read an
   attribute: `account.balance == 5` is false there, whatever the balance is. So let the task ask
-  for a method, or for a function that returns plain data. An attribute that the judge sets
-  there, as in `node.left = 1`, stays on the judge's side. The object never gets it, and
-  `RunResult.stderr` says so once for each name.
+  for a method, or for a function that returns plain data, or read it in
+  [lines of your own beside the answer](verifiers.md#asking-for-more-than-plain-data). An
+  attribute that the judge sets there, as in `node.left = 1`, stays on the judge's side. The
+  object never gets it, and `RunResult.stderr` says so once for each name.
 - **The judge's files stay behind**: a solution reads its own directory and the runtime next
   to it, plus the directories a `run_solution` call is given as `cwd`, not the judge's files
   and not the folder of its own environment.

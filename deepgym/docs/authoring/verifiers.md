@@ -143,6 +143,56 @@ session's final verifier, once the agent has acted, that is the agent's judged 0
 Once solution code has run, the same failure is the solution's (it may have used up the
 disk or processes) and reaches the verifier as a `SolutionError`.
 
+## Asking for more than plain data
+
+`load_solution` hands your verifier numbers, texts, lists and other
+[plain data](verifier-isolation.md#what-crosses-the-boundary). Anything else stays in the answer's
+process, such as an object of the answer's own class or a generator. Your verifier can call the
+object's methods, but it can't read an attribute, compare the object, take its `len()` or loop over
+it. So `sol.Account().balance == 0` is false for a right answer, and `next(sol.primes())` is an
+error.
+
+If your task needs such a thing, write the lines that touch the object into a file of your own and
+load it next to the answer:
+
+```python
+from deepgym_solution import load_files, solution_source
+
+ASKS = '''
+from answer import Account, ordered, primes
+
+def balance_after(deposits):
+    account = Account()
+    for amount in deposits:
+        account.deposit(amount)
+    return account.balance
+
+def first_primes(count):
+    numbers = primes()
+    return [next(numbers) for _ in range(count)]
+
+def order(xs):
+    return ordered(xs), xs
+'''
+
+asks = load_files({'answer.py': solution_source(solution_path), 'asks.py': ASKS}, 'asks.py')
+assert asks.balance_after([2, 3]) == 5
+assert asks.first_primes(4) == [2, 3, 5, 7]
+assert asks.order([3, 1, 2]) == ([1, 2, 3], [3, 1, 2])  # its input has to stay as it was
+return 1.0
+```
+
+In the same way you can use `with`, hand in a function that stands in these lines, run a coroutine
+with `asyncio.run`, read what a function prints, or catch an error of the answer's own class. A
+mistake in these lines gives every answer a 0, so grade a right one first.
+
+**Let these lines give values back, and compare them in your verifier.** They run in the answer's
+process, where the answer can read them. So an expected value in them is given away, and an `==`
+in them asks the answer's own class, which can say that it equals everything. Put an answer whose
+class does that into [`controls/must_zero/`](qa-gate.md#controls), so that `deepgym qa` tries it on
+your verifier. If your task asks for a class with its own `==`, let the lines give the result back,
+once for two equal objects and once for two that differ.
+
 ## Time limits
 
 Each call is bounded by `case_timeout` (default 10 s) and by the run's `timeout` (default

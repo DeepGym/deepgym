@@ -193,8 +193,8 @@ the CLI or its login, or the builder refused how it was called. Once a build has
 after failure.
 
 Stopping a `--headless` build stops its agent. Ctrl-C, SIGTERM, SIGHUP (a closed terminal) and
-SIGQUIT each kill the CLI's process group and end the command. The exit code is 143 after
-SIGTERM, 129 after SIGHUP and 130 after the other two. A signal the command was started to
+SIGQUIT each kill the CLI's process group and end the command. In a shell, the exit code is 143
+after SIGTERM, 129 after SIGHUP and 130 after the other two. A signal the command was started to
 ignore stays ignored: a build under `nohup` goes on when its terminal closes. SIGKILL gives
 the command no chance to stop its CLI, which then works on alone until it is done or you end
 it. An interactive CLI holds the terminal, so Ctrl-C and a quit reach it directly. When you

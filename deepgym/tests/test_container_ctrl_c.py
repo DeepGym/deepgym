@@ -102,6 +102,7 @@ def test_one_that_it_ends_at_the_start_is_started_again(monkeypatch: pytest.Monk
         return subprocess.CompletedProcess(argv, ends[argv[1]].pop(0), b'graded', b'')
 
     monkeypatch.setattr(subprocess, 'run', run)
+    monkeypatch.setattr(process_groups, 'STOP_SHOWS_S', 0.1)  # So long it looks for a stop.
     box = DockerContainer('image')
 
     assert box.exec('grade').exit_code == 0 and box.delete()
@@ -209,6 +210,23 @@ def test_a_judge_without_its_last_line_was_cut_off_if_a_stop_came(
         assert DockerContainer('image').exec(_JUDGE).output == 'the answer runs\n'
 
 
+def test_what_sigint_cuts_off_is_not_done_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Up to version 26 it ends Docker's CLI as a terminal's Ctrl-C does before that has a session
+    of its own. Here the command was at work in the container, and goes on there."""
+    ends = {'run': [0], 'exec': [-signal.SIGINT, 0]}
+
+    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess:
+        if argv[1] == 'exec':
+            _stop(late=0.1)
+        return subprocess.CompletedProcess(argv, ends[argv[1]].pop(0), b'', b'')
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    with pytest.raises(SandboxUnreachableError, match='interrupted'):
+        DockerContainer('image').exec('echo once >> file')
+
+    assert ends['exec'] == [0]
+
+
 def test_one_that_said_all_it_had_to_say_was_not(monkeypatch: pytest.MonkeyPatch) -> None:
     def run(argv: list[str], **_: object) -> subprocess.CompletedProcess:
         if argv[1] == 'exec':
@@ -240,12 +258,16 @@ def test_a_command_that_ends_as_usual_waits_for_no_stop(
 
 @pytest.mark.parametrize(
     ('what', 'code', 'said'),
-    [('ps', 0, b''), ('rm', 1, b'Delete "http://x/containers/1?force=1": context canceled')],
+    [
+        ('ps', 0, b''),
+        ('rm', 1, b'Delete "http://x/containers/1?force=1": context canceled'),
+        ('rm', -signal.SIGINT, b''),
+    ],
 )
 def test_another_command_that_it_cuts_off_is_run_again(
     what: str, code: int, said: bytes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Version 27 of Docker's CLI ends like this. The container would look gone, or stay."""
+    """Docker's CLI up to version 27 ends like this. The container would look gone, or stay."""
     listed = {'Image': 'image', 'State': 'running', 'CreatedAt': ''}
     asked = []
 
@@ -286,8 +308,11 @@ def test_a_container_whose_start_it_cuts_off_does_not_stay(
 
 def test_a_container_needs_no_watcher(monkeypatch: pytest.MonkeyPatch) -> None:
     """Python itself may be gone from this machine, as after an update."""
+    ends = iter([0, -signal.SIGINT, 0])  # of its start, and of a command that Ctrl-C ended first
     monkeypatch.setattr(
-        subprocess, 'run', lambda argv, **_: subprocess.CompletedProcess(argv, 0, b'1', b'')
+        subprocess,
+        'run',
+        lambda argv, **_: subprocess.CompletedProcess(argv, next(ends), b'1', b''),
     )
     monkeypatch.setattr(process_groups, '_watcher', None)
     monkeypatch.setattr(sys, 'executable', '/gone/python')

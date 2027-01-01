@@ -474,6 +474,10 @@ class CliContainer:
             except FileNotFoundError as exc:
                 raise SandboxError(f'{cls.cli} CLI not found') from exc
             if done.returncode in ends and not interruptible:
+                # SIGINT to everything ends Docker's up to version 26 like this, in mid-work. After
+                # a real Ctrl-C it takes a second to rule that out.
+                if in_box and witness and was_stopped(witness, wait=True):
+                    raise SandboxUnreachableError(INTERRUPTED)
                 continue
             if done.returncode:
                 cut_off = looks_cut_off(done.returncode, done.stderr.decode('utf-8', 'replace'))

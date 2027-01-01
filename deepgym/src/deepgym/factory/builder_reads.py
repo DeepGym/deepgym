@@ -231,15 +231,16 @@ def _closed(folder: Path, program: Path) -> list[Path]:
 
 def _installed(paths: Iterable[Path]) -> Iterator[Path]:
     """Each of *paths*, a program or the folder of one, as what starting it reads: each link on
-    the way to it, then where it is with its links followed, and for a Homebrew keg each keg
-    its receipt says it runs on. A link is its own entry alone, never its folder: Claude Code
+    the way to it, then where it is with its links followed, for a Homebrew keg each keg its
+    receipt says it runs on, and for a file of an npm package, such as npm itself, that
+    package. A link is its own entry alone, never its folder: Claude Code
     follows it, and Codex, which follows a link only in a folder it may read, none, so a
     launcher starts each program's real file. A link at the top, as /tmp is, is the system's."""
     for path in paths:
         yield from _links(path)
         real = _real(path)
         keg = _keg(real)
-        yield from _kegs(keg) if keg else [real]
+        yield from _kegs(keg) if keg else [_npm_package(real) or real]
 
 
 def _links(path: Path) -> Iterator[Path]:

@@ -96,15 +96,29 @@ def test_a_codex_too_old_for_an_address_is_said_with_the_release_it_needs(
     )
 
 
+@pytest.mark.parametrize(
+    ('stack', 'wrong'),
+    [
+        (  # npm's Codex without its second package: Node prints its own version last.
+            '  throw new Error(\n\n{}.\n    at codex.js:1\n\nNode.js v24.24.0',
+            'Error: Missing optional dependency codex-x',
+        ),
+        (  # A command that Codex's sandbox does not find.
+            "\nthread 'main' panicked at linux.rs:1:2:\n{}\nnote: run with `RUST_BACKTRACE=1` "
+            'environment variable to display a backtrace',
+            'Failed to execvp deepgym: No such file or directory (os error 2)',
+        ),
+        ('', 'nothing'),
+    ],
+    ids=['Node', 'Rust', 'silent'],
+)
 def test_what_is_wrong_is_said_and_not_the_end_of_a_stack(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    stack: str, wrong: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """As npm's Codex ends without its second package: Node prints its own version last."""
-    wrong = 'Error: Missing optional dependency codex-x'
-    stack = f'  throw new Error(\n\n{wrong}.\n    at codex.js:1\n\nNode.js v24.24.0'
-    cli = _stand_in(tmp_path, monkeypatch, f'cat >&2 <<EOF\n{stack}\nEOF\nexit 1')
-    with pytest.raises(NotReadyError, match=f'It says: {wrong}. This one is'):
-        check_cli('codex', cli, '/source')
+    text = f"cat >&2 <<'EOF'\n{stack.format(wrong)}\nEOF\nexit 1"
+    with pytest.raises(NotReadyError) as stopped:
+        check_cli('codex', _stand_in(tmp_path, monkeypatch, text), '/source')
+    assert f'It says: {wrong}. This one is' in str(stopped.value)
 
 
 def test_a_claude_code_whose_install_script_never_ran_is_said_with_the_way_out(
@@ -191,7 +205,7 @@ def test_a_version_manager_in_place_of_the_cli_is_said_before_the_session(
     assert str(stopped.value) == (
         f'{agent} on your PATH leads to {cli}, which is not {_LABELS[agent][0]}: it says Use the '
         f'shims. Put the folder of the real {agent} first on your PATH. To find it, run mise which '
-        f'{agent} or volta which {agent}. If node is such a link too, do the same for node.'
+        f'{agent} or volta which {agent}.'
     )
 
 

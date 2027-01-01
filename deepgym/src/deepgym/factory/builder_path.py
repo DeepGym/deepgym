@@ -5,12 +5,15 @@ The host's PATH holds the user's own tools (``~/.local/bin`` holds ``claude`` it
 build's PATH is one folder of launchers for what a build runs, then the system's folders.
 """
 
+import functools
 import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import sysconfig
+from collections.abc import Mapping
 from pathlib import Path
 
 from deepgym.judge import sandbox_python
@@ -20,6 +23,20 @@ SYSTEM = ('/usr/bin', '/bin', '/usr/sbin', '/sbin')
 # in /System/Library/OpenSSL or, if it is Homebrew's, in the etc of its prefix (Node 18 to 26). So
 # there it gets the system's own, unless a command names others.
 _NODE_SETTINGS = 'OPENSSL_CONF="${OPENSSL_CONF:-/private/etc/ssl/openssl.cnf}" '
+# How many seconds `node` may take to say where it is. Node itself needs a moment, but a version
+# manager's own can start a download there, and a program of that name may never answer.
+_NODE_SAYS_WITHIN_S = 30
+# Where an installation of Node keeps what comes with it. Homebrew and Debian keep it elsewhere, and
+# a link beside Node leads there. mise puts a script of its own in place of that link.
+_WITH_NODE = {
+    'npm': 'npm/bin/npm-cli.js',
+    'npx': 'npm/bin/npx-cli.js',
+    'corepack': 'corepack/dist/corepack.js',
+}
+# A build reaches no registry, and npm 11 asks one that Claude Code's sandbox refuses again and
+# again, without an end. So it says at once what is not there, unless a command sets this itself.
+# Offline it would still ask whether there is a newer npm.
+_NPM_SETTINGS = 'npm_config_offline="${npm_config_offline:-true}" npm_config_update_notifier=false '
 # How pnpm's own start script names its program: in a line of its own since pnpm 11, before that
 # only in its command.
 _PNPM = (
@@ -91,10 +108,12 @@ def search_path(folder: Path, binary: str) -> str:
     launchers = {'python': python, 'python3': python}
     for name, program in programs(binary).items():
         launchers[name] = [*python, program] if program == own else [program]
+    settings = {'npm': _NPM_SETTINGS, 'npx': _NPM_SETTINGS}
+    if sys.platform == 'darwin':
+        settings['node'] = _NODE_SETTINGS
     for name, command in launchers.items():
         path = folder / name
-        settings = _NODE_SETTINGS if name == 'node' and sys.platform == 'darwin' else ''
-        line = f'{settings}exec {shlex.join(command)} "$@"'
+        line = f'{settings.get(name, "")}exec {shlex.join(command)} "$@"'
         path.write_text(f'#!/bin/bash\n{line}\n', encoding='utf-8')
         path.chmod(0o700)
     return os.pathsep.join([str(folder), *SYSTEM])
@@ -115,12 +134,48 @@ def _python() -> list[str]:
 def programs(binary: str) -> dict[str, str]:
     """The programs the launchers start besides this Python, by name, each at its real path:
     the ``deepgym`` script of this Python's environment, else the one on the host's PATH,
-    git, and, when the CLI *binary* is a script such as Codex's npm launcher, the program its
-    ``#!/usr/bin/env`` line names."""
-    found = {'deepgym': _script() or _on_path('deepgym'), 'git': _on_path('git')}
-    if launcher := _env_program(Path(binary).resolve()):
+    git, Node (:func:`_node`), and any other program that the ``#!/usr/bin/env`` line of the
+    CLI *binary* names, if that is a script."""
+    node = _node(os.environ.get('PATH', os.defpath))
+    found = {'deepgym': _script() or _on_path('deepgym'), 'git': _on_path('git'), **node}
+    if (launcher := _env_program(Path(binary).resolve())) and launcher not in found:
         found[launcher] = _on_path(launcher)
     return {name: program for name, program in found.items() if program}
+
+
+@functools.cache
+def _node(path: str) -> Mapping[str, str]:
+    """The Node that *path* finds, for a source in JavaScript, and the ``npm``, ``npx`` and
+    ``corepack`` that came with it, each at its real path.
+
+    Node says itself where it is: a version manager puts a program or a script of its own on PATH,
+    which finds the real one by the person's home and the folder that it starts in. One in the home
+    folder itself counts as none, as a build reads nothing there. So does a program of another name,
+    such as the loader that a script on an old Linux starts Node with."""
+    env = {name: value for name, value in os.environ.items() if name != 'NODE_OPTIONS'}
+    # Only folders with a whole path: ./node_modules/.bin is another one in each project.
+    env['PATH'] = os.pathsep.join(filter(os.path.isabs, path.split(os.pathsep)))
+    asked = ['node', '-p', 'process.execPath']
+    try:
+        said = subprocess.run(
+            asked,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=_NODE_SAYS_WITHIN_S,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    node = Path(os.path.realpath(os.fsdecode(said).strip()))
+    at_home = node.parent == Path(os.path.realpath(Path.home()))
+    if not node.is_file() or at_home or 'node' not in node.name:
+        return {}
+    found = {'node': str(node)}
+    for name, script in _WITH_NODE.items():
+        places = (node.parent.parent / 'lib/node_modules' / script, node.with_name(name))
+        if own := next((place for place in places if place.is_file()), None):
+            found[name] = os.path.realpath(own)
+    return found
 
 
 def _script() -> str | None:

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from deepgym.factory import builder_path
 from deepgym.factory.builder_path import SYSTEM, search_path
 from deepgym.factory.builder_reads import readable_paths
 from deepgym.judge import sandbox_python
@@ -48,6 +49,7 @@ def _host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
 def test_a_build_path_holds_launchers_only_for_what_a_build_runs(
     first_line: str, launched: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(builder_path, '_node', lambda path: {})  # See test_builder_node.py.
     _host(tmp_path, monkeypatch, 'fakenode', 'python3')  # The host's python3 is another.
     cli = _program(tmp_path / 'cli', 'agent', f'{first_line}\n')
     folder = tmp_path / 'bin'

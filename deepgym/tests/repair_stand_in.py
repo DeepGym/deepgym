@@ -99,6 +99,7 @@ def agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, builds_dir: Path) -> 
     monkeypatch.setattr('deepgym.console.episode_store.DEFAULT_DB_PATH', tmp_path / 'console.db')
     # The stand-in needs no sandbox of its own.
     monkeypatch.setattr('deepgym.factory.repair.check_ready', lambda agent, mode, image: '')
+    monkeypatch.setattr('deepgym.factory.repair.check_node', lambda agent, binary: None)
     return Agent(tmp_path / 'cli')
 
 

@@ -23,6 +23,7 @@ from deepgym.factory.builder_start import (
 from deepgym.factory.builder_steps import reopened
 from deepgym.factory.builder_workspace import local_path
 from deepgym.factory.host_cli import host_cli
+from deepgym.factory.node_check import check_node
 
 
 def resume(workspace: Path, *, unsafe_local_qa: bool, image: str | None) -> BuildRecord:
@@ -45,6 +46,7 @@ def resume(workspace: Path, *, unsafe_local_qa: bool, image: str | None) -> Buil
     print(_as_asked(record, image), flush=True)
     cli = host_cli(agent, source)
     limits = check_ready(agent, mode, image)
+    check_node(agent, cli[0])
     if mode == 'local':
         print(UNSAFE_LOCAL_QA, file=sys.stderr, flush=True)
     print(f'Claude Code goes on now, on its own. {TO_WATCH}', flush=True)

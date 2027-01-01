@@ -59,6 +59,21 @@ def test_it_takes_the_name_of_a_registered_gym(
     assert f', and your own is as it was: {gym}\n' in capsys.readouterr().out
 
 
+def test_a_node_that_the_agent_does_not_get_is_said_first(
+    gym: Path,
+    hole: str,
+    agent: Agent,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr('deepgym.factory.repair.check_node', lambda *cli: print('No Node.'))
+
+    assert repaired(gym) == 0
+
+    said, starts, _ = capsys.readouterr().out.partition('Claude Code repairs the verifier')
+    assert starts and 'No Node.\n' in said
+
+
 def test_a_new_fault_in_the_same_file_counts(gym: Path, hole: str, agent: Agent) -> None:
     metadata = json.loads((gym / 'metadata.json').read_text()) | {'description': 'It halves.'}
     (gym / 'metadata.json').write_text(json.dumps(metadata))

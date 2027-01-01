@@ -7,12 +7,10 @@ end in a verdict on this machine says so first, with what to do about it.
 from __future__ import annotations
 
 import os
-import re
 import shutil
-import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -21,16 +19,15 @@ from deepgym.agents.versions import SUPPORTED_CLIS
 from deepgym.bwrap_help import ON_WINDOWS, bwrap_help
 from deepgym.core import DeepGym
 from deepgym.factory.build_store import builds_dir
-from deepgym.factory.builder_codex import codex_args, in_sandbox, release_needed
+from deepgym.factory.builder_codex import release_needed
 from deepgym.factory.builder_credentials import authoring_env
 from deepgym.factory.builder_gate import qa_client
 from deepgym.factory.builder_path import SYSTEM, is_script_in_front
-from deepgym.factory.builder_reads import python_folders, readable_paths, unreadable_paths
 from deepgym.factory.builder_sandbox import AgentName
 from deepgym.factory.builds_apart import check_apart, every_agent_reads
+from deepgym.factory.cli_trial import in_codex, tried
 from deepgym.judge import local_isolation_kind
 from deepgym.models import Environment, MultiTurnEnvironment
-from deepgym.qa.evidence import printable
 from deepgym.qa.mutants import judge_stays_offline
 from deepgym.worker_pool import in_thread
 
@@ -55,7 +52,6 @@ _INSTALL: dict[AgentName, str] = {
     'codex': 'npm install -g @openai/codex',
 }
 """How to get a CLI that a build can start, whatever is there now."""
-_ERROR = re.compile(r'\w*error: ', re.IGNORECASE)
 
 
 class NotReadyError(ValueError):
@@ -165,15 +161,14 @@ def check_cli(agent: AgentName, binary: str, source: str) -> str:
             env = authoring_env(agent, workspace, home, {}, binary)
         except ValueError as exc:
             raise NotReadyError(str(exc)) from exc
-        works, version = _tried([binary, '--version'], workspace, env)
+        works, version = tried([binary, '--version'], workspace, env)
         # mise and volta put links to themselves on PATH, and volta's starts nothing in a build.
         # With volta, npm install -g only makes its link again.
         if Path(binary).name == 'volta-shim' or (works and cli.command not in version.lower()):
             raise NotReadyError(
                 f'{cli.command} on your PATH leads to {binary}, which is not {label}: it says '
                 f'{version}. Put the folder of the real {cli.command} first on your PATH. To find '
-                f'it, run mise which {cli.command} or volta which {cli.command}. If node is such a '
-                'link too, do the same for node.'
+                f'it, run mise which {cli.command} or volta which {cli.command}.'
             )
         if not works:
             raise NotReadyError(
@@ -186,26 +181,17 @@ def check_cli(agent: AgentName, binary: str, source: str) -> str:
                     f'A build from an address needs Codex {needed} or later, not {version}. '
                     f'{another} Or download the source yourself and give the build the folder.'
                 )
-            readable = readable_paths(workspace, home, source, None, binary, env)
-            closed = unreadable_paths(home, binary)
-            args = codex_args(source, home, (*readable, *python_folders()), closed)
-            _check_codex_sandbox(binary, args, workspace, env, another)
+            _check_codex_sandbox(in_codex(binary, source, workspace, home, env), another)
     return version
 
 
-def _check_codex_sandbox(
-    binary: str, args: Sequence[str], workspace: Path, env: Mapping[str, str], another: str
-) -> None:
-    """Refuse a Codex whose sandbox, as the *args* of a build give it, does not start the
-    ``deepgym`` that its agent needs. *another* says which Codex this is and how to get another.
+def _check_codex_sandbox(runs: Callable[..., tuple[bool, str]], another: str) -> None:
+    """Refuse a Codex whose sandbox does not start the ``deepgym`` that its agent needs. *runs*
+    tries a command there. *another* says which Codex this is and how to get another.
 
     Raises:
         NotReadyError: With what it said and what to do.
     """
-
-    def runs(*command: str) -> tuple[bool, str]:
-        return _tried([binary, *in_sandbox(args, workspace, *command)], workspace, env)
-
     works, said = runs('deepgym', '--version')
     if works:
         return
@@ -219,22 +205,6 @@ def _check_codex_sandbox(
         'Codex starts, but the commands of its agent do not start in its sandbox. It says: '
         f'{said}. {f"{bwrap_help()}." if no_bwrap else another}'
     )
-
-
-def _tried(argv: Sequence[str], folder: Path, env: Mapping[str, str]) -> tuple[bool, str]:
-    """Whether *argv* works in *folder* with *env* alone, and the last line it prints, or if it
-    fails the first one that names an error: Node prints a stack and its own version after that."""
-    try:
-        done = subprocess.run(
-            argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, check=False
-        )
-    except OSError as exc:
-        return False, str(exc)
-    printed = (done.stderr + done.stdout).decode(errors='replace').split('\n')
-    lines = [line.strip() for line in printed if line.strip()] or ['nothing']
-    works = done.returncode == 0
-    wrong = [] if works else list(filter(_ERROR.match, lines))
-    return works, printable((wrong or lines[-1:])[0]).rstrip('.')
 
 
 def check_claude(banner: str) -> None:

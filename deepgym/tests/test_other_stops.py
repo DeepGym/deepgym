@@ -38,6 +38,7 @@ env = Environment(task='t', verifier_code='return 1.0')
 screen_ready.lacking = lambda *args, **options: (None, None)
 screen_runner.make_runner = lambda dg, *args, **options: lambda *task: dg.run(env, '1')
 builder.check_ready = lambda *args: ''
+builder.check_node = lambda *args: None
 host_cli.check_cli = lambda *args: '2.1.352'
 main()
 """

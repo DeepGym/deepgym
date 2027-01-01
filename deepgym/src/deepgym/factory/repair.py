@@ -34,6 +34,7 @@ from deepgym.factory.builder_start import (
 from deepgym.factory.builder_steps import check_delivered, opened, run_agent
 from deepgym.factory.builder_workspace import check_out
 from deepgym.factory.host_cli import host_cli
+from deepgym.factory.node_check import check_node
 from deepgym.factory.repair_gate import Before, gate_repair, look
 from deepgym.factory.repair_work import Hole, lay_out
 from deepgym.harbor.environment import HarborEnvironment
@@ -81,6 +82,7 @@ def repair(
         check_out(source, out)
     if limits := check_ready(agent, mode, None):
         raise NotReadyError(f'{limits} So repair it with --mode docker, e2b or modal')
+    check_node(agent, cli[0])
     if mode == 'local':
         print(UNSAFE_LOCAL_QA, file=sys.stderr, flush=True)
     client = qa_client(mode)

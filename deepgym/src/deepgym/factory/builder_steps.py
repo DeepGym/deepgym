@@ -36,6 +36,7 @@ from deepgym.factory.builder_credentials import (
 )
 from deepgym.factory.builder_gate import GateNotRunError, deliver
 from deepgym.factory.builder_git import HISTORY, HISTORY_ENV
+from deepgym.factory.builder_path import programs
 from deepgym.factory.builder_preview import PREVIEW_DIR
 from deepgym.factory.builder_process import run_cli
 from deepgym.factory.builder_prompt import resume_prompt
@@ -109,8 +110,9 @@ def opened(
     **asked: str | bool | None,
 ) -> Iterator[Opened]:
     """Make the workspace of a new build from *source*, at *out* if it names a folder, with the
-    guide for its *agent* and an empty ``envs/``. Keep the build's record while it is open: *asked*
-    are the fields of :class:`~deepgym.factory.build_record.BuildRecord` that say what was asked."""
+    guide for its *agent*, an empty ``envs/`` and, if it gets Node, an empty ``package.json``. Keep
+    the build's record while it is open: *asked* are the fields of
+    :class:`~deepgym.factory.build_record.BuildRecord` that say what was asked."""
     remove_left_logins()
     remove_left_folders(builds_dir(), f'{HISTORY}*')
     build_id = new_build_id()
@@ -120,6 +122,10 @@ def opened(
     name = 'CLAUDE.md' if agent == 'claude' else 'AGENTS.md'
     guide = _GUIDE.read_text(encoding='utf-8')
     (workspace / name).write_text(guide, encoding='utf-8')
+    if 'node' in programs(cli[0]):
+        # Else Node looks for one in the folders above, and one that a build may not read ends it
+        # on macOS (24.24.0 and 26.15.1, not 22.24.0).
+        (workspace / 'package.json').write_text('{}\n', encoding='utf-8')
     secrets = set(cli[1].secrets)
     scrub = trace_scrubber(source, secrets)
     shown = scrub([source])[0]

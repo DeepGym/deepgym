@@ -124,7 +124,8 @@ and the fix. These go to the model provider of your Claude Code login or key, an
 gym does. It gets neither `verifier.py` nor the files beside it, no controls and no report.
 
 It has no network and writes in that folder alone. Besides that folder it can read the programs that it
-runs, such as Python with the packages beside DeepGym, and no other file of yours. Before each session
+runs, such as Python with the packages beside DeepGym and [your
+Node](build-with-an-agent.md#a-project-in-javascript), and no other file of yours. Before each session
 DeepGym tries whether the verifier is out of reach: Claude Code starts with the same settings, and a
 stand-in for the model on your machine asks for the verifier in several ways. If one of them works, no
 session starts, and the command says which.

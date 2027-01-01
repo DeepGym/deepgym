@@ -44,12 +44,12 @@ last line is `exec` and the full path of a file with `claude` or `codex` in its 
 `exec /opt/homebrew/bin/codex "$@"`. What that script sets or adds does not reach the build, as
 an option of it could open the sandbox. Any other script in front of the CLI ends the build with
 exit code 2, and so does the link that mise or volta puts on your `PATH` in place of the program.
-Then put the folder of the real CLI first on your `PATH`, and that of the real `node` if it is
-such a link too: `mise which` and `volta which` name them.
+Then put the folder of the real CLI first on your `PATH`: `mise which` and `volta which` name it.
 
 Before the session, the builder asks the CLI for its version, started as the build starts it.
 Codex also runs one command in its sandbox. If that fails, the build ends with exit code 2. It
-repeats what the CLI said and says what to do.
+repeats what the CLI said and says what to do. If your machine has Node, the builder also tries
+whether it starts [in the sandbox](#a-project-in-javascript).
 
 It also makes sure that the gate can run at the end. It starts
 one sandbox with `--mode`, Docker by default. If that fails, the build ends with exit code 2.
@@ -308,6 +308,29 @@ The finished gym needs the same packages wherever it runs. QA names them in the 
 `packages_installed`, and `deepgym check` on another machine says if one is missing there. An
 image that you built has to get there too: build it there as well, or push it to a registry.
 
+### A project in JavaScript
+
+If your machine has Node, the agent can use it, with the `npm`, `npx` and `corepack` that came with
+it. It is the Node that `node` starts in the folder where you start the build, also with nvm, fnm,
+mise or volta. If that one does not start in a build, as conda's and Homebrew's on Linux, a line
+before the session says so. The agent has no `pnpm`, `yarn` or `bun`.
+
+Install your project's packages before the build, for example with `npm ci`. A build reaches no npm
+registry, so `npm install` says at once which package is missing.
+
+The agent cannot write in the source, and some tools write beside the tests, such as Vitest 5. They
+run in a copy of the project in its workspace. A test that listens on a port works only in a Claude
+Code build on Linux, and one that listens on a Unix socket in no build. So `tsx` does not start
+there, but `node --import tsx` does.
+
+The gym also needs Node, and the packages that its code imports, where its answers are graded. With
+Docker, name [an image](#packages-that-your-code-needs) that has them besides Python. On a Mac,
+`--mode local` gives such a gym no verdict.
+
+The workspace of such a build has a `package.json` with nothing in it. Node looks for one in each
+folder above a script, and on macOS it ends at one that a build does not read, such as one in your
+home folder (seen with Node 24.24.0 and 26.15.1).
+
 ### The request
 
 The agent looks for a request and the fix that settled it. A Git history often holds only the
@@ -411,8 +434,9 @@ at first. The sandbox then allows back only these paths:
   nothing else in there opens.
 - The other programs the build runs, each where its links lead: the Python that runs DeepGym
   with its virtual environment and the installation it was made from, the folder that holds
-  the DeepGym package, and the programs the launchers start (`git`, and `node` for Codex's
-  npm launcher). For a program that Homebrew installed, that is its keg, the kegs its
+  the DeepGym package, and the programs the launchers start: `git`, and your
+  [Node](#a-project-in-javascript) with the packages of its own `npm` and `corepack`, not the
+  folder that holds them. For a program that Homebrew installed, that is its keg, the kegs its
   install receipt names and the prefix's `opt` folder of links, not the rest of the prefix,
   such as its `bin`, `etc` and `var`. On macOS it is also
   `/private/var/select`, the folder of links that `/bin/sh` and `/usr/bin/git` follow, and
@@ -490,7 +514,8 @@ Other failures, and what to do:
   folder or a system folder, such as `/usr/src/app`, every build needs the variable.
 - A program that is on your `PATH` only in your home folder itself, such as `~/git` with
   `~` on `PATH`, stops the build with a message, as a build reads nothing of your home
-  folder itself. Put the program in a folder of its own on `PATH`.
+  folder itself. Put the program in a folder of its own on `PATH`. A `~/node` stops only a build
+  with a Codex from npm.
 - A folder that a `.pth` file or `PYTHONPATH` adds to Python's import path stays
   unreadable unless it is in the virtual environment, the Python installation or the
   folder with the DeepGym package. A package installed in editable mode from another
@@ -499,7 +524,7 @@ Other failures, and what to do:
 - In a Codex build, a command that starts a program through a link fails when the folder
   that holds the link stays closed to its commands, in your home folder or outside it:
   Codex follows a link only in a folder its commands may read. The launchers start each
-  program's real file, so `python`, `python3`, `deepgym`, `git` and `node` work (on macOS
+  program's real file, so `python`, `python3`, `deepgym`, `git`, `node` and `npm` work (on macOS
   `node` with the system's OpenSSL settings, unless a command sets `OPENSSL_CONF`), and the
   Python that runs DeepGym can start itself again by its own path, as `subprocess` with
   `sys.executable` and `multiprocessing` do (seen with uv 0.11.9, whose `uv sync` links a
@@ -618,10 +643,12 @@ own, a build sends none.
 The CLI's `PATH` is `<id>/bin`, then `/usr/bin:/bin:/usr/sbin:/sbin`, and Codex puts only its
 own folders ahead of it for the agent's commands. `<id>/bin` holds
 launchers for the `deepgym` of the Python that runs the build, that Python as `python` and
-`python3`, `git` and, for a CLI that starts through `/usr/bin/env` (Codex's npm launcher),
-the program that line names, such as `node`. Each launcher is a `/bin/bash` script that
-starts the program's real file, its links followed, so no command passes through a link to
-start it. Python gets its path in its virtual environment as its name, which keeps the
+`python3`, `git`, your [Node](#a-project-in-javascript) as `node`, `npm`, `npx` and `corepack`,
+and, for a CLI that starts through `/usr/bin/env`, the program that line names. Each launcher is a
+`/bin/bash` script that starts the program's real file, its links followed, so no command passes
+through a link to start it. Those of `npm` and `npx` set `npm_config_offline=true`, unless the
+command has set it, and `npm_config_update_notifier=false`. Python gets its path in its virtual
+environment as its name, which keeps the
 environment, and also runs that environment's `deepgym` script. A macOS framework build of
 Python, as Homebrew's and python.org's are, finds its environment only by the path it starts
 by, so its launcher starts the environment's `python` by that path, through its links.
@@ -708,9 +735,10 @@ home folder, the message says so.
   without asking, and refuse to write anywhere else. The logins, keys and builds that are closed to
   the commands are closed to them too. A local source with `?`, `\(` or `\)`
   in its path, or with a folder or file name in its path that ends in whitespace, a dot or
-  U+FEFF, is refused before the build starts: move or rename it first. If another path differs from
-  that of the source only in letter case, such as `~/project` from `~/Project` on Linux, the file
-  tools open neither of the two, and the agent reads the source with commands.
+  U+FEFF, is refused before the build starts: move or rename it first. If the builder finds another
+  path that differs from that of the source only in letter case, such as `~/project` from
+  `~/Project` on Linux, the file tools open neither of the two, and the agent reads the source with
+  commands.
   Claude Code keeps the
   provider key for its own requests, and its sandbox starts no command with it. Its
   commands get the builder's other variables except `CLAUDE_CONFIG_DIR`,

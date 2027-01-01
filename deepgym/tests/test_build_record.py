@@ -165,7 +165,8 @@ def test_ctrl_c_writes_interrupted_and_exits_130(tmp_path: Path, builds_dir: Pat
     # A test runner started in the background has Ctrl-C switched off; a terminal has not.
     deepgym = (
         'import signal\nsignal.signal(signal.SIGINT, signal.default_int_handler)\n'
-        'from deepgym.cli import main\nfrom deepgym.factory import host_cli\n'
+        'from deepgym.cli import main\nfrom deepgym.factory import builder, host_cli\n'
+        'builder.check_node = lambda agent, binary: None\n'
         'host_cli.check_cli = lambda agent, binary, source: "2.1.352"\nmain()\n'
     )
     command = ['build', str(source), '--agent', 'claude', '--headless', '--mode', 'local']

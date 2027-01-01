@@ -32,6 +32,7 @@ def test_a_record_keeps_what_the_gate_and_an_error_said_redacted(
     checks = [QACheck(name='reference_passes', status='fail', details=REVEALED)]
     monkeypatch.setattr('deepgym.factory.host_cli.check_cli', Mock(return_value='2.1.352'))
     stand_ins = {
+        'builder.check_node': Mock(),
         'builder.gate_build': Mock(return_value=QAReport(environment='pass_at_k', checks=checks)),
         # Only the report's NAME=value line shows the password is one.
         'builder_steps.write_report': Mock(

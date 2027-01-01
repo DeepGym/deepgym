@@ -37,6 +37,7 @@ from deepgym.factory.builder_workspace import (
     only_gym,
 )
 from deepgym.factory.host_cli import host_cli
+from deepgym.factory.node_check import check_node
 from deepgym.factory.open_points import open_points
 
 _LABEL = re.compile(r'(?!-)[a-z0-9-]{1,63}(?<!-)')
@@ -144,6 +145,7 @@ def build(
         check_out(source, out)
     asked = read_request(request) if request is not None else None
     limits = check_ready(agent, mode, image)
+    check_node(agent, binary)
     if mode == 'local':
         print(UNSAFE_LOCAL_QA, file=sys.stderr, flush=True)
     if asked:

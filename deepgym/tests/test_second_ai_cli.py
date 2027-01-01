@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from deepgym.factory import second_ai_probe
+from deepgym.factory import second_ai, second_ai_probe
 from deepgym.factory.build_store import session_events
 from deepgym.factory.builder_path import cli_program
 from deepgym.factory.builder_start import NotReadyError
@@ -88,3 +88,13 @@ def test_it_is_not_started_where_it_could(session: BlindSession, gym: Path) -> N
         'It could get at the verifier with a command, the verifier with a file tool, the list of '
         'its files, that list with a file tool, a search in its files. Move' in said
     )
+
+
+def test_it_is_not_started_where_it_could_read_deepgym_itself(
+    session: BlindSession, gym: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check has to look where the package is: nothing can be read where it is not."""
+    monkeypatch.setattr(second_ai, 'deepgym_packages', lambda: [])
+
+    with pytest.raises(NotReadyError, match='get at the deepgym package. Install DeepGym into a'):
+        check_blind(session, gym)

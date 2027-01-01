@@ -132,6 +132,7 @@ _READY = """
 from deepgym import cli
 from deepgym.factory import builder, host_cli
 builder.check_ready = lambda agent, mode, image: ''
+builder.check_node = lambda agent, binary: None
 host_cli.check_cli = lambda agent, binary, source: ''
 cli.main()
 """

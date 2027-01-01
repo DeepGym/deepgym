@@ -13,6 +13,7 @@ from typing import BinaryIO
 from uuid import UUID, uuid4
 
 from deepgym.error_text import error_text
+from deepgym.factory.approval import content_hashes
 from deepgym.factory.builder_gate import (
     copy_file,
     copy_tree,
@@ -32,11 +33,21 @@ PREVIEW_DIR = '.deepgym-preview'
 _ENDED = (
     'The authoring session has ended. To run deepgym qa by itself, unset DEEPGYM_BUILD_CHANNEL.'
 )
+_READ, _UNREAD = b'\0', b'-'
+"""What a command writes over the first letter of the reply: that it has read the report in it, or
+that it asked while another one waited for that report."""
 
 
 def _grade(
-    workspace: Path, root: int, envs: int, name: str, gate: Callable[..., QAReport]
+    workspace: Path,
+    root: int,
+    envs: int,
+    name: str,
+    gate: Callable[..., QAReport],
+    unread: dict[str, QAReport],
 ) -> QAReport:
+    """Return the report on the gym *name*. *unread* holds that of the last check, by what was
+    checked, until somebody has read it. If that is still the same, it is the answer."""
     if name in {'', '.', '..'} or Path(name).name != name:
         raise ValueError('Preview needs a direct child of envs/')
 
@@ -59,9 +70,12 @@ def _grade(
         note = Path(temp, 'SOURCE.md')
         with contextlib.suppress(FileNotFoundError):
             copy_file(root, note.name, note)
-        report = gate(dest, source_note=note)
+        checked = json.dumps(content_hashes(Path(temp)))  # Before the gate adds to the copy.
+        if checked not in unread:
+            unread.clear()
+            unread[checked] = gate(dest, source_note=note)
         check_directories(gym)
-        return report
+        return unread[checked]
 
 
 def _serve(
@@ -75,6 +89,9 @@ def _serve(
     stop: threading.Event,
 ) -> None:
     previous = ''
+    # A coding CLI ends a command after a while, and the check that it asked for goes on. So the
+    # report stays here for the next one who asks.
+    unread: dict[str, QAReport] = {}
     while not stop.wait(0.05):
         try:
             if not os.path.samestat(
@@ -94,11 +111,13 @@ def _serve(
                 continue
         except ValueError:
             continue
+        if os.pread(reply.fileno(), 1, 0) == _READ:
+            unread.clear()
         try:
             requested, _, name = payload.partition('/')
             if requested != mode:
                 raise ValueError(f'Preview requires the build backend {mode!r}')
-            report = _grade(workspace, root, envs, name, gate)
+            report = _grade(workspace, root, envs, name, gate, unread)
             message = {
                 'report': report.model_dump(mode='json', round_trip=True),
                 'failed_cases': failed_cases(report),
@@ -154,7 +173,7 @@ def preview_channel(
         open_directory('envs', root) as envs,
         open_directory(channel.name, root) as directory,
         (channel / 'live').open('xb') as live,
-        (channel / 'reply').open('xb') as reply,
+        (channel / 'reply').open('x+b') as reply,
     ):
         fcntl.flock(live, fcntl.LOCK_EX)
         stop = threading.Event()
@@ -193,8 +212,14 @@ def request_preview(channel: Path, gym: Path, mode: str) -> tuple[QAReport, str]
     if not channel.is_dir():
         raise ValueError(_ENDED)
     token = uuid4().hex
-    with (channel / 'live').open('rb') as live, (channel / 'reply').open('rb') as reply:
-        fcntl.flock(reply, fcntl.LOCK_EX)  # Concurrent CLI requests each get their own response.
+    with (channel / 'live').open('rb') as live, (channel / 'reply').open('r+b') as reply:
+        mark = b''
+        try:
+            fcntl.flock(reply, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:  # Another one waits for a check, whose report is for this one too.
+            fcntl.flock(reply, fcntl.LOCK_EX)
+            mark = os.pread(reply.fileno(), 1, 0)
+            os.pwrite(reply.fileno(), _UNREAD, 0)
         request = channel / 'request'
         request.unlink(missing_ok=True)
         request.symlink_to(f'{token}/{mode}/{gym.name}')
@@ -207,6 +232,8 @@ def request_preview(channel: Path, gym: Path, mode: str) -> tuple[QAReport, str]
                 raise ValueError(_ENDED)
         reply.seek(len(token))
         message = json.load(reply)
-    if 'error' in message:
-        raise ValueError(message['error'])
+        if 'error' in message:
+            os.pwrite(reply.fileno(), mark, 0)  # That report stays as it was, read or not.
+            raise ValueError(message['error'])
+        os.pwrite(reply.fileno(), _READ, 0)
     return QAReport.model_validate(message['report']), message['failed_cases']

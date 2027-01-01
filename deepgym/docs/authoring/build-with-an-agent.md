@@ -821,7 +821,8 @@ The source URL must name one host: a DNS name or a literal IP address, with no
 wildcard or user info.
 
 Inside the CLI, in a terminal too, `deepgym qa envs/NAME --mode MODE` asks the parent
-builder to check that gym with the selected backend. The child saves preview
+builder to check that gym with the selected backend. If the CLI ends that command, the check
+goes on, and the next `deepgym qa` for the unchanged gym gets its report. The child saves preview
 reports in `qa/` in the workspace, each with the
 [cases that failed](qa-gate.md#the-cases-that-failed). The parent holds the backend
 credentials and reruns the gate after the CLI exits. Any build with `--mode local`, headless or

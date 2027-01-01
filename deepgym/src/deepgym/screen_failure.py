@@ -10,7 +10,7 @@ from deepgym.agents.base import provider_failed
 from deepgym.models import RunResult
 from deepgym.sandbox import error_result
 from deepgym.screen import ScreenAttempt, Task
-from deepgym.traces import AgentMeta, Trace, write_trace
+from deepgym.traces import AgentMeta, Trace, redact_trace, write_trace
 
 if TYPE_CHECKING:
     from deepgym.core import DeepGym
@@ -29,7 +29,7 @@ def ended_by(
     not started, one without steps."""
     grade = _ungraded(exc)
     if traced is not None and traced.path.is_file():
-        trace = traced.trace
+        trace, said = traced.trace, traced.redact_error(grade.output)
     else:
         trace = Trace(
             trace_id=uuid4().hex,
@@ -39,10 +39,12 @@ def ended_by(
             error=grade.output,
             finished_at=datetime.now(timezone.utc),
         )
+        trace = redact_trace(trace)
         write_trace(trace)
+        said = trace.error
     effort = meta.sampling.get('effort')
     return ScreenAttempt.from_result(
-        grade,
+        grade.model_copy(update={'output': said}),
         trace.trace_id,
         termination_reason=grade.error_type,
         effort=None if effort == 'maximum' else effort,  # Which one that is, is not known then.

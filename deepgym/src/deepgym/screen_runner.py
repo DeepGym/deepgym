@@ -103,7 +103,7 @@ def make_runner(
                     dg, env, provenance, answer, provider, prices, prompt=prompt
                 )
                 served = observed_models(agent_kind, response=answer.response)
-                reason, error, trace_id = answer.termination, answer.error, trace.trace_id
+                reason, error, trace_id = answer.termination, trace.error, trace.trace_id
             else:
                 harness = session_agent(
                     agent_kind,
@@ -131,7 +131,8 @@ def make_runner(
                 served = result.served_models or observed_models(
                     agent_kind, messages=result.messages, trace=traced.trace
                 )
-                reason, error, trace_id = result.termination_reason, result.error, traced.trace_id
+                reason, trace_id = result.termination_reason, traced.trace_id
+                error = None if result.error is None else traced.redact_error(result.error)
         except Exception as exc:
             return ended_by(exc, dg, env, meta, traced, unknown_cost)
         if effort and maximum.no_levels:
@@ -143,6 +144,7 @@ def make_runner(
         return ScreenAttempt.from_result(
             grade,
             trace_id,
+            recorded=trace.result,
             termination_reason=reason,
             error=error,
             served_models=served,

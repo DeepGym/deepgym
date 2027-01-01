@@ -14,7 +14,6 @@ from deepgym.adversarial import loaded_names, public_names
 from deepgym.agents.base import TokenPrices
 from deepgym.agents.completion import Reply, unanswered_result
 from deepgym.agents.providers import response_usage, stream_cut
-from deepgym.error_text import error_text
 from deepgym.harbor import HarborEnvironment
 from deepgym.integrations.verl import extract_code
 from deepgym.json_reading import whole_json
@@ -53,19 +52,20 @@ def single_turn_prompt(env: Environment) -> str:
     )
 
 
-def _grade_reply(dg: DeepGym, env: Environment, answer: Reply, solution: str) -> RunResult:
+def _grade_reply(
+    dg: DeepGym, env: Environment, answer: Reply, solution: str
+) -> tuple[RunResult, bool]:
     """Grade a whole answer's solution; any other reply fails or has no verdict ungraded.
 
     A grading run that raises has no verdict (see :func:`error_result`), as in
-    ``run_batch``, so the reply is still traced.
+    ``run_batch``, so the reply is still traced. The flag says that it raised.
     """
     if answer.termination != 'completed':
-        return unanswered_result(answer)
+        return unanswered_result(answer), False
     try:
-        return dg.run(env, solution)
+        return dg.run(env, solution), False
     except Exception as exc:  # noqa: BLE001 - recorded on the result as its error type
-        logger.warning('Grading %s failed: %s', env.name, error_text(exc))
-        return error_result(exc)
+        return error_result(exc), True
 
 
 def grade_and_trace(
@@ -101,7 +101,7 @@ def grade_and_trace(
     graded = answer.termination == 'completed'
     solution = extract_code(answer.text, env) if graded else ''
     began = datetime.now(timezone.utc)
-    grade = _grade_reply(dg, env, answer, solution)
+    grade, raised = _grade_reply(dg, env, answer, solution)
     if isinstance(env, HarborEnvironment) and grade.metrics and 'process_context' in grade.metrics:
         provenance = provenance.model_copy(
             update={'harbor': HarborConditions.model_validate(grade.metrics)}
@@ -137,4 +137,7 @@ def grade_and_trace(
         usage_complete=usage is not None and not stream_cut(answer.response),
         finished_at=datetime.now(timezone.utc),
     )
-    return redact_trace(trace), grade
+    trace = redact_trace(trace)
+    if raised:  # in the trace's words: they hide what the reply showed
+        logger.warning('Grading %s failed: %s', env.name, trace.result.output)
+    return trace, grade

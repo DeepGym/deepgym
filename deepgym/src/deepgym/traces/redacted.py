@@ -101,16 +101,19 @@ def redact_trajectory(
     return trajectory.model_copy(deep=True, update=update), result
 
 
-def redact_outcome(result: RunResult, error: str | None = None) -> tuple[RunResult, str | None]:
+def redact_outcome(
+    result: RunResult, error: str | None = None, scrub: Scrub | None = None
+) -> tuple[RunResult, str | None]:
     """A copy of a grade *result*, and of the *error* that came with it, for a store to keep:
-    redacted as one trace event, so a value found in either is hidden in both.
+    redacted as one trace event, so a value found in either is hidden in both. A carrying *scrub*
+    hides what it found before, too (see :func:`redacted_event`).
 
     A result that can't be read as an event (its metrics, the only free-form JSON it holds,
     nested deeper than pydantic serializes inside one, say) is redacted without its metrics,
     and a warning gives the error's type: the copy keeps its verdict and never holds what was
     not read.
     """
-    scrub = redactor(())
+    scrub = scrub or redactor(())
     try:
         record = redacted_event({'result': result, 'error': error}, scrub)
     except ValueError as exc:

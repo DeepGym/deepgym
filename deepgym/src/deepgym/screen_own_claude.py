@@ -61,7 +61,7 @@ def own_attempt(
             trace, grade = grade_and_trace(
                 dg, env, provenance, answer, 'anthropic', prices, prompt=prompt
             )
-            reason, error = answer.termination, answer.error
+            reason, error = answer.termination, trace.error
         else:
             agent = ClaudeCodeOutside(claude, model, prices, effort)
             traced = when_free(dg.trace, env, meta)
@@ -76,6 +76,7 @@ def own_attempt(
     return ScreenAttempt.from_result(
         grade,
         trace.trace_id,
+        recorded=trace.result,
         termination_reason=reason,
         error=error,
         served_models=served,

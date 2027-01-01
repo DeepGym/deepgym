@@ -7,8 +7,9 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict, Field
 
 from deepgym.models import MODEL_FAULT_ERRORS, MultiTurnEnvironment, RunResult
+from deepgym.redaction import Scrub, redactor
 from deepgym.sandbox import error_result
-from deepgym.traces.redacted import redact_error
+from deepgym.traces.redacted import redact_outcome, redacted_event
 from deepgym.who_waits import NOBODY, when_free
 
 if TYPE_CHECKING:
@@ -42,15 +43,15 @@ class StartState(BaseModel):
     """Why the task gets no model attempt, in plain words; None when the screen goes on."""
 
     @classmethod
-    def from_result(cls, result: RunResult) -> StartState:
+    def from_result(cls, result: RunResult, scrub: Scrub | None = None) -> StartState:
         """Read the grade of the untouched start state.
 
         A verifier that fails there (an error, output that does not parse, a timeout) would
         score every model attempt: once an agent acts, the reward contract makes its failure
         the agent's judged 0. A start state that passes makes every attempt a pass. Either
-        stops the task.
+        stops the task. A carrying *scrub* hides in the details what it found before, too.
         """
-        details = redact_error(result.output)
+        details = redact_outcome(result, scrub=scrub)[0].output
         judged = result.has_verdict
         return cls(
             score=result.score if judged else None,
@@ -88,13 +89,15 @@ def grade_start_state(dg: DeepGym, env: Task) -> StartState:
     single-answer task gets the empty answer (a Harbor task, the empty script). Both run on
     *dg*'s backend and are graded by the task's own verifier, as its attempts are.
     """
+    scrub = redactor((), carry=True)  # As a trace's: what the task or the setup names stays hidden.
+    redacted_event({'task': env.task}, scrub)
     if not isinstance(env, MultiTurnEnvironment):
         (result,) = dg.run_batch(env, ['']).results  # a run that raised comes back as a result
-        return StartState.from_result(result)
+        return StartState.from_result(result, scrub)
     try:
         with when_free(dg.session, env, player=NOBODY) as session:
-            session.start()
+            redacted_event({'observation': session.start()}, scrub)
             result = session.score()
     except Exception as exc:  # a failure, such as output that does not parse, has no verdict
         result = error_result(exc)
-    return StartState.from_result(result)
+    return StartState.from_result(result, scrub)

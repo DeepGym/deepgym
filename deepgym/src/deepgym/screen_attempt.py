@@ -99,6 +99,7 @@ class ScreenAttempt(BaseModel):
         result: RunResult | None,
         trace_id: str,
         *,
+        recorded: RunResult | None = None,
         termination_reason: str | None = None,
         error: str | None = None,
         requested_model: str | None = None,
@@ -115,7 +116,11 @@ class ScreenAttempt(BaseModel):
         provider failure charged to the policy (``CHARGED_PROVIDER_ERRORS``) is no miss here:
         the provider may have failed on its own, so the attempt counts as unknown. *error* is what
         the agent said of an end that scores zero: the verifier's verdict does not tell it.
+        *recorded* is *result* as the trace holds it, from which the words are taken: there they
+        also hide what the trace hid before.
         """
+        if recorded is None and result is not None:
+            recorded, _ = redact_outcome(result)
         reason = details = None
         if result is None:
             reason = (
@@ -125,7 +130,7 @@ class ScreenAttempt(BaseModel):
             )
         elif not result.has_verdict or result.error_type in CHARGED_PROVIDER_ERRORS:
             reason = result.error_type or 'verifier_error'
-            details = redact_error(result.output) or None
+            details = recorded.output or None
         elif termination_reason in ('provider_error', 'setup_error'):
             reason = termination_reason
         identity = _model_identity(requested_model, resolved_model, served_models)
@@ -140,7 +145,7 @@ class ScreenAttempt(BaseModel):
             else:
                 score, passed = result.score, result.passed
                 if not of_harbor(result):
-                    checks = redact_outcome(result)[0].cases or ()
+                    checks = recorded.cases or ()
         return cls(
             trace_id=trace_id,
             score=score,

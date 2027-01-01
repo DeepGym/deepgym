@@ -257,10 +257,10 @@ test such as "no `eval` is left" holds for an empty file as well. So the report 
 earned, and you decide whether such an answer should get it.
 
 The check is also skipped if neither answer earns anything, since that shows nothing if the tests
-never load those files. In both cases QA still asks for a shortcut of your own in
-`controls/must_zero/`. Neither answer is tried if the solution changes no such file in the work
-directory, as when it leaves data or a patch, is in another language or puts its code in another
-folder.
+never load those files. In both cases QA goes by your own wrong answers in `controls/must_zero/`. One
+of them should be a shortcut. If there are none, QA asks for one. Neither answer is tried if the
+solution changes no such file in the work directory, as when it leaves data or a patch, is in another
+language or puts its code in another folder.
 
 This takes three machines more: one runs the solution and lists the files that it changes, and the
 two answers are graded at the same time. On two tasks of ours, whose tests run for a few seconds, that

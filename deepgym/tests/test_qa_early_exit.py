@@ -300,6 +300,7 @@ def test_a_run_without_a_verdict_leaves_it_open(
     found, answers = check()
 
     assert (found.status, found.reason, answers) == ('inconclusive', 'no more sandboxes', [])
+    assert 'shortcut' not in found.details
 
 
 @pytest.mark.parametrize('bare', ['nothing', 'no verdict'])

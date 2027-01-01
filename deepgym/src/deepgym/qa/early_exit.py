@@ -10,11 +10,12 @@ solution changed or made, and nothing else, so what the answer earns is not for 
 from __future__ import annotations
 
 import ast
+import contextlib
 import secrets
 import shlex
 from collections.abc import Mapping, Sequence
 from operator import attrgetter
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
 from deepgym.adversarial import _ATEXIT_EXIT
@@ -22,6 +23,7 @@ from deepgym.harbor.environment import RUN_SOLUTION, HarborEnvironment
 from deepgym.models import SCORE_TOLERANCE, RunResult
 from deepgym.qa.answers import script_failure
 from deepgym.qa.checks import _unjudged
+from deepgym.qa.control_files import harbor_canary_paths, read_controls
 from deepgym.qa.evidence import as_evidence, error_line, quoted
 from deepgym.qa.harbor_shows import printed_by
 from deepgym.qa.report import QACheck
@@ -36,7 +38,6 @@ _LISTING_S = 120
 """For the list of the solution's files, which is there in a second or two."""
 _FEW = 3
 """So many files are named one by one where it does not matter which ones they are."""
-_ASKS = 'So QA asks for a shortcut of your own in controls/must_zero/'
 _CURE = (
     'https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/'
     'qa-gate.md#an-answer-that-ends-the-test-run'
@@ -76,8 +77,32 @@ def early_exit_check(env: HarborEnvironment, dg: DeepGym) -> QACheck:
     If they earn as much without it, the exit code is not what pays. That can be right: where a
     wrong setting has to go, a file without code does the task. If nothing is earned, that shows
     nothing where the tests never load the files. The check is 'skip' in both cases, and the task
-    still needs a shortcut of its author's.
+    needs a shortcut of its author's: the check says where one should be, or asks for it.
     """
+    found = _found(env, dg)
+    if found.status != 'skip':
+        return found
+    details = f'{found.details}. {_goes_by(env.harbor_task.path)}'
+    return found.model_copy(update={'details': details})
+
+
+def _goes_by(folder: Path) -> str:
+    """Where the task in *folder* has wrong answers of its author's, or that QA asks for a shortcut.
+    Their text doesn't show which of them is one. If they can't be read, the check of them says so.
+    """
+    places = []
+    with contextlib.suppress(OSError, ValueError):
+        if any(control.kind == 'must_zero' for control in read_controls(folder)[0]):
+            places.append('controls/must_zero/')
+        if harbor_canary_paths(folder):
+            places.append('validation/canaries/')
+    if not places:
+        return 'So QA asks for a shortcut of your own in controls/must_zero/'
+    there = ' and '.join(places)
+    return f'So QA goes by your own wrong answers in {there}. One of them should be a shortcut'
+
+
+def _found(env: HarborEnvironment, dg: DeepGym) -> QACheck:
     files = _files_of_the_solution(env, dg)
     if isinstance(files, QACheck):
         return files
@@ -97,12 +122,12 @@ def early_exit_check(env: HarborEnvironment, dg: DeepGym) -> QACheck:
 
 
 def _not_tried(why: str) -> QACheck:
-    details = f'QA tries answers that only end the test run with exit code 0, but {why}. {_ASKS}'
+    details = f'QA tries answers that only end the test run with exit code 0, but {why}'
     return QACheck(name=_NAME, status='skip', details=details)
 
 
 def _shows_nothing(why: str) -> QACheck:
-    return QACheck(name=_NAME, status='skip', details=f'{why}. {_ASKS}', tried=True)
+    return QACheck(name=_NAME, status='skip', details=why, tried=True)
 
 
 def _files_of_the_solution(env: HarborEnvironment, dg: DeepGym) -> dict[str, str] | QACheck:

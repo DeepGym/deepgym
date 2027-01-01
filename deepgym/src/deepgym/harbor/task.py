@@ -119,12 +119,7 @@ class HarborArtifact(_Table):
         if not value:
             return None
         path = PurePosixPath(value)
-        if (
-            not stays_inside(value)
-            or '\0' in value
-            or '\\' in value
-            or path.parts[0] == 'manifest.json'
-        ):
+        if not stays_inside(value) or '\\' in value or path.parts[0] == 'manifest.json':
             raise ValueError('artifact destination must name a relative collection path')
         return str(path)
 

@@ -59,6 +59,7 @@ def test_omitted_and_empty_artifacts_have_distinct_fingerprints(tmp_path: Path) 
         'artifacts=["/tests/test.sh"]',
         'artifacts=["../answer.json"]',
         'artifacts=[{source="output", destination="../outside"}]',
+        'artifacts=[{source="output", destination="out\\u0000"}]',
         'artifacts=[{source="output", service="sidecar"}]',
     ],
 )

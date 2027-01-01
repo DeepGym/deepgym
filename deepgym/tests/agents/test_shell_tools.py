@@ -227,6 +227,7 @@ def test_a_line_of_the_persons_own_files_does_not_end_the_run(
         ('write_file', {'path': 'a', 'content': 5}, 'write_file takes path and content, as text'),
         ('write_file', {'path': '/etc/x', 'content': ''}, 'write_file needs a relative path'),
         ('write_file', {'path': '../x', 'content': ''}, 'write_file needs a relative path'),
+        ('write_file', {'path': 'x\0', 'content': ''}, 'write_file needs a relative path'),
     ],
 )
 def test_a_call_that_no_tool_takes_is_refused_in_words(

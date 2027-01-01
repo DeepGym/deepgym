@@ -583,7 +583,10 @@ def parse_actions(text: str, variant: int = 0) -> list[Action]:
         data = data[variant]
     if not isinstance(data, list):
         raise ValueError('expected a JSON list of actions')
-    return [Action.model_validate(item) for item in data]
+    actions = [Action.model_validate(item) for item in data]
+    for action in actions:
+        action.check_path()
+    return actions
 
 
 def actions_text(actions: Iterable[Action]) -> str:

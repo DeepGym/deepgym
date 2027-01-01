@@ -168,9 +168,14 @@ def is_control(rel: str) -> bool:
 
 def stays_inside(path: str, kind: type[PurePath] = PurePosixPath) -> bool:
     """Whether *path*, read as a *kind* path, names something inside the folder it is
-    relative to: it is not absolute, has no drive or ``..`` part, and is not empty."""
+    relative to: it is not absolute, has no drive or ``..`` part, is not empty, and has no
+    null byte, which no file's name can have."""
     rel = kind(path)
-    return bool(rel.parts) and not rel.anchor and '..' not in rel.parts
+    return bool(rel.parts) and not rel.anchor and '..' not in rel.parts and '\0' not in path
+
+
+_INSIDE = 'a relative path without ".." or a null byte'
+"""What :func:`stays_inside` asks of a path, in words."""
 
 
 class Environment(WarnsOfUnknownFields):
@@ -212,7 +217,7 @@ class Environment(WarnsOfUnknownFields):
             raise ValueError('Either verifier_code or verifier_path must be provided')
         for name in self.support_files:
             if not stays_inside(name):
-                raise ValueError(f'support file {name!r} must be a relative path without ".."')
+                raise ValueError(f'support file {name!r} must be {_INSIDE}')
             if name in RESERVED_JUDGE_FILES:
                 raise ValueError(f'support file {name!r} would replace a judge file')
         return self
@@ -697,9 +702,20 @@ class Action(BaseModel):
             raise ValueError(f'{kind} needs content')
         if kind == 'tool' and not self.tool:
             raise ValueError('tool needs the name of a declared tool')
-        if kind == 'write_file' and not stays_inside(self.path or ''):
-            raise ValueError('write_file needs a relative path without ".."')
+        if '\0' not in (self.path or ''):
+            self.check_path()
         return self
+
+    def check_path(self) -> None:
+        """Refuse a write_file whose path names nothing inside the work directory. A session asks
+        this before it acts. An action can be made with a null byte in its path all the same, as
+        the trace of an older version may hold one and still has to be read.
+
+        Raises:
+            ValueError: In words for the agent.
+        """
+        if self.action_type == 'write_file' and not stays_inside(self.path or ''):
+            raise ValueError(f'write_file needs {_INSIDE}')
 
 
 class HarborConditions(BaseModel):
@@ -908,7 +924,7 @@ class MultiTurnEnvironment(WarnsOfUnknownFields):
         kind = PureWindowsPath if self.os == 'windows' else PurePosixPath
         for path in self.files:
             if not stays_inside(path, kind):
-                raise ValueError(f'starting file {path!r} must be a relative path without ".."')
+                raise ValueError(f'starting file {path!r} must be {_INSIDE}')
         return self
 
     @model_validator(mode='after')

@@ -214,6 +214,9 @@ _FINAL_REPLY_FILE = 'final_reply.txt'
 _BLOCKED_ERRNOS = (
     'EACCES', 'EEXIST', 'EISDIR', 'ELOOP', 'ENAMETOOLONG', 'ENOTDIR', 'ENXIO', 'EPERM',
 )  # fmt: skip
+# Linux opens no path of this many bytes (its PATH_MAX, which counts the null byte at the end). A
+# much longer one can't even be sent there: it doesn't fit on a command line.
+_PATH_MAX = 4096
 # Opens a write target without blocking on a FIFO the agent left there (ENXIO instead). Windows
 # has no such flag, and has to get as far as the message that says to use WSL.
 _WRITE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, 'O_NONBLOCK', 0)
@@ -1545,9 +1548,13 @@ class SandboxBackend:
         done as the session user, so the agent's symlinks can't redirect a root write.
 
         Raises:
-            ActionError: If the agent's own files are in the way (see ``_BLOCKED_ERRNOS``).
+            ActionError: If the path is too long or the agent's own files are in the way (see
+                ``_BLOCKED_ERRNOS``).
             SandboxError: If the write fails any other way.
         """
+        # A name that is no UTF-8, as an old starting file's can be, has half characters here.
+        if len(f'{self._workdir}/{path}'.encode('utf-8', 'surrogatepass')) >= _PATH_MAX:
+            raise ActionError(f'Failed to write {path}: File name too long')
         staged = f'{_STAGING_DIR}/{uuid4().hex}'
         self._sandbox.upload(content, staged)
         done = self._feed_agent(staged, _WRITE_AS_AGENT, f'{self._workdir}/{path}')
@@ -2051,9 +2058,9 @@ class Session:
         Raises:
             DeepGymError: If the session is not running or is closed.
             ActionError: If the action is not allowed here, names no declared tool or has
-                arguments its tool rejects, the desktop rejects it, or the agent's own files
-                are in the way of a write (the episode goes on, unless they blocked the
-                step's output file).
+                arguments its tool rejects, writes to a path that no file can have, the
+                desktop rejects it, or the agent's own files are in the way of a write (the
+                episode goes on, unless they blocked the step's output file).
             VerifierError: If the step verifier fails, gives no verdict, or times out before
                 it reads the agent's output.
             SandboxError: If the sandbox fails to apply the action, take the screenshot or
@@ -2075,6 +2082,10 @@ class Session:
                 raise ActionError('CLI actions can only be executed through Session.run_cli')
             if timeout is not None and self._env.desktop and not self._desktop_deadlines:
                 raise ActionError('Desktop deadline overrides need a backend that takes them')
+            try:
+                action.check_path()
+            except ValueError as exc:
+                raise ActionError(str(exc)) from exc
             call = self._tool_call(action) if action.action_type == 'tool' else None
 
             self._step += 1

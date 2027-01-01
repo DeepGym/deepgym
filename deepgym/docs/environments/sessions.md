@@ -284,8 +284,8 @@ print(json.dumps({'score': float(ok), 'passed': ok}))
   gives no verdict, after reading it is a judged 0 with `solution_error` (unless the
   agent's code failed to launch), and so is a timeout whose output was lost. For one that is
   killed, `metrics['verifier_exit_code']` holds its exit code.
-- A rejected action (not allowed, or the agent's own files in the way of a `write_file`)
-  raises `ActionError` and the episode goes on.
+- A rejected action (not allowed, a `write_file` to a path that no file can have, or the
+  agent's own files in its way) raises `ActionError` and the episode goes on.
 - `run_episode` returns the result a failed step fixed instead of raising.
 - A sandbox that dies under the final verifier scores 0 (`policy_sandbox_failure`) once the
   agent has acted.

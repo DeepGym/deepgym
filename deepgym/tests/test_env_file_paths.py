@@ -10,7 +10,10 @@ from pydantic import ValidationError
 from deepgym import ComputerUseEnvironment, DeepGym, Environment, MultiTurnEnvironment
 from deepgym.api.schemas import CreateSessionRequest
 
-REFUSED = ['/notes.txt', '../notes.txt', 'data/../../notes.txt', 'data/../notes.txt', '..', '.', '']
+REFUSED = [
+    *('/notes.txt', '../notes.txt', 'data/../../notes.txt', 'data/../notes.txt'),
+    *('..', '.', '', 'notes\0.txt'),
+]
 """Refused on every system: absolute, with a ``..`` part, or naming no file."""
 
 REFUSED_ON_WINDOWS = [

@@ -149,30 +149,28 @@ def test_a_lack_of_memory_there_stays_a_judged_0(
     assert f'{_MARKED}MemoryError: full' in log
 
 
-def _cannot_run(backend: LocalBackend, command: str, *args: object) -> None:
-    raise OSError(24, 'Too many open files')
-
-
 @pytest.mark.parametrize(
-    ('action', 'kind'),
+    ('action', 'call', 'error'),
     [
-        (Action(action_type='write_file', path='a\0.txt', content='a'), 'ValueError'),
-        (_WRITES, 'OSError'),
+        (Action(action_type='write_file', path='a', content='a'), 'write_file', ValueError('odd')),
+        (_WRITES, 'exec', OSError(24, 'Too many open files')),
     ],
     ids=['a text it holds', 'a call into the sandbox'],
 )
 def test_an_error_with_the_agents_work_in_hand_stays_its_0_and_is_named(
-    monkeypatch: pytest.MonkeyPatch, action: Action, kind: str
+    monkeypatch: pytest.MonkeyPatch, action: Action, call: str, error: Exception
 ) -> None:
+    def fail(*args: object) -> None:
+        raise error
+
+    kind = type(error).__name__
     with DeepGym(mode='local').session(_ENV) as session:
         session.start()
-        if action is _WRITES:
-            monkeypatch.setattr(LocalBackend, 'exec', _cannot_run)
-        with pytest.raises(Exception, match=r'.') as raised:
+        monkeypatch.setattr(LocalBackend, call, fail)
+        with pytest.raises(type(error)):
             session.step(action)
         result = session.score()
 
-    assert type(raised.value).__name__ == kind
     assert (result.score, result.has_verdict) == (0.0, True)
     assert (result.error_type, result.metrics) == ('policy_sandbox_failure', {'failure_kind': kind})
 

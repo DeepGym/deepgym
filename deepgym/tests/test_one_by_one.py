@@ -137,9 +137,13 @@ def test_one_that_is_forked_just_as_the_file_is_open_holds_nobody_back() -> None
     _run("""
 goes_on, begins = os.pipe()
 
+def goes_in_when_told():  # At its own pace, is_held() could find it inside.
+    os.close(begins)  # So it ends with its parent.
+    os._exit(not (os.read(goes_on, 1) and goes_in()))
+
 def opens(*args, real=open, **options):
     file, runtime.open = real(*args, **options), real
-    children.append(forks(lambda: os.read(goes_on, 1)))
+    children.append(os.fork() or goes_in_when_told())
     return file
 
 children, runtime.open = [], opens

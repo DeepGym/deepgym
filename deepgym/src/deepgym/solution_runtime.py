@@ -2587,11 +2587,12 @@ def _spent() -> bool:
 
 
 def _session_workspace() -> str | None:
-    """A session verifier works inside the agent's directory; a single-turn judge does not."""
+    """A session verifier works inside the agent's directory; a single-turn judge does not, and
+    neither does one whose working folder was removed."""
     workspace = _TOLD.get('DEEPGYM_POLICY_DIR', '').partition(os.pathsep)[0]
-    if workspace:
+    if workspace and (here := _ask(os.getcwd)):
         root = os.path.realpath(workspace)
-        if os.path.commonpath((os.getcwd(), root)) == root:
+        if os.path.commonpath((here, root)) == root:
             return workspace
     return None
 

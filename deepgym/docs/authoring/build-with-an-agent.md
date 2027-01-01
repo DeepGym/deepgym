@@ -280,8 +280,17 @@ The build tries the image before the agent starts. It writes the name into the f
 `deepgym run`, `deepgym check` and `deepgym qa` take it from there. Without `--mode`, `check` and
 `qa` run the gym on your own machine, where its packages may be missing.
 
-To build with `--mode modal`, name an image in a registry, and with `--mode e2b` the id of a
-template that has the packages. What else an image needs is under
+With E2B (`pip install 'deepgym[e2b]'` and your key in `E2B_API_KEY`), make a template instead, out of
+a folder that holds `gym.Dockerfile` under the name `Dockerfile` and the file that lists your packages.
+The second command makes it and prints its id, which `--image` takes:
+
+```sh
+mkdir -p ../my-packages && cp pyproject.toml ../my-packages && cp gym.Dockerfile ../my-packages/Dockerfile
+python -c "from pathlib import Path; from deepgym.sandboxes import build_image; print(build_image('e2b', Path('../my-packages')))"
+deepgym build . --agent claude --mode e2b --image ID
+```
+
+To build with `--mode modal`, name an image in a registry. What else an image needs is under
 [Per-environment images](../sandboxes.md#per-environment-images).
 
 To use one image for every Docker build of a shell, set `DEEPGYM_CONTAINER_IMAGE`: it is the

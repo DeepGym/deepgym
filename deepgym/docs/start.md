@@ -12,7 +12,7 @@ On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there.
   It writes a gym from one real fix, on its own: the bug as the task, the code as it was before, a
   grader, and wrong answers that must fail. That mostly takes 10 to 40 minutes; one build took us 76.
   Needs Docker running, or E2B as in "Without Docker" below, and Claude Code with an API key or signed
-  in (on Linux its sandbox needs `bubblewrap` and `socat`). Read next: [packages that your code
+  in (on Linux its sandbox needs `bubblewrap` and `socat`). Read first: [packages that your code
   needs][packages], and how to [choose the bug][request].
 - **Records, rules and past decisions:** `deepgym build ./records --agent claude --headless`\
   Put into the folder the records, such as CSV files, the rules as text, and what people decided, with
@@ -38,7 +38,8 @@ On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there.
 `./my_gym` stands for the folder that the build names at its end.
 
 1. **Build it:** `deepgym build ./repo --agent claude --headless`\
-   Needs Claude Code or Codex, and Docker, or E2B as in "Without Docker" below.
+   Needs Claude Code or Codex, and Docker, or E2B as in "Without Docker" below. If your code imports
+   packages, first [put them where the gym will run][packages], or the build fails.
 2. **Write wrong answers into `./mine`, before you open `verifier.py` or `controls/`.**\
    Needs only the gym's `task.md` and `repo/`. The next paragraph says how. Or let Claude Code write
    them in ten minutes to an hour, and QA does step 3 with them:

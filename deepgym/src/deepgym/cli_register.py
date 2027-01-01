@@ -6,6 +6,7 @@ import argparse
 import shlex
 from pathlib import Path
 
+from deepgym.cli_running import tell
 from deepgym.registry import (
     entry_fields,
     load_environment_dir,
@@ -49,6 +50,7 @@ def run(args: argparse.Namespace) -> None:
     register_benchmark(args.benchmark, folders, fields, replace=False)
     for folder in folders:
         print(f'Registered {args.benchmark}/{folder.name}')
+    tell(f'To see {"it" if len(folders) == 1 else "them"} in the DeepGym UI: deepgym console')
     if unlisted := unlisted_folders(args.benchmark):
         print(f'{args.benchmark} also links gyms that are not listed. To list them again:')
         print(shlex.join(['deepgym', 'register', '--as', args.benchmark, *map(str, unlisted)]))

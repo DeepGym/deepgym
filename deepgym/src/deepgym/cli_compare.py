@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import shlex
 import sys
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -28,6 +29,8 @@ _LEFT_OUT = {
     'only_b': 'only in B',
 }
 """Why the tasks in each of these fields of a report are not compared."""
+_SECOND = 'OTHER.jsonl'
+"""What a screen calls the report of the next model, to be compared with its own."""
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -71,6 +74,37 @@ def run(args: argparse.Namespace) -> None:
             )
     if not report.compared:
         sys.exit(2)
+
+
+def how_to_compare(report: Path, rows: Sequence[dict]) -> str:
+    """Say how to set another model beside the one whose screen wrote *report*, or that it made too
+    few attempts at its tasks *rows* for that. The screen of that other model only says how the two
+    are compared, which tells whether both together are too few."""
+    # Whoever did as the first one's screen says has named it so. Some disks ignore letter case.
+    if report.name.casefold() == _SECOND.casefold():
+        compare = shlex.join(['deepgym', 'compare', 'FIRST.jsonl', str(report)])
+        return f'To compare it with the first one: {compare}'
+    verdicts = [row['valid'] for row in rows if row['valid']]
+    if fewest := _too_few([(count, count) for count in verdicts]):
+        needed = f'screen both with --attempts {fewest} or more'
+        if any(row['no_verdict'] for row in rows):  # The attempts may have been enough.
+            each = ' at each task' if len(verdicts) > 1 else ''
+            needed = f'both need at least {fewest} attempts with a verdict{each}'
+        few = 'with so few as here, any difference may be chance'
+        return f'To compare another model, {needed}: {few}.'
+    compare = shlex.join(['deepgym', 'compare', str(report), _SECOND])
+    return (
+        f'To compare another model, run the same command with it and --out {_SECOND}. '
+        f'Then: {compare}'
+    )
+
+
+def _too_few(attempts: Sequence[tuple[int, int]]) -> int | None:
+    """How many attempts each side needs at each task at least, if the *attempts* of both, a pair
+    for each task, are too few for any other answer than that a difference may be chance."""
+    from deepgym.compare import fewest_attempts, surest_p_value
+
+    return fewest_attempts(len(attempts), CHANCE) if surest_p_value(attempts) >= CHANCE else None
 
 
 def _lines(
@@ -190,17 +224,13 @@ def _solved(report: CompareReport, tasks: Sequence[TaskComparison]) -> tuple[str
 
 def _answers(report: CompareReport, a: str, b: str) -> Iterator[str]:
     """The numbers, each below the question that it answers."""
-    from deepgym.compare import surest_p_value
-
     p, gain = report.significance.p_value, report.gains[1].mean
     if not _level(gain) or p < 1:  # else there is no difference to explain
         times = 'fewer than 1' if p < 0.01 else f'{p * 100:.0f}'
-        few = ' With so few attempts the answer is always "It may": take more.'
         yield 'Could that be chance?'
         yield (
             f'  {"It may" if p >= CHANCE else "Unlikely"}. Two equally good models would differ at '
-            f'least this much in {times} of 100 such comparisons (p = {p:.3g}).'
-            f'{few if surest_p_value(report) >= CHANCE else ""}'
+            f'least this much in {times} of 100 such comparisons (p = {p:.3g}).{_for_more(report)}'
         )
     worst, best = _worst_and_best(report)
     ahead = a if gain < 0 else b
@@ -218,6 +248,18 @@ def _answers(report: CompareReport, a: str, b: str) -> Iterator[str]:
             f'points better on average (95% interval).{here}'
         )
     yield 'Tasks are paired by their name, or by their content if only the name differs.'
+
+
+def _for_more(report: CompareReport) -> str:
+    """The advice to take more attempts, if no result of so few could be surer, else nothing."""
+    made = [(row.a.attempts, row.b.attempts) for row in report.tasks if row.status == 'compared']
+    if not (fewest := _too_few(made)):
+        return ''
+    each = '' if len(made) == 1 else ' at each task'
+    return (
+        ' With so few attempts the answer is always "It may": take at least '
+        f'{fewest} with each model{each}.'
+    )
 
 
 def _worst_and_best(report: CompareReport) -> tuple[float, float]:

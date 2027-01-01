@@ -860,7 +860,7 @@ def _cmd_audit(args: argparse.Namespace) -> None:
 def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym import cli_answers, cli_marks, cli_sets
     from deepgym.cli_next_steps import next_steps, refuse_single_answers
-    from deepgym.cli_running import Running
+    from deepgym.cli_running import Running, tell
     from deepgym.core import DeepGym
     from deepgym.factory.approval import approve, content_hashes, missing_evidence, snapshot
     from deepgym.factory.check import lint_env
@@ -981,6 +981,8 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             with _at_fault(DeepGymError):  # It may hold no link, say.
                 targets = [stack.enter_context(snapshot(folder))]
                 tested = content_hashes(targets[0])
+        if not whole_sets:
+            tell('Running the checks. That can take many minutes.')
         reports, saved, cases, asked = [], [], [], []
         for target, origin in zip(targets, named):
             asking = QAClient(dg)

@@ -265,7 +265,8 @@ def check_delivered(build: Opened, name: str, gate: Callable[[Path], QAReport]) 
     log = build.log
     try:
         delivered = deliver(build.workspace, name)
-        print(f'Gym: {delivered}', flush=True)
+        now = f'DeepGym checks it now, with --mode {log.record.mode}. That can take many minutes.'
+        print(f'Gym: {delivered}\n{now}', flush=True)
         log.update(gym_path=str(delivered))
         report = gate(delivered)
     except GateNotRunError as exc:

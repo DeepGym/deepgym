@@ -408,25 +408,28 @@ def test_two_models_that_finished_no_answer_are_no_draw(
 
 
 @pytest.mark.parametrize(
-    ('a', 'b', 'tasks', 'few'),
+    ('a', 'b', 'tasks', 'needed'),
     [
-        (3, 3, 1, True),
-        (4, 4, 1, False),
-        (2, 2, 2, True),
-        (3, 3, 2, False),
-        (39, 1, 1, True),  # a p-value of 0.05
-        (1, 40, 1, False),
+        (3, 3, 1, '4 with each model'),
+        (4, 4, 1, None),
+        (2, 2, 2, '3 with each model at each task'),
+        (3, 3, 2, None),
+        (1, 1, 5, '2 with each model at each task'),
+        (1, 1, 6, None),
+        (39, 1, 1, '4 with each model'),  # a p-value of 0.05
+        (1, 40, 1, None),
     ],
 )
 def test_it_says_when_no_result_could_be_sure(
-    a: int, b: int, tasks: int, few: bool, said: Said
+    a: int, b: int, tasks: int, needed: str | None, said: Said
 ) -> None:
     none, every = _tasks(*[(0, a)] * tasks), _tasks(*[(b, b)] * tasks)
     one = _screen('small', {**none, 'edited': (0, 9)})
     Path(one).write_text(Path(one).read_text().replace('hash of edited', 'another'))
     _, out, _ = said('compare', one, _screen('large', {**every, 'edited': (9, 9)}))
-    more = '). With so few attempts the answer is always "It may": take more.\n'
-    assert ('  It may. ' in out) == (more in out) == few
+    more = f'). With so few attempts the answer is always "It may": take at least {needed}.\n'
+    few = needed is not None
+    assert ('  It may. ' in out) == ('With so few' in out) == (more in out) == few
 
 
 def test_a_gym_without_a_hash_is_paired_by_its_name_only() -> None:

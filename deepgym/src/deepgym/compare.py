@@ -21,6 +21,7 @@ import re
 import statistics
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
+from itertools import count
 from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -451,16 +452,17 @@ def _significance(pairs: Sequence[tuple[TaskSide, TaskSide]]) -> Significance:
     )
 
 
-def surest_p_value(report: CompareReport) -> float:
-    """The p-value that the compared tasks of *report* would give if one side had solved every
-    attempt and the other none: two of all the ways to deal the attempts between the sides. So
-    many attempts allow no surer result."""
-    ways = math.prod(
-        math.comb(row.a.attempts + row.b.attempts, row.a.attempts)
-        for row in report.tasks
-        if row.status == 'compared'
-    )
-    return 2 / ways
+def surest_p_value(attempts: Iterable[tuple[int, int]]) -> float:
+    """The p-value of a comparison in which one side solved every attempt and the other none: two
+    of all the ways to deal the *attempts* of both at each task between them. So many attempts
+    allow no surer result."""
+    return 2 / math.prod(math.comb(a + b, a) for a, b in attempts)
+
+
+def fewest_attempts(tasks: int, p_value: float) -> int:
+    """How many attempts each side needs at each of *tasks*, one or more, before any result can be
+    surer than *p_value*. Most results need more."""
+    return next(n for n in count(1) if surest_p_value([(n, n)] * tasks) < p_value)
 
 
 _NEGLIGIBLE = 1e-300

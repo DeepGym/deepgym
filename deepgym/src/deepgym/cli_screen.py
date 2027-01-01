@@ -7,11 +7,13 @@ import json
 import sys
 import time
 from collections.abc import Collection
-from contextlib import ExitStack, suppress
+from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from deepgym.cli_compare import how_to_compare
+from deepgym.cli_running import tell
 from deepgym.sandboxes import PROVIDERS
 from deepgym.screen_table import (
     attempt_line,
@@ -124,13 +126,6 @@ def _list_prices(path: Path, models: Collection[str]) -> dict[str, TokenPrices]:
     if missing := [model for model in models if model not in listed]:
         raise ValueError(f'{path} lists no prices for {", ".join(missing)}')
     return {model: listed[model] for model in models}
-
-
-def _tell(line: str) -> None:
-    """Show *line* to whoever waits at a terminal. One that is gone costs no attempt."""
-    with suppress(OSError):
-        if sys.stderr is not None and sys.stderr.isatty():
-            print(line, file=sys.stderr)
 
 
 def run(args: argparse.Namespace) -> None:
@@ -265,13 +260,13 @@ def run(args: argparse.Namespace) -> None:
             began = time.monotonic()
             attempt = runners[model](task, model, number)
             if len(tasks) == 1:  # Of several, each gets a line of its own.
-                _tell(attempt_line(attempt, model, number, attempts, time.monotonic() - began))
+                tell(attempt_line(attempt, model, number, attempts, time.monotonic() - began))
             return attempt
 
         print(json.dumps(header, allow_nan=False), file=report, flush=True)
         for name, settings in harbor.items():
             print(name, *(f'  {line}' for line in settings.lines()), sep='\n')
-        _tell(start_line(tasks, models, attempts, args.gate))
+        tell(start_line(tasks, models, attempts, args.gate))
         try:
             screen_batch(
                 tasks,
@@ -299,3 +294,6 @@ def run(args: argparse.Namespace) -> None:
                 print(line, file=sys.stderr)
     if all(attempt['score'] is None for row in rows for attempt in row['attempts']):
         sys.exit(2)  # nothing was measured
+    tell(f'To see the runs, start deepgym console. Their report: {args.out}')
+    if not args.gate:  # That one stops at a high reward, so compare refuses its report.
+        tell(how_to_compare(args.out, rows))

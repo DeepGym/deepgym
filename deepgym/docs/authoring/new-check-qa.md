@@ -301,8 +301,9 @@ print(result.score)   # 1.0
 
 To see it in the DeepGym UI and in `deepgym list`, register the folder: `deepgym register
 ./my_gym` lists it as `local/my_gym` (`--as NAME` for `NAME/my_gym`). The folder is
-linked, not copied, so later edits show at once; `deepgym register --remove local/my_gym`
-takes it out again and leaves the folder alone.
+linked, not copied, so later edits show at once, but for its difficulty, domain and tags: after a
+change of those, register it once more. `deepgym register --remove local/my_gym` takes it out again
+and leaves the folder alone.
 
 To ship it with the package, add the folder under `src/deepgym/envs/` and an entry in
 `src/deepgym/envs/registry.json`; see the

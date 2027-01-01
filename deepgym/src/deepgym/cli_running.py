@@ -1,9 +1,11 @@
-"""Say what a command waits for, so that nobody takes a long wait for a hang."""
+"""Say what a command waits for, so that nobody takes a long wait for a hang, and tell whoever is at
+a terminal what comes next."""
 
 from __future__ import annotations
 
 import os
 import shutil
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -13,6 +15,13 @@ from typing import TextIO
 from unicodedata import east_asian_width
 
 from deepgym.case_text import written_out
+
+
+def tell(line: str) -> None:
+    """Show *line* to whoever waits at a terminal. One that is gone costs the command nothing."""
+    with suppress(OSError):
+        if sys.stderr is not None and sys.stderr.isatty():
+            print(line, file=sys.stderr)
 
 
 class Running:

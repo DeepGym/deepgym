@@ -33,6 +33,7 @@ from deepgym.factory.builder_start import (
     wait_for_enter,
 )
 from deepgym.factory.builder_steps import check_delivered, opened, run_agent
+from deepgym.factory.builder_told import Told
 from deepgym.factory.builder_workspace import check_out
 from deepgym.factory.host_cli import host_cli
 from deepgym.factory.node_check import check_node
@@ -125,12 +126,15 @@ def repair(
             unsafe_local_qa=unsafe_local_qa,
             repair=True,
         ) as new:
-            lay_out(was, before.holes, new.workspace)
+            lay_out(was, before.holes, before.listed, new.workspace)
             note = gym.parent.parent / 'SOURCE.md'
             if gym.parent.name == 'envs' and note.is_file():
                 shutil.copyfile(note, new.workspace / note.name)  # It goes on with the new gym.
             gate = functools.partial(gate_repair, before, dg=client)
             checks = Checks(mode)
+
+            def for_agent(made: Path, source_note: Path) -> QAReport:
+                return gate(made, for_agent=True, runs=checks.asked)
 
             def check(made: Path, runs: Reporter) -> QAReport:
                 bring(made, before.marks)
@@ -145,7 +149,7 @@ def repair(
                     new.workspace,
                     mode,
                     unsafe_local_qa=unsafe_local_qa,
-                    gate=lambda made, source_note: gate(made, for_agent=True, runs=checks.asked),
+                    gate=Told(for_agent, mode) if headless else for_agent,
                 ),
             )
             new.log.update(gym=gym.name)

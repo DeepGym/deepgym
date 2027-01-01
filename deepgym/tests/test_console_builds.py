@@ -54,6 +54,16 @@ def test_list_is_newest_first_with_a_count_per_status(tmp_path: Path) -> None:
     assert ([build['id'] for build in second['builds']], second['total']) == ([crashed.id], 3)
 
 
+def test_a_repair_has_the_name_of_its_gym_from_the_start(tmp_path: Path) -> None:
+    for source, repair in (('/envs/ledger', True), ('/src/repo', False)):
+        BuildLog.start(a_record(source=source, repair=repair), redactor(()))
+    page = make_client(tmp_path).get('/api/builds').json()
+    assert {build['source']: build['gym'] for build in page['builds']} == {
+        '/envs/ledger': 'ledger',
+        '/src/repo': None,
+    }
+
+
 @pytest.mark.parametrize(
     'query',
     ['status=finished', 'offset=-1', 'limit=0', 'limit=many', 'stauts=running', 'limit=1&limit=2'],

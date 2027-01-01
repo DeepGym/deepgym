@@ -30,6 +30,13 @@ from deepgym.registry import listed_support_files, support_file_paths
 HOLES = 'HOLES.md'
 """The file at the top of the workspace that says what to repair. ``holes/`` beside it has the
 inputs, by number."""
+_BEFORE = 'BEFORE.txt'
+"""The file beside it that lists the cases that each answer failed before the repair."""
+_CHECKED = f"""# What each answer gets now
+
+DeepGym has just graded every answer with exactly these files. `{_BEFORE}` lists the cases that
+each one failed, and why, in the form in which `deepgym qa` lists them after your repair. So you
+need no `deepgym qa` before you change something."""
 _ITS_OWN = ('support_files', 'timeout', 'case_timeout')
 """What a repair may change in metadata.json: the verifier's helpers and its time."""
 _MENDED = ('verifier.py', EQUIVALENT_FILE)
@@ -63,10 +70,11 @@ class Hole:
         return written_out(self.shown.in_short)
 
 
-def lay_out(gym: Path, holes: Sequence[Hole], workspace: Path) -> None:
+def lay_out(gym: Path, holes: Sequence[Hole], listed: str, workspace: Path) -> None:
     """Write into *workspace* what the agent gets: a copy of *gym* under ``envs/``, without the
-    answers that are held back, and what is known of each of its *holes*. What is hidden at the top
-    of the gym, such as an ``.env`` with keys, is no part of one either."""
+    answers that are held back, what is known of each of its *holes*, and the cases that its answers
+    failed, as *listed*. What is hidden at the top of the gym, such as an ``.env`` with keys, is no
+    part of one either."""
     copy = workspace / 'envs' / gym.name
     shutil.copytree(gym, copy)
     held = [hole.control.answer for hole in holes if hole.held_back]
@@ -90,6 +98,9 @@ def lay_out(gym: Path, holes: Sequence[Hole], workspace: Path) -> None:
             shown = f'holes/{number}.py'
             (workspace / shown).write_text(hole.control.input, encoding='utf-8')
         told.append('\n'.join(_told(number, shown, hole)))
+    if listed:
+        (workspace / _BEFORE).write_text(listed, encoding='utf-8')
+        told.append(_CHECKED)
     (workspace / HOLES).write_text('\n\n'.join(told) + '\n', encoding='utf-8')
 
 

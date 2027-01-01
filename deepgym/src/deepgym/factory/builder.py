@@ -33,6 +33,7 @@ from deepgym.factory.builder_start import (
     wait_for_enter,
 )
 from deepgym.factory.builder_steps import Opened, check_delivered, opened, run_agent
+from deepgym.factory.builder_told import Told
 from deepgym.factory.builder_workspace import (
     SeveralGymsError,
     check_out,
@@ -187,6 +188,7 @@ def author_gym(build: Opened, limits: str) -> None:
     fix = repo is not None or github_repository(source) is not None
     checks = Checks(mode)
     gate = partial(gate_build, mode=mode, fix=fix, repo=repo, image=image)
+    for_agent = partial(gate, runs=checks.asked)
     last_words = run_agent(
         build,
         lambda history: launch_prompt(
@@ -204,7 +206,7 @@ def author_gym(build: Opened, limits: str) -> None:
             build.workspace,
             mode,
             unsafe_local_qa=asked.unsafe_local_qa,
-            gate=partial(gate, runs=checks.asked),
+            gate=Told(for_agent, mode) if asked.headless else for_agent,
         ),
     )
     if image:

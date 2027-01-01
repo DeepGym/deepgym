@@ -41,7 +41,7 @@ def gym_of_a_repair(gym: Path) -> Path:
 def _taken(gym: Path, tmp_path: Path, changes: dict[str, str | None]) -> tuple[list[str], set[str]]:
     """What is refused of an agent's *changes*, None for a file that it deletes, and which files are
     different in the repaired gym, ``tmp_path / 'made'``."""
-    lay_out(gym, [], tmp_path / 'work')
+    lay_out(gym, [], '', tmp_path / 'work')
     made = tmp_path / 'made'
     shutil.move(tmp_path / 'work/envs/halves', made)
     for name, text in changes.items():
@@ -70,7 +70,7 @@ def test_the_agent_gets_the_fix_also_if_an_answer_that_it_does_not_get_is_half_o
     ran = {'output': '', 'stderr': '', 'exit_code': 0, 'execution_time_ms': 1.0, 'sandbox_id': ''}
     full = RunResult(score=1.0, passed=True, **ran)
 
-    lay_out(gym, [Hole(control, full, Said(), None)], tmp_path / 'work')
+    lay_out(gym, [Hole(control, full, Said(), None)], '', tmp_path / 'work')
 
     copy = tmp_path / 'work/envs/halves'
     assert (copy / 'reference_solution.diff').read_text() == fix.read_text()

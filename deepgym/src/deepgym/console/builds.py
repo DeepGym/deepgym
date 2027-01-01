@@ -55,7 +55,10 @@ def _build_or_404(directory: Path, build_id: str) -> BuildRecord:
 
 
 def _summary(record: BuildRecord) -> BuildSummary:
-    return BuildSummary.model_validate(record, from_attributes=True)
+    summary = BuildSummary.model_validate(record, from_attributes=True)
+    if record.repair and not summary.gym:  # A repair has its gym from the start.
+        summary.gym = Path(record.source).name
+    return summary
 
 
 def _gate(record: BuildRecord) -> BuildGate | None:

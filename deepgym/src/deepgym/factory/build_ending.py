@@ -87,11 +87,11 @@ def ending(record: BuildRecord) -> str:
             f'details above).{kept}Next: {follows}'
         )
     if session_code and record.mode != mode:
-        why, first = 'A multi-turn gym whose solver writes code needs --mode e2b.', ''
+        because, first = 'A multi-turn gym whose solver writes code needs --mode e2b.', ''
     else:
-        why = _why(stopped)
+        because = why(stopped)
         first = _FIRST.get(stopped.name, '')
-    return f'Gate inconclusive: {report.environment}. {why}{kept}Next: {first}{qa}'
+    return f'Gate inconclusive: {report.environment}. {because}{kept}Next: {first}{qa}'
 
 
 def go_on_command(record: BuildRecord, directory: Path | None = None) -> str:
@@ -230,11 +230,11 @@ def _grades_session_code(gym: str) -> bool:
     return env is not None and coding_episode(env)
 
 
-def _why(check: QACheck) -> str:
-    """Why the *check* could not decide, as a sentence, which needs no name of a check if it says
-    what to do."""
-    why = f'{(check.reason or first_line(check.details)).rstrip(".")}.'
-    return why[0].upper() + why[1:] if check.name in _FIRST else f'{check.name}: {why}'
+def why(check: QACheck) -> str:
+    """Why the *check* failed or could not decide, as a sentence, which needs no name of a check if
+    it says what to do."""
+    said = f'{(check.reason or first_line(check.details)).rstrip(".")}.'
+    return said[0].upper() + said[1:] if check.name in _FIRST else f'{check.name}: {said}'
 
 
 def qa_command(gym: str, mode: str) -> str:

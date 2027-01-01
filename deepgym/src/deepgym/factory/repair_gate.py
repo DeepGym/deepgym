@@ -31,6 +31,7 @@ from deepgym.qa.answers import failure, to_settle
 from deepgym.qa.checks import solved
 from deepgym.qa.control_files import Control, input_beside, read_controls
 from deepgym.qa.evidence import sandbox_failed
+from deepgym.qa.failed_cases import failed_cases
 from deepgym.qa.marks import UNSTEADY, Known, Marks, change, cost, known_answers, mark, marks
 from deepgym.qa.outage import QAClient
 from deepgym.qa.reach import wrong_place
@@ -58,6 +59,8 @@ class Before:
     """What each of them got."""
     refused: tuple[QACheck, ...]
     """What ``deepgym check`` has against it already, which its verifier cannot change."""
+    listed: str
+    """The cases that each answer failed, for the agent."""
 
 
 def look(gym: Path, folders: Sequence[Path], dg: DeepGym) -> Before:
@@ -109,16 +112,33 @@ def look(gym: Path, folders: Sequence[Path], dg: DeepGym) -> Before:
     with qa_backend():
         shown = compare(env, client, asked, {})
     known = known_answers(answers, controls)
+    holes = [Hole(c, runs[c.label], said.get(c.answer, Said()), shown.get(c.label)) for c in found]
+    held = {hole.control.answer for hole in holes if hole.held_back}
+    left_out = {control.label for control in controls if control.answer in held}
+    left_out |= {answer.name for answer in answers if answer.text in held}
     return Before(
         gym=gym,
-        holes=tuple(
-            Hole(c, runs[c.label], said.get(c.answer, Said()), shown.get(c.label)) for c in found
-        ),
+        holes=tuple(holes),
         answers=tuple(folders),
         known=tuple(known),
         marks=marks(report, grading_files(gym), known),
         refused=tuple(check for check in static_checks(gym) if check.status == 'fail'),
+        listed=_listed(report, left_out),
     )
+
+
+def _listed(report: QAReport, left_out: Container[str]) -> str:
+    """The cases that each answer failed by the *report*, without the answers *left_out*, which the
+    agent does not get: the verifier gave them full marks, and what it said can repeat them."""
+    checks = [
+        check.model_copy(
+            update={
+                'graded': {name: run for name, run in check.graded.items() if name not in left_out}
+            }
+        )
+        for check in report.checks
+    ]
+    return failed_cases(report.model_copy(update={'checks': checks}))
 
 
 def _is_settled(control: Control, task: str) -> bool:

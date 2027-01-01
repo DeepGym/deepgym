@@ -44,7 +44,8 @@ class QA:
         if isinstance(end, Exception):
             raise end
         found = dict.fromkeys(_CHECKS, 'pass') | end
-        checks = [QACheck(name=name, status=status, details='') for name, status in found.items()]
+        said = 'What it says.'
+        checks = [QACheck(name=name, status=end, details=said) for name, end in found.items()]
         return QAReport.from_run(gym.name, checks)
 
 

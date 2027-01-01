@@ -38,6 +38,34 @@ def test_the_agent_gets_the_input_and_never_the_answer(gym: Path, hole: str, age
     assert 'Bash' in settings['permissions']['allow']  # Any command runs without a question.
 
 
+def test_it_gets_the_cases_that_each_answer_failed_before_in_the_form_of_its_own_qa(
+    gym: Path, hole: str, agent: Agent
+) -> None:
+    """Those of the answers that it does not get are left out: they have full marks."""
+    repaired(gym)
+
+    saw = agent.saw()
+    told, before = saw.files['HOLES.md'], saw.files['BEFORE.txt']
+    assert 'with exactly these files. `BEFORE.txt` lists the cases that\neach one failed' in told
+    assert before.splitlines()[0] == saw.cases.splitlines()[0]
+    assert '\nmust_zero/double.diff: score 0, 1 of 1 cases failed\n- four: 8\n' in before
+    assert '\nmine/caught.diff: score 0, 1 of 1 cases failed\n- four: 4\n' in before
+    assert hole in saw.cases and 'two' not in before
+
+
+def test_if_no_answer_failed_a_case_there_is_no_list(
+    gym: Path, tmp_path: Path, agent: Agent
+) -> None:
+    (gym / 'verifier.py').write_text(verifier().replace('passed = got == want', 'passed = True #'))
+    answered(gym, tmp_path / 'mine')
+    settled(gym, 'caught')
+
+    repaired(gym)
+
+    files = agent.saw().files
+    assert 'BEFORE.txt' not in files and 'BEFORE.txt' not in files['HOLES.md']
+
+
 @pytest.mark.parametrize(
     'tells',
     [
@@ -115,6 +143,7 @@ def test_an_answer_that_has_to_get_one_score_is_left_to_the_last_check(
 
     assert repaired(gym) == 0
 
+    assert control not in agent.saw().files['BEFORE.txt']
     asked, left = agent.saw().asked, f'Not run here, as you do not get it: {control}.diff. The '
     assert 'repair: holes closed: 1. New cases: 3. Right' in asked
     assert f'{left}last check does, and it must score {wanted}\n' in asked

@@ -22,7 +22,7 @@ class BuildSummary(BaseModel):
     status: BuildStatus
     gym: str | None
     """The folder name under ``envs/``, once the agent has exited and left exactly one,
-    redacted as the record keeps it."""
+    redacted as the record keeps it. A repair has it from the start."""
     started_at: datetime
     finished_at: datetime | None
     """None while the build runs, and for one that was stopped without a chance to write it."""

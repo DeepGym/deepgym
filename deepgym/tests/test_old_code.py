@@ -404,20 +404,31 @@ def channel(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return opened
 
 
+@pytest.fixture
+def gate(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """What checks the gym of a build, for the builder and for its agent."""
+    gate = Mock(return_value=a_report('pass'))
+    monkeypatch.setattr('deepgym.factory.builder.gate_build', gate)
+    return gate
+
+
 @pytest.mark.usefixtures('bare_host', 'builds_dir')
 @pytest.mark.parametrize('tracked', [True, False])
 def test_a_source_with_a_history_makes_its_gym_one_of_a_fix(
-    tracked: bool, tmp_path: Path, source: Path, channel: Mock, monkeypatch: pytest.MonkeyPatch
+    tracked: bool,
+    tmp_path: Path,
+    source: Path,
+    channel: Mock,
+    gate: Mock,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """For the gate, and for the QA during the session, which would else pass what it stops."""
     if tracked:
         subprocess.run(['git', 'init', '--quiet', str(tmp_path)], check=True)
     _install('claude', source, 'left_a_gym', tmp_path, monkeypatch)
-    gate = Mock(return_value=a_report('pass'))
-    monkeypatch.setattr('deepgym.factory.builder.gate_build', gate)
     build(str(source), 'claude', tmp_path / 'out', headless=True, mode='docker')
-    asked = channel.call_args.kwargs['gate'].keywords
-    assert [asked['fix'], gate.call_args.kwargs['fix']] == [tracked, tracked]
+    channel.call_args.kwargs['gate'](source)
+    assert [call.kwargs['fix'] for call in gate.call_args_list] == [tracked, tracked]
 
 
 @pytest.mark.usefixtures('bare_host', 'builds_dir')
@@ -426,7 +437,13 @@ def test_a_source_with_a_history_makes_its_gym_one_of_a_fix(
     [('https://github.com/a/b/pull/7', True), ('https://example.com/tickets.csv', False)],
 )
 def test_a_page_of_a_github_repository_is_a_fix_too(
-    url: str, fix: bool, tmp_path: Path, channel: Mock, monkeypatch: pytest.MonkeyPatch
+    url: str,
+    fix: bool,
+    tmp_path: Path,
+    channel: Mock,
+    gate: Mock,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _launch('claude', url, tmp_path, monkeypatch, headless=True)
-    assert channel.call_args.kwargs['gate'].keywords['fix'] == fix
+    channel.call_args.kwargs['gate'](tmp_path)
+    assert gate.call_args.kwargs['fix'] == fix

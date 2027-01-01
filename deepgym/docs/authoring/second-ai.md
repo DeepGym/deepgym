@@ -79,7 +79,8 @@ input, what that prints, the sentence of the task and your reason. It gets neith
 what the verifier says of it, so that it writes cases for the rule. If the verifier refuses a right
 answer, the agent gets that answer, and is told to let others through as well that are right in another
 way. Where the verifier judges a text, such as an error message, some of those may still be refused. It
-helps more if the task says what the text has to hold.
+helps more if the task says what the text has to hold. A repair begins with QA of your gym, and of every
+other answer the agent gets the list of the cases that it failed there.
 
 It can change the verifier, its helper files and its time limits, add [controls](qa-gate.md#controls),
 and let the `# expect:` line of one follow the verifier. It can also say why

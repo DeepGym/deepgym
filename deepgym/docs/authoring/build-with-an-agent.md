@@ -62,7 +62,9 @@ and when the gate starts. In a terminal it waits for Enter before it makes the w
 starts the CLI. Builds with Claude Code took us 8 to 76 minutes, most of them under half an hour.
 The CLI's default model for your login or key writes the gym: a build takes no model from your
 own settings. A headless build with Claude Code names it, and in a terminal the top of Claude
-Code's screen does.
+Code's screen does. A headless build also prints a line when a check that the agent asked for has
+begun, and one when it has ended: how long it took, and the first thing that did not hold. A check
+that ends within 10 seconds gets none.
 
 The default opens Claude Code in your terminal. Codex builds only with `--headless`
 (see [Agent sandbox](#agent-sandbox)). In a terminal the gate starts once you type `/exit`,

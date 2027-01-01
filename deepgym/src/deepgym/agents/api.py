@@ -29,7 +29,7 @@ from deepgym.agents.base import (
     Cost,
     TokenPrices,
 )
-from deepgym.agents.kept_responses import FirstInput
+from deepgym.agents.kept_responses import Conversation, InputCount
 from deepgym.agents.providers import (
     ANTHROPIC_MAX_TOKENS,
     OWN_STOPS,
@@ -174,6 +174,9 @@ def _arguments(text: str) -> object:
 class OpenAIToolAgent:
     """Drive Session through its API tools, or its shell, with OpenAI Responses function calls.
 
+    A server other than OpenAI's own gets the whole conversation with each request, since many keep
+    nothing of it.
+
     Args:
         model: Provider model with function calling.
         prices: Explicit model-specific rates, required for a USD budget.
@@ -220,26 +223,25 @@ class OpenAIToolAgent:
 
         episode = ToolEpisode(session, budget, task, initial)
         tracker = episode.tracker
-        items: list[dict[str, Any]] = [
-            {'role': 'user', 'content': [{'type': 'input_text', 'text': episode.prompt}]}
-        ]
-        previous: str | None = None
-        first = FirstInput(self.model)
+        count = InputCount(self.model)
         client = openai.OpenAI(max_retries=SDK_RETRIES)
+        conversation = Conversation(
+            {'role': 'user', 'content': [{'type': 'input_text', 'text': episode.prompt}]},
+            kept=client.base_url.host.endswith(('.openai.com', '.openai.azure.com')),
+        )
         try:
             while True:
                 if session.done:
                     return episode.result('session_done')
                 tracker.before_turn()
-                response = openai_message(
+                response = conversation.ask(
+                    openai_message,
                     client,
                     self.effort,
                     summary=self.reasoning_summary,
                     model=self.model,
                     instructions=episode.system,
                     tools=tools,
-                    input=items,
-                    previous_response_id=previous,
                     timeout=tracker.request_timeout,
                 )
                 tracker.served_models.append(response.get('model'))
@@ -253,12 +255,13 @@ class OpenAIToolAgent:
                     return episode.result(incomplete[0], error=incomplete[1])
                 episode.answered = True
                 account(tracker, response.get('usage'), self.prices, 'openai')
-                first.compare(response)
+                count.compare(response)
                 if tracker.cut_at_output_limit(
                     (response.get('incomplete_details') or {}).get('reason')
                 ):
                     return episode.result('output_limit', error='Provider cut off this response')
-                previous, output = response['id'], response['output']
+                conversation.answered(response)
+                output = response['output']
                 parts = [
                     part
                     for item in output
@@ -276,7 +279,7 @@ class OpenAIToolAgent:
                     return episode.result(reason, error=error)
                 calls = [item for item in output if item['type'] == 'function_call']
                 if not calls:
-                    items = [{'role': 'user', 'content': _NO_CALL}]
+                    conversation.add({'role': 'user', 'content': _NO_CALL})
                     episode.remind(text, _NO_CALL)
                     continue
                 outcomes = episode.execute(
@@ -288,6 +291,7 @@ class OpenAIToolAgent:
                     {'type': 'function_call_output', 'call_id': call['call_id'], 'output': result}
                     for call, (result, _) in zip(calls, outcomes)
                 ]
+                conversation.add(*items)
                 for item in items:
                     episode.say('tool', item)
         except BudgetExceeded as exc:
@@ -298,7 +302,11 @@ class OpenAIToolAgent:
         except (openai.APIError, NoResponseError) as exc:
             tracker.add_usage(None, Cost(provenance='OpenAI failed request; billing unknown'))
             reason, error = openai_failed(
-                exc, tracker, summary=self.reasoning_summary, answered=episode.answered
+                exc,
+                tracker,
+                summary=self.reasoning_summary,
+                answered=episode.answered,
+                named=conversation.kept,
             )
             return episode.result(reason, error=error)
         except (ValueError, KeyError, TypeError) as exc:

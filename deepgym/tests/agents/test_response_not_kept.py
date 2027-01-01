@@ -1,6 +1,6 @@
-"""An OpenAI agent names the response that a request goes on from. A server that did not keep it
-refuses the request: no verdict, as the policy has no part in that. Any other refusal after the
-first turn stays the policy's.
+"""A request to OpenAI's own server names the response that it goes on from, and so does each one of
+the computer agent. A server that did not keep it refuses the request: no verdict, as the policy has
+no part in that. Any other refusal after the first turn stays the policy's.
 
 The real SDK over mock transports, with what the servers answered.
 """
@@ -142,11 +142,10 @@ def test_any_other_refusal_after_the_first_turn_is_scored(
 
 
 @pytest.mark.parametrize('server', NOT_KEPT)
-def test_a_screen_measures_nothing_behind_such_a_server(
+def test_a_screen_measures_nothing_with_such_a_server(
     server: str, app: App, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Nor does it take the refusal for one of the effort level, and ask at a lower one."""
-    monkeypatch.setenv('OPENAI_BASE_URL', 'http://gateway.test/v1')
     Path('gym.py').write_text(f'from tests.http_app import app_env\n\nENV = app_env({app.url!r})\n')
     status, error = NOT_KEPT[server]
     sent = _refuse_the_second(monkeypatch, 'openai tool', status, error)

@@ -447,7 +447,7 @@ def openai_blocked(exc: BaseException | None) -> bool:
 
 
 def openai_failed(
-    exc: Exception, tracker: BudgetTracker, *, summary: bool, answered: bool
+    exc: Exception, tracker: BudgetTracker, *, summary: bool, answered: bool, named: bool = True
 ) -> tuple[TerminationReason, str]:
     """How and why a run ends whose request to OpenAI failed with *exc*, not with a response.
 
@@ -458,13 +458,15 @@ def openai_failed(
             :func:`summary_refused`).
         answered: Whether an earlier reply of this run completed, or the session had steps
             before it (see :func:`~deepgym.agents.base.safety_block`).
+        named: Whether each request after the first reply names the response before it. One that
+            holds the whole conversation does not.
     """
     why = f'OpenAI {api_error(exc)}'
     if summary and summary_refused(exc):
         return 'setup_error', why
-    # Only a request after the first reply names a response.
-    if tracker.served_models and response_not_kept(exc, why):
-        return 'setup_error', f'{RESPONSE_NOT_KEPT} ({why})'
+    # Only a request after the first reply names a response. If none does, only a 404 counts.
+    if tracker.served_models and response_not_kept(exc, why if named else ''):
+        return 'setup_error', f'{RESPONSE_NOT_KEPT} ({why})' if named else why
     reason = tracker.failure(exc)
     # The code decides, not the status: a 403 is not always about the account.
     if reason != 'time_budget' and openai_blocked(exc):

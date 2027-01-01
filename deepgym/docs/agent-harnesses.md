@@ -348,34 +348,35 @@ account it names, as described near the top of this page; any other message rema
 
 ### Servers that keep no responses
 
-The OpenAI computer and API tool agents send only what is new in each request and name the
-response it goes on from (`previous_response_id`). So the model's server has to keep its
-responses. OpenAI does, unless your organization has zero data retention.
+`OpenAIToolAgent` (`openai-tool`) needs nothing from a server but OpenAI's Responses API
+(`OPENAI_BASE_URL`), as each request holds the whole conversation, the model's reasoning included.
+Tried with vLLM 0.36.0, llama.cpp, Ollama 0.40.0 and LiteLLM 1.83.14 to 1.116.0. In front of Claude,
+use LiteLLM 1.108.0 or newer: some older versions leave out Claude's earlier thoughts or repeat its
+commands, and Claude's API can refuse that.
 
-vLLM and SGLang keep none unless you turn that on, and llama.cpp, Ollama and OpenRouter never do.
-vLLM's own store (`VLLM_ENABLE_RESPONSES_API_STORE`) is not enough: in 0.36.0 it leaves out the
-commands that the model wrote. Put LiteLLM in front of these servers instead (tried with 1.116.0).
-For models that are not OpenAI's, it keeps the whole conversation if it has all of these:
+Only OpenAI's own server, at `openai.com` or `openai.azure.com`, gets just what is new and the name
+of its last response (`previous_response_id`). So does a gateway from the moment it refuses an item
+that it gave itself, as one in front of several deployments can. LiteLLM's
+`responses_api_deployment_check` sends such a request to the deployment that gave the response.
 
-- a database
-- `store_prompts_in_spend_logs: true` in `general_settings`
-- `use_chat_completions_api: true` for the model
-- the environment variable `MAX_STRING_LENGTH_PROMPT_IN_DB=1000000000`, since it otherwise keeps only
-  2,048 characters of each text, and the model sees a long task or output with a gap in it
+`OpenAIComputerAgent` (`openai-computer`) always names the last response. It needs an API that has
+OpenAI's computer tool. vLLM takes that tool and ignores it.
 
 A server that refuses a request because it did not keep the last response ends the run as
-`setup_error` at whatever turn, with no verdict, and `error` starts with
-`The model's server did not keep its last response`. A 404 after the first turn counts as this
-refusal too. Any other refusal then keeps its ending.
+`setup_error` at whatever turn, with no verdict, and `error` starts with `The model's server did not
+keep its last response`. A 404 after the first turn gives no verdict either. OpenAI keeps its
+responses unless your organization has zero data retention. Then use `openai-tool` with a gateway
+such as LiteLLM in front of OpenAI, since a gateway gets the whole conversation.
 
-Some servers do not refuse it. LiteLLM without a database did not before 1.113.0 (seen with 1.80.0,
-1.105.0 and 1.112.0), nor does Ollama (0.40.0). From the second request on, their model no longer
-sees the task, and the run is scored all the same.
+Any other refusal keeps its ending. If a session no longer fits the model's context, for example,
+the run is scored as it stands, and [`deepgym screen`](screen.md) prints the server's words. Ollama
+does not refuse such a session. It cuts the conversation and says nothing, so give it enough context
+(`OLLAMA_CONTEXT_LENGTH`).
 
-DeepGym warns, once for each model, if the server counts fewer input tokens for a later request
-than for the first one. The scores stay as they are, since that is a sign and no proof: a server
-can keep the conversation and count only the tokens that it had not read before. Nor does the
-warning catch every such run: the count does not fall if each tool output is longer than the task.
+DeepGym warns, once for each model, if the server counts fewer input tokens for a request than for
+an earlier one of the same run. The model's own output does not count in that, as some servers leave
+out earlier reasoning. The warning does not catch every cut. Nor is it a proof, since a server can
+count only the tokens that it had not read before, so the scores stay as they are.
 
 ## API tool agents
 

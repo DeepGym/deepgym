@@ -9,6 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from deepgym.factory.builder_checks import Reporter
 from deepgym.models import Environment
 from deepgym.qa import QAReport, run_qa
 from deepgym.screen import ScreenAttempt
@@ -46,7 +47,8 @@ def test_a_build_says_that_its_gym_is_checked_before_that_begins(
 ) -> None:
     said = []
 
-    def checks(copy: Path, *_: object, **__: object) -> QAReport:
+    def checks(copy: Path, *, runs: Reporter, **_: object) -> QAReport:
+        runs('its files', [], lambda: a_report('pass'))
         said.append((copy, capsys.readouterr().out))
         return a_report('pass')
 

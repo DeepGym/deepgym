@@ -85,7 +85,8 @@ That does not stop a shell command that is still running: both CLIs start each c
 in a process group of its own. Such a command can still write to the workspace. DeepGym
 then copies the gym and `SOURCE.md` into a new folder beside the workspace, named like
 `WORKSPACE-gym-XXXX`. No agent command can write to that folder, so it is out of reach
-of a command that kept running. DeepGym prints the gym path there and runs QA on it.
+of a command that kept running. Only the empty `.claude` folders that Claude Code leaves in a gym
+stay behind. DeepGym prints the path of that copy, and the build's verdict is on it.
 Review and approve that copy, not the gym in the workspace.
 QA uses Docker by default. `--mode local` runs the authored verifier and any
 multi-turn actions as your user. Use that mode only with inputs and code you trust.
@@ -107,6 +108,21 @@ file is there, `metadata.json` holds only keys that DeepGym knows, and `verifier
 may a control begin with a line on who settled it (see [controls](qa-gate.md#controls)): an agent
 can write that as well as a person can. If one fails, the gate ends there. Otherwise it runs
 [QA](qa-gate.md).
+
+During its session the agent gets the same checks from `deepgym qa`. If exactly these files have
+passed there, DeepGym does not run them a second time: the build takes the report of that check, and
+a line gives its time and the command that runs it all the same. DeepGym compares the name of the gym
+and every file, with its permissions. QA runs at the end
+
+- if anything in the gym is different from what was checked, or `SOURCE.md` is empty,
+- if a check of these files failed, was inconclusive or stopped with an error, at any time,
+- if the reference or a control of any gym of this build did not score the same on every run,
+- after `--resume`, as DeepGym keeps nothing of the checks before that,
+- with `--mode local`.
+
+What runs nothing is done anew each time, such as the comparison with your commit below. And
+`deepgym qa GYM --approve` always runs every check.
+
 For coding deliveries, the builder exits 0 when QA passes with a deterministic reference,
 a zero-reward empty answer, a zero-reward shortcut in `controls/must_zero/` and a nonempty
 `SOURCE.md`. Core QA requires the authored `must_zero` shortcut to change a
@@ -157,7 +173,8 @@ provide graded cases or a real test-driver exit status. The builder also grades
 behavioral mutants of the fixed Python files as native diffs. For example, if the
 stock cents task checked only `"0"` and `"0.29"`, multiplying by 101 instead of 100
 would pass. A surviving mutant fails the gate and its description identifies the
-missing distinction.
+missing distinction. If only the controls keep the gym from passing, the gate still runs the
+mutants, so that the agent hears of both faults at once.
 Python function and script answers also undergo mutation testing. Multi-turn
 gyms face busy and random agents.
 Unavailable evidence is inconclusive. An agent-created `approval.json` fails the build.
@@ -824,11 +841,12 @@ wildcard or user info.
 
 Inside the CLI, in a terminal too, `deepgym qa envs/NAME --mode MODE` asks the parent
 builder to check that gym with the selected backend. If the CLI ends that command, the check
-goes on, and the next `deepgym qa` for the unchanged gym gets its report. The child saves preview
-reports in `qa/` in the workspace, each with the
+goes on, and the next `deepgym qa` gets its report if the gym and `SOURCE.md` are unchanged. The
+child saves preview reports in `qa/` in the workspace, each with the
 [cases that failed](qa-gate.md#the-cases-that-failed). The parent holds the backend
-credentials and reruns the gate after the CLI exits. Any build with `--mode local`, headless or
-interactive, requires `--unsafe-local-qa`. This runs the agent-written verifier and
+credentials, and it alone decides after the CLI exits whether the gate has to run once more. Any
+build with `--mode local`, headless or interactive, requires `--unsafe-local-qa`. This runs the
+agent-written verifier and
 multi-turn actions as your host user, during authoring and in final QA, with
 access to your files and credentials. Use this option only with trusted code.
 

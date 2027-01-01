@@ -82,7 +82,7 @@ _PAGES = (
 )
 _LAST_WORDS = (
     ' Once the gym passes, or if you cannot finish, end your last message by asking the person to'
-    ' type /exit: the build checks the gym only after this session.'
+    ' type /exit: the build goes on only after this session.'
 )
 _READS = (
     f" {reads_only(_ORIGIN + _PATH)} In GitLab's API, name a project by its number. {CODEX_FETCH}"

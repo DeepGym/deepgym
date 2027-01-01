@@ -13,6 +13,7 @@ from typing import BinaryIO
 from deepgym.core import DeepGym
 from deepgym.exceptions import SandboxDiedError, SandboxError, is_infrastructure_failure
 from deepgym.factory.approval import APPROVAL_FILE, content_hashes, missing_evidence, snapshot
+from deepgym.factory.builder_checks import Reporter, anew
 from deepgym.factory.check import static_checks
 from deepgym.factory.patch_controls import isolated_hunk_controls
 from deepgym.factory.scaffold_controls import SCAFFOLD_CONTROL_PREFIX, scaffold_zero_controls
@@ -29,7 +30,7 @@ from deepgym.qa.file_changes import file_changes
 from deepgym.qa.gate import reference_mutation_check
 from deepgym.qa.old_code import BEFORE_FIX, takes_old_code
 from deepgym.qa.outage import QAClient
-from deepgym.qa.report import MUTANTS_CHECK, SETTLED_CHECK
+from deepgym.qa.report import CONTROLS_CHECK, MUTANTS_CHECK, SETTLED_CHECK
 from deepgym.qa.unchanged import UNCHANGED_CHECK, cosmetic_patch, fixed_file
 from deepgym.registry import load_environment_dir
 from deepgym.solution_runtime import apply_patch
@@ -170,14 +171,26 @@ def copy_file(parent: int, name: str, target: Path) -> None:
         target.chmod(stat.S_IMODE(os.fstat(source.fileno()).st_mode))
 
 
+def _left_by_claude(name: str, parent: int) -> bool:
+    """Whether *name*, in the open folder *parent*, is a .claude with nothing in it or only an empty
+    .cc-writes. Claude Code leaves one wherever its shell has stood (seen with 2.1.352 to 2.1.358).
+    """
+    if name != '.claude':
+        return False
+    found = [(dirs, files) for _, dirs, files, _ in os.fwalk(name, dir_fd=parent)]
+    return found in ([([], [])], [(['.cc-writes'], []), ([], [])])
+
+
 def copy_tree(source: int, dest: Path) -> None:
-    """Copy the folder open at *source* into the new folder *dest*, refusing symlinks."""
+    """Copy the folder open at *source* into the new folder *dest*, refusing symlinks. An empty
+    .claude is left out."""
 
     def onerror(exc: OSError) -> None:
         raise exc
 
     dest.mkdir(parents=True)
     for rel, dirs, files, fd in os.fwalk('.', dir_fd=source, onerror=onerror):
+        dirs[:] = [directory for directory in dirs if not _left_by_claude(directory, fd)]
         for directory in dirs:
             if not stat.S_ISDIR(os.stat(directory, dir_fd=fd, follow_symlinks=False).st_mode):
                 raise ValueError(f'Gym directory is a symlink: {directory}')
@@ -326,6 +339,29 @@ def _persist(folder: int, answer: str, path: Path = _BASELINE) -> None:
             raise
 
 
+def _broken_versions(env: Environment | MultiTurnEnvironment, dg: DeepGym) -> list[QACheck]:
+    """The check that breaks the reference of *env* in small ways, if it is a patch or Python. Of an
+    episode QA has made it already."""
+    path = None if isinstance(env, MultiTurnEnvironment) else env.reference_solution_path
+    if path is None or (path.suffix != '.diff' and env.language != 'python'):
+        return []
+    with qa_backend():
+        return [reference_mutation_check(env, dg)]
+
+
+def _only_controls_stop(report: QAReport) -> bool:
+    """Whether nothing but its controls keeps the gym of this *report* from passing."""
+    against = {check.name for check in report.checks if check.status not in ('pass', 'skip')}
+    return against == {CONTROLS_CHECK}
+
+
+def _has_words(note: Path) -> bool:
+    """Whether *note* is a file with some text, which has to be UTF-8."""
+    return (
+        not note.is_symlink() and note.is_file() and bool(note.read_text(encoding='utf-8').strip())
+    )
+
+
 def _evidence(
     copy: Path,
     source_note: Path,
@@ -340,11 +376,7 @@ def _evidence(
     # What it earns, QA has checked already.
     if fix and takes_old_code(env, copy) and UNCHANGED_CHECK not in {c.name for c in checks}:
         missing.append(MISSING_OLD_CODE)
-    if (
-        source_note.is_symlink()
-        or not source_note.is_file()
-        or not source_note.read_text(encoding='utf-8').strip()
-    ):
+    if not _has_words(source_note):
         missing.append('historical evidence in SOURCE.md at the workspace root')
     if not any(
         p.is_file() and not p.name.casefold().startswith(('.', SCAFFOLD_CONTROL_PREFIX))
@@ -359,15 +391,11 @@ def _evidence(
             required.update(('reference_execution', MUTANTS_CHECK))
     else:
         path = env.reference_solution_path
-        patch = path is not None and path.suffix == '.diff'
-        if not patch:
+        if path is None or path.suffix != '.diff':
             required.add('hack_resistant')
-        if patch or (path is not None and env.language == 'python'):
-            with qa_backend():
-                mutants = reference_mutation_check(env, dg)
-            checks.append(mutants)
-            if mutants.status == 'skip':
-                missing.append(mutants.name)
+        mutants = _broken_versions(env, dg)
+        checks += mutants
+        missing += [check.name for check in mutants if check.status == 'skip']
     missing.extend(sorted(required - {c.name for c in checks if c.passed}))
     if missing:
         checks.append(
@@ -413,6 +441,7 @@ def gate_build(
     fix: bool = False,
     repo: Path | None = None,
     image: str | None = None,
+    runs: Reporter = anew,
 ) -> QAReport:
     """Run native QA against a self-contained copy and require all authoring evidence.
 
@@ -423,6 +452,7 @@ def gate_build(
         fix: Whether it was built from a fix, so that it has to ship the code before it.
         repo: The Git repository of its source, if that is on this machine.
         image: The image that it runs in, if not the provider's own.
+        runs: Gives the report, once the checks that run nothing hold.
     """
     if os.name != 'posix':
         raise ValueError('Builder QA needs POSIX directory file descriptors to install its control')
@@ -485,25 +515,38 @@ def gate_build(
         if any(check.status == 'fail' for check in static):
             return QAReport.from_run(gym.name, static)
         static += filter(None, [source_check(repo, copy, source_note)])
-        dg = QAClient(qa_client(mode))
-        with qa_backend():
-            # An episode that writes code has its code mutated, one that writes data its data.
-            report = run_qa(copy, dg, QAOptions(mutants=episode))
-        if report.status != 'skip':
-            report = report.model_copy(update={'checks': [*static, *report.checks]})
-        if report.passed:
-            if not shortcuts:
+
+        def run() -> QAReport:
+            dg = QAClient(qa_client(mode))
+            with qa_backend():
+                # An episode that writes code has its code mutated, one that writes data its data.
+                report = run_qa(copy, dg, QAOptions(mutants=episode))
+            if report.status != 'skip':
+                report = report.model_copy(update={'checks': [*static, *report.checks]})
+            checks = None
+            if report.passed and not shortcuts:
                 checks = [*report.checks, unavailable]
-            else:
+            elif report.passed:
                 checks = _evidence(copy, source_note, report, env, dg, fix)
-            report = dg.noted(QAReport.from_run(report.environment, checks))
-        if report.outage:
-            raise GateNotRunError(report.outage.why)
-        mutants = next((c.status for c in report.checks if c.name == MUTANTS_CHECK), None)
-        if artifact_coverage is not None and mutants not in ('pass', 'fail'):
-            report = report.model_copy(update={'checks': [*report.checks, artifact_coverage]})
-        _no_approval(copy)
+            elif _only_controls_stop(report):  # So that the agent hears of both faults at once.
+                checks = [*report.checks, *_broken_versions(env, dg)]
+            if checks:
+                report = dg.noted(QAReport.from_run(report.environment, checks))
+            if report.outage:
+                raise GateNotRunError(report.outage.why)
+            mutants = next((c.status for c in report.checks if c.name == MUTANTS_CHECK), None)
+            if artifact_coverage is not None and mutants not in ('pass', 'fail'):
+                report = report.model_copy(update={'checks': [*report.checks, artifact_coverage]})
+            _no_approval(copy)
+            if content_hashes(copy) != tested:
+                raise ValueError(f'{gym} changed during QA. Run QA again.')
+            return report
+
+        files = [gym.name, tested]
+        with contextlib.suppress(UnicodeDecodeError):  # It is raised where the words are needed.
+            files.append(_has_words(source_note))
+        report = runs(json.dumps(files), static, run)
         _no_approval(gym)
-        if content_hashes(copy) != tested or content_hashes(gym) != tested:
+        if content_hashes(gym) != tested:
             raise ValueError(f'{gym} changed during QA. Run QA again.')
     return report

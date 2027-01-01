@@ -896,8 +896,9 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             raise ValueError(cli_new.IN_A_BUILD)
         if not args.json:  # Said now, since a command that is killed has no last word.
             print(
-                'If this command is stopped before it is done, the check goes on: run it again '
-                'before you change anything, and you get its report.',
+                'If this command is stopped before it is done, the check goes on. Run the same '
+                'command again for its report: you get it if the gym and SOURCE.md are as they '
+                'were when the check began.',
                 file=sys.stderr,
             )
         report, listed = request_preview(Path(channel), Path(args.envs[0]), args.mode)

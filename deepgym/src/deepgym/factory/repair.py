@@ -19,6 +19,7 @@ from deepgym.case_text import some
 from deepgym.exceptions import DeepGymError
 from deepgym.factory.approval import snapshot
 from deepgym.factory.build_record import BuildRecord
+from deepgym.factory.builder_checks import Checks, Reporter
 from deepgym.factory.builder_gate import GateNotRunError, qa_client, repository_data
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
 from deepgym.factory.builder_prompt import repair_prompt
@@ -129,10 +130,11 @@ def repair(
             if gym.parent.name == 'envs' and note.is_file():
                 shutil.copyfile(note, new.workspace / note.name)  # It goes on with the new gym.
             gate = functools.partial(gate_repair, before, dg=client)
+            checks = Checks(mode)
 
-            def check(made: Path) -> QAReport:
+            def check(made: Path, runs: Reporter) -> QAReport:
                 bring(made, before.marks)
-                return gate(made)
+                return gate(made, runs=runs)
 
             said = run_agent(
                 # It reads its workspace alone: the gym holds the answers that it does not get.
@@ -143,12 +145,12 @@ def repair(
                     new.workspace,
                     mode,
                     unsafe_local_qa=unsafe_local_qa,
-                    gate=lambda made, source_note: gate(made, for_agent=True),
+                    gate=lambda made, source_note: gate(made, for_agent=True, runs=checks.asked),
                 ),
             )
             new.log.update(gym=gym.name)
             try:
-                check_delivered(new, gym.name, check)
+                check_delivered(new, gym.name, check, checks)
             finally:  # Behind the long table, as it names what a person should look at.
                 if said:
                     print(f'\nThe agent said last:\n\n{quoted(said)}')

@@ -17,7 +17,7 @@ An answer in open/ is one that the task leaves open: it is named, and never grad
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -188,7 +188,7 @@ def controls_check(
     # A starting state whose output varies is settled by no fewer replays than this.
     settling = max(runs, STARTING_RUNS) if unsettled(starting) else runs
     counts = [settling if needed else runs for needed in compared]
-    scores = []
+    scores, steady = [], []
     graded: dict[str, RunResult] = {}
 
     def judge(
@@ -198,6 +198,8 @@ def controls_check(
     ) -> None:
         replays = [(t, as_evidence(run, must_pass=control.must_earn)) for t, run in replays]
         scores.append(_scored(control, replays))
+        verdicts = [run.score for _, run in replays if run.has_verdict]
+        steady.append(not verdicts or max(verdicts) - min(verdicts) <= SCORE_TOLERANCE)
         graded.update((control.label, run) for _, run in replays[:1])
         broken = _broken(control, replays) if reference_judged else None
         seen = []
@@ -227,11 +229,12 @@ def controls_check(
         for control, count in zip(controls, counts, strict=True):
             replays = [(None, result) for result in islice(results, count)]
             judge(control, control.answer, replays)
+    found = {'graded': graded, 'unsteady': not all(steady)}
     if problems:
-        return _not_as_stated(problems, graded)
+        return _not_as_stated(problems).model_copy(update=found)
     passing = sum(control.kind == 'must_pass' for control in controls)
     if missing and not zeros:
-        return missing.model_copy(update={'graded': graded})
+        return missing.model_copy(update=found)
     parts = sum(control.kind == 'must_score' for control in controls)
     failing = len(controls) - passing - zeros - parts
     more_kinds = f' and {zeros} must_zero' if zeros else ''
@@ -245,7 +248,7 @@ def controls_check(
         + (f'; {changed}' if changed else '')
         + left_open
     )
-    return QACheck(name=CONTROLS_CHECK, status='pass', details=details, graded=graded)
+    return QACheck(name=CONTROLS_CHECK, status='pass', details=details, **found)
 
 
 def _left_open(controls: Sequence[Control]) -> str:
@@ -276,9 +279,7 @@ def _stale(controls: Sequence[Control], task: str) -> list[QACheck]:
     ]
 
 
-def _not_as_stated(
-    problems: Sequence[QACheck], graded: Mapping[str, RunResult] | None = None
-) -> QACheck:
+def _not_as_stated(problems: Sequence[QACheck]) -> QACheck:
     """The check of controls that have *problems*."""
     status = overall(problem.status for problem in problems)
     return QACheck(
@@ -286,7 +287,6 @@ def _not_as_stated(
         status=status,
         details='; '.join(_reasons(problems)),
         reason=_first_reason(problems) if status == 'inconclusive' else None,
-        graded=dict(graded or {}),
     )
 
 

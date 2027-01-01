@@ -8,10 +8,14 @@ import pytest
 from deepgym.core import DeepGym
 from deepgym.factory.builder_gate import _persist, gate_build, open_directory
 from deepgym.factory.scaffold import scaffold
-from deepgym.qa import run_qa
+from deepgym.qa import QACheck, run_qa
 from deepgym.qa.agents import do_everything
 from deepgym.registry import load_environment_dir, parse_actions
 from deepgym.solution_runtime import apply_patch
+from tests import checks_stand_in
+from tests.checks_stand_in import QA
+
+qa = checks_stand_in.qa  # The same fixture, bound here so pytest finds it by name.
 
 
 def _reference(gym: Path) -> str:
@@ -202,6 +206,44 @@ def test_builder_requires_independent_python_mutations(
     control = (gym / 'controls' / 'must_fail' / 'deepgym_baseline').read_text()
     assert 'def to_cents(' in control and 'print(0)' in control
     assert checks['mutants_killed'].status == report.status == 'inconclusive'
+
+
+@pytest.mark.parametrize(
+    ('ends', 'tried'),
+    [
+        ({'controls': 'fail'}, True),
+        ({'controls': 'fail', 'stub_fails': 'skip'}, True),
+        ({'controls': 'inconclusive'}, True),
+        ({'controls': 'fail', 'reference_passes': 'fail'}, False),
+        ({'controls': 'fail', 'deterministic': 'fail'}, False),
+        ({'controls': 'fail', 'deterministic': 'inconclusive'}, False),
+        ({'controls': 'inconclusive', 'reference_passes': 'inconclusive'}, False),
+        ({'hack_resistant': 'fail'}, False),
+    ],
+    ids=[
+        'only a control',
+        'where another does not apply',
+        'one that could not decide',
+        'the reference too',
+        'the reference at times',
+        'perhaps the reference',
+        'nothing is known',
+        'no control',
+    ],
+)
+def test_the_gate_names_a_broken_version_that_passes_if_only_a_control_stops_the_gym(
+    ends: dict[str, str], tried: bool, tmp_path: Path, qa: QA
+) -> None:
+    """So that the agent can put both right before it asks again."""
+    gym = scaffold('both', 'function', tmp_path)
+    (tmp_path / 'SOURCE.md').write_text('A fix and its parent revision.')
+    qa.ends = [ends]
+    qa.broken = QACheck(name='mutants_killed', status='fail', details='1 of 2 passes')
+
+    report = gate_build(gym, 'docker', tmp_path / 'SOURCE.md')
+
+    assert ('1 of 2 passes' in {check.details for check in report.checks}) == tried
+    assert not report.passed
 
 
 def test_builder_persists_busy_episode(tmp_path: Path) -> None:

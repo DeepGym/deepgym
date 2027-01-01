@@ -6,6 +6,7 @@ import ipaddress
 import os
 import re
 import sys
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -14,6 +15,7 @@ from deepgym.factory.build_record import (
     AgentStoppedError,
     BuildRecord,
 )
+from deepgym.factory.builder_checks import Checks
 from deepgym.factory.builder_codex import reads_only
 from deepgym.factory.builder_gate import gate_build, name_image
 from deepgym.factory.builder_git import head, repository, source_history
@@ -183,6 +185,8 @@ def author_gym(build: Opened, limits: str) -> None:
     mode, image = asked.mode, asked.image
     repo = repository(source)
     fix = repo is not None or github_repository(source) is not None
+    checks = Checks(mode)
+    gate = partial(gate_build, mode=mode, fix=fix, repo=repo, image=image)
     last_words = run_agent(
         build,
         lambda history: launch_prompt(
@@ -200,9 +204,7 @@ def author_gym(build: Opened, limits: str) -> None:
             build.workspace,
             mode,
             unsafe_local_qa=asked.unsafe_local_qa,
-            fix=fix,
-            repo=repo,
-            image=image,
+            gate=partial(gate, runs=checks.asked),
         ),
     )
     if image:
@@ -222,9 +224,8 @@ def author_gym(build: Opened, limits: str) -> None:
         check_delivered(
             build,
             gym.name,
-            lambda made: gate_build(
-                made, mode, made.parent.parent / 'SOURCE.md', fix=fix, repo=repo, image=image
-            ),
+            lambda made, runs: gate(made, source_note=made.parent.parent / 'SOURCE.md', runs=runs),
+            checks,
         )
     finally:  # Behind the long table, and also if the gate could not run.
         if delivered := log.record.gym_path:

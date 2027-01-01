@@ -18,7 +18,7 @@ from pydantic import JsonValue
 from deepgym.cli_codex_login import codex_metrics_off
 from deepgym.cli_interrupt import caused
 from deepgym.factory.build_again import moved_from, session_id
-from deepgym.factory.build_ending import after_a_stop, ending, unchecked
+from deepgym.factory.build_ending import after_a_stop, ending, qa_command, unchecked
 from deepgym.factory.build_record import BadGymError, BuildRecord, NoGymError
 from deepgym.factory.build_store import (
     BuildLog,
@@ -27,6 +27,7 @@ from deepgym.factory.build_store import (
     new_build_id,
     remove_left_folders,
 )
+from deepgym.factory.builder_checks import Checks, Reporter
 from deepgym.factory.builder_credentials import (
     HostCredential,
     authoring_env,
@@ -253,9 +254,11 @@ def run_agent(
     return session.last_words if session else ''
 
 
-def check_delivered(build: Opened, name: str, gate: Callable[[Path], QAReport]) -> QAReport:
+def check_delivered(
+    build: Opened, name: str, gate: Callable[[Path, Reporter], QAReport], checks: Checks
+) -> QAReport:
     """Copy the gym *name* out of the workspace of *build*, let *gate* check the copy, and record,
-    save and print its report. The build ends with it.
+    save and print its report. The build ends with it. *checks* are those of its session.
 
     Raises:
         BadGymError: If the gym holds what no gym may, such as a link or an approval, or stops the
@@ -265,10 +268,10 @@ def check_delivered(build: Opened, name: str, gate: Callable[[Path], QAReport]) 
     log = build.log
     try:
         delivered = deliver(build.workspace, name)
-        now = f'DeepGym checks it now, with --mode {log.record.mode}. That can take many minutes.'
-        print(f'Gym: {delivered}\n{now}', flush=True)
+        print(f'Gym: {delivered}', flush=True)
         log.update(gym_path=str(delivered))
-        report = gate(delivered)
+        again = qa_command(str(delivered), log.record.mode)
+        report = gate(delivered, partial(checks.last, again))
     except GateNotRunError as exc:
         exc.following = ending(log.record)
         raise

@@ -109,8 +109,9 @@
    If it was wrong by `task.md` and no command of yours may rename or delete the file, write
    another answer into it, one that is worth the score in its name.
 6. Run `deepgym qa envs/NAME --mode MODE`, using the mode in your launch prompt.
-   If this command is stopped before it is done, the check goes on: run it again before you
-   change anything, and you get its report.
+   If this command is stopped before it is done, the check goes on. Run the same command
+   again for its report: you get it if the gym and `SOURCE.md` are as they were when the
+   check began.
    For Python functions, scripts and native repo patches, add `--mutants`.
    Each mutation should lose full credit. Add it for a task whose answer is data
    too: a JSON answer, or a multi-turn episode that writes a report. There, make
@@ -143,7 +144,7 @@
    each thing that they have to decide or know: that you wrote the request yourself, what you
    decided where it leaves something open, what you ask for beyond its words, and what no case
    checks, with the reason. Leave out what QA says itself. If there is nothing, write
-   `- Nothing.` Report completion only after QA
+   `- Nothing.` These lines need no new check. Report completion only after QA
    passes. If blocked, leave the workspace and explain why. Never create
    `approval.json` or run `qa --approve`. A reviewer owns approval. Passing
    these controls checks the verifier. Task difficulty needs separate evidence: leave

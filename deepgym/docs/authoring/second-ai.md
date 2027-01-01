@@ -91,6 +91,9 @@ nothing where QA runs. Then your reason has to tell the mistake.
 The repair counts only if it does no harm. For this, QA runs with every answer that is kept for the gym.
 Each settled one has to score as you said, no right one may lose its full marks, no wrong one may get
 them, and no case may be gone. Otherwise the command says what is wrong, and you still have your gym.
+That QA runs once the agent has ended. If the agent got every answer itself, its own `deepgym qa` has
+shown the same, and DeepGym does not run it again for
+[exactly these files](build-with-an-agent.md#build-a-gym-with-claude-code-or-codex).
 
 You can let the agent start anew, or mend the repaired copy by hand until `deepgym qa` of it passes. As long
 as the repair has cost an answer or a case, that fails and says which. Once it passes, go on with the

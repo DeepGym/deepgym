@@ -24,6 +24,7 @@ _NO_MODULE = _judged(0, 'import_error', exit_code=2)
 _SCORED_7 = _judged(0, 'invalid_score', exit_code=2)
 _UNREADABLE = _judged(0, 'verifier_error')  # also a killed judge, or one whose output was lost
 _TIMED_OUT = _judged(0, 'timeout')
+_HALF = _ZERO.model_copy(update={'score': 0.5})
 _ENV = Environment(task='Add up the ledger.', verifier_code='return 0.0')
 
 
@@ -72,6 +73,40 @@ def test_a_score_without_a_verdict_is_never_taken_for_one(
 
     assert check is not None and check.status == 'inconclusive'
     assert '1 of 2 runs not counted' in check.details
+
+
+@pytest.mark.parametrize(
+    ('usual', 'other', 'needs_zero', 'status', 'unsteady'),
+    [
+        (_ZERO, _FULL, False, 'fail', True),
+        (_ZERO, _HALF, False, 'pass', True),
+        (_ZERO, _HALF, True, 'inconclusive', True),
+        (_ZERO, _ZERO.model_copy(update={'output': 'In other words.'}), False, 'fail', False),
+        (_HALF, _LOST, False, 'inconclusive', False),
+    ],
+    ids=['full marks at times', 'some of them', 'no shortcut', 'another message', 'a lost run'],
+)
+def test_a_check_says_if_one_of_its_controls_did_not_always_score_the_same(
+    usual: RunResult,
+    other: RunResult,
+    needs_zero: bool,
+    status: str,
+    unsteady: bool,
+    tmp_path: Path,
+    local_dg: DeepGym,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    controls = tmp_path / 'controls' / 'must_fail'
+    controls.mkdir(parents=True)
+    for name in 'abc':
+        (controls / name).write_text(f'# expect: {_ZERO.output}\n{name}')
+    runs = [*[_ZERO] * 3, usual, other, usual, *[_ZERO] * 3]
+    monkeypatch.setattr(local_dg, 'run_batch', lambda env, answers: build_batch_result(runs, 0))
+
+    check = controls_check(_ENV, tmp_path, local_dg, runs=3, require_must_zero=needs_zero)
+
+    assert (check.status, check.unsteady) == (status, unsteady)
+    assert 'unsteady' not in check.model_dump()
 
 
 def _must_fail(gym: Path, dg: DeepGym, *grades: RunResult) -> QACheck:

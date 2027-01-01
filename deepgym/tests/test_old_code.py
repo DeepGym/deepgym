@@ -416,7 +416,8 @@ def test_a_source_with_a_history_makes_its_gym_one_of_a_fix(
     gate = Mock(return_value=a_report('pass'))
     monkeypatch.setattr('deepgym.factory.builder.gate_build', gate)
     build(str(source), 'claude', tmp_path / 'out', headless=True, mode='docker')
-    assert [opened.call_args.kwargs['fix'] for opened in (channel, gate)] == [tracked, tracked]
+    asked = channel.call_args.kwargs['gate'].keywords
+    assert [asked['fix'], gate.call_args.kwargs['fix']] == [tracked, tracked]
 
 
 @pytest.mark.usefixtures('bare_host', 'builds_dir')
@@ -428,4 +429,4 @@ def test_a_page_of_a_github_repository_is_a_fix_too(
     url: str, fix: bool, tmp_path: Path, channel: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _launch('claude', url, tmp_path, monkeypatch, headless=True)
-    assert channel.call_args.kwargs['fix'] == fix
+    assert channel.call_args.kwargs['gate'].keywords['fix'] == fix

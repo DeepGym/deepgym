@@ -91,7 +91,7 @@ def _serve(
     # A coding CLI ends a command after a while, and the check that it asked for goes on. So the
     # report stays here for the next one who asks.
     unread: dict[str, QAReport] = {}
-    read: dict[str, QAReport] = {}  # The last one that somebody has read.
+    read: QAReport | None = None  # The last one that somebody has read.
     while not stop.wait(0.05):
         try:
             if not os.path.samestat(
@@ -113,9 +113,10 @@ def _serve(
             continue
         requested, _, asked = payload.partition('/')
         name, _, waited = asked.partition('/')
+        last = next(iter(unread.values()), None)
         if os.pread(reply.fileno(), 1, 0) == _READ:
-            read = unread.copy()
-        if unread == read and not waited:  # Who waited for another one's report gets the same.
+            read = last
+        if last is read and not waited:  # Who waited for another one's report gets the same.
             unread.clear()
         try:
             if requested != mode:
@@ -155,14 +156,11 @@ def preview_channel(
     mode: str,
     *,
     unsafe_local_qa: bool = False,
-    fix: bool = False,
-    repo: Path | None = None,
-    image: str | None = None,
     gate: Callable[..., QAReport] | None = None,
 ) -> Iterator[str]:
     """Serve only the selected backend and the fresh workspace's original envs directory. *gate*
     checks a copy of the gym there. Without one that is
-    :func:`~deepgym.factory.builder_gate.gate_build`, which *fix*, *repo* and *image* are for."""
+    :func:`~deepgym.factory.builder_gate.gate_build`."""
     validate_preview_mode(mode, unsafe_local_qa)
     if os.name != 'posix':
         raise ValueError('QA preview requires POSIX file descriptors and file locks')
@@ -180,7 +178,7 @@ def preview_channel(
     ):
         fcntl.flock(live, fcntl.LOCK_EX)
         stop = threading.Event()
-        gate = gate or functools.partial(gate_build, mode=mode, fix=fix, repo=repo, image=image)
+        gate = gate or functools.partial(gate_build, mode=mode)
 
         def serve() -> None:
             try:

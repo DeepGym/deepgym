@@ -281,7 +281,7 @@ def start_note(
         'After that the top of its screen names the model, and it runs commands without asking. '
         f'They can read only {reads} and the programs they run on, write only in the workspace and '
         f'{network}.\n'
-        'When it says that it is done, type /exit. The gym is checked after that, not before.\n'
+        'When it says that it is done, type /exit. The build goes on after that, not before.\n'
         'Press Enter to start it. Ctrl-C stops the build; with --headless it needs nobody.'
     )
 

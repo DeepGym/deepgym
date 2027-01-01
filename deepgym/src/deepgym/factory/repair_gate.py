@@ -7,6 +7,7 @@ asks the same gate during its session, so it hears which hole is still open.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,11 +15,13 @@ from types import SimpleNamespace
 
 from deepgym.case_text import some, written_out
 from deepgym.core import DeepGym
-from deepgym.factory.approval import grading_files
+from deepgym.factory.approval import content_hashes, grading_files
+from deepgym.factory.builder_checks import Reporter, anew
 from deepgym.factory.builder_gate import GateNotRunError, qa_backend
 from deepgym.factory.builder_start import NotReadyError
 from deepgym.factory.check import static_checks
 from deepgym.factory.repair_work import Hole, take
+from deepgym.file_hashing import file_sha256
 from deepgym.glossary import NO_VERDICT_REASONS
 from deepgym.models import CONTROLS_DIR, MODEL_FAULT_ERRORS, Environment, RunResult
 from deepgym.qa import QACheck, QAOptions, QAReport, run_qa
@@ -165,10 +168,12 @@ class _Silent(QAClient):
         )
 
 
-def gate_repair(before: Before, made: Path, dg: DeepGym, *, for_agent: bool = False) -> QAReport:
+def gate_repair(
+    before: Before, made: Path, dg: DeepGym, *, for_agent: bool = False, runs: Reporter = anew
+) -> QAReport:
     """Make *made*, the copy that the agent worked on, the repaired gym, and run QA on it, with a
     check of the repair itself. A report *for_agent* does not say what the verifier said of the
-    answers that the agent does not get.
+    answers that the agent does not get. *runs* gives any other one.
 
     Raises:
         ValueError: If its metadata.json is none.
@@ -190,17 +195,27 @@ def gate_repair(before: Before, made: Path, dg: DeepGym, *, for_agent: bool = Fa
         for hole in before.holes
         if hole.held_back
     }
-    client = _Silent(dg, held) if for_agent else QAClient(dg)
-    left_out = _leave_out(made, held) if for_agent else ''
-    options = QAOptions(mutants=True, answers=before.answers)
-    with qa_backend():
-        report = run_qa(made, client, options)
-    if report.outage:
-        raise GateNotRunError(report.outage.why)
-    repair = _repair_check(before, made, report, besides)
-    repair = repair.model_copy(update={'details': repair.details + left_out})
-    checks = [repair, *static, *report.checks]
-    return client.noted(QAReport.from_run(made.name, checks))
+
+    def run() -> QAReport:
+        client = _Silent(dg, held) if for_agent else QAClient(dg)
+        left_out = _leave_out(made, held) if for_agent else ''
+        options = QAOptions(mutants=True, answers=before.answers)
+        with qa_backend():
+            report = run_qa(made, client, options)
+        if report.outage:
+            raise GateNotRunError(report.outage.why)
+        repair = _repair_check(before, made, report, besides)
+        repair = repair.model_copy(update={'details': repair.details + left_out})
+        checks = [repair, *static, *report.checks]
+        return client.noted(QAReport.from_run(made.name, checks))
+
+    if for_agent and held:  # It hears less than the last check says.
+        return run()
+    answers = [
+        {path.name: file_sha256(path) for path in sorted(folder.iterdir()) if path.is_file()}
+        for folder in before.answers
+    ]
+    return runs(json.dumps([made.name, content_hashes(made), besides, answers]), static, run)
 
 
 def _leave_out(made: Path, held: Container[str]) -> str:

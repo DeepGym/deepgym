@@ -358,7 +358,7 @@ def test_a_terminal_build_says_how_long_what_runs_unasked_and_when_the_gate_star
         'After that the top of its screen names the model, and it runs commands without asking. '
         "They can read only the build's workspace, your source and the programs they run on, write "
         'only in the workspace and reach no network.',
-        'When it says that it is done, type /exit. The gym is checked after that, not before.',
+        'When it says that it is done, type /exit. The build goes on after that, not before.',
         'Press Enter to start it. Ctrl-C stops the build; with --headless it needs nobody.',
     ]
     web = start_note('claude', 'https://github.com/o/r', headless=False, limits='')

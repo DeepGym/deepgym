@@ -109,7 +109,7 @@ def test_in_a_terminal_a_person_hears_what_comes_and_how_it_ends(
     out = capsys.readouterr().out
     assert 'Claude Code opens now and repairs the verifier in a copy of the gym. ' in out
     assert "They can read only the build's workspace and the programs they run on, " in out
-    assert 'type /exit: the build checks the gym only after' in agent.saw().arguments[-1]
+    assert 'type /exit: the build goes on only after' in agent.saw().arguments[-1]
 
 
 @pytest.mark.parametrize(

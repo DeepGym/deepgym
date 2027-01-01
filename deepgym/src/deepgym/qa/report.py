@@ -194,6 +194,9 @@ class QACheck(BaseModel):
     noted: bool = Field(default=False, exclude=True, repr=False)
     """True on a passing check whose details the table prints all the same: they name something to
     put right. No saved or served report holds this either."""
+    unsteady: bool = Field(default=False, exclude=True, repr=False)
+    """True on a check that ran an answer several times and did not score it the same each time. No
+    saved or served report holds this either."""
     questions: str = Field(default='', exclude=True, repr=False)
     """What a person reads to settle what the check leaves open (see
     :mod:`deepgym.qa.answer_questions`). No saved or served report holds it either."""

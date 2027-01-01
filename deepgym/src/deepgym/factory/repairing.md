@@ -55,8 +55,9 @@ the old ones are gone. Name each control for what it tries, also one with which 
 not be able to rename or delete it.
 
 Run `deepgym qa envs/{gym} --mode {mode}` until it passes. If this command is stopped before it is
-done, the check goes on: run it again before you change anything, and you get its report. Then add to
-`SOURCE.md`, in one or two sentences, what you changed.
+done, the check goes on. Run the same command again for its report: you get it if the gym and
+`SOURCE.md` are as they were when the check began. Once it passes, add to `SOURCE.md`, in one or two
+sentences, what you changed. That needs no new check.
 
 At the end say in a few sentences what you changed. If you met something that the task leaves open, say
 that too: the input, and what the task does not say about it. A person reads this.

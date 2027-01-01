@@ -30,8 +30,8 @@ from tests.test_builder_preview import gym, pytestmark
 __all__ = ['gym', 'pytestmark']  # Bound here so pytest finds them.
 REFUSED = "Preview requires the build backend 'docker'"
 GOES_ON = (
-    'If this command is stopped before it is done, the check goes on: run it again before you '
-    'change anything, and you get its report.'
+    'If this command is stopped before it is done, the check goes on. Run the same command again '
+    'for its report: you get it if the gym and SOURCE.md are as they were when the check began.'
 )
 
 
@@ -143,7 +143,17 @@ def test_who_asks_again_after_a_cut_gets_the_answer_of_the_first_check(
 
 @pytest.mark.parametrize('guide', [_GUIDE, _REPAIRING], ids=['a new gym', 'a repair'])
 def test_the_guide_says_the_same(guide: Path) -> None:
-    assert GOES_ON in ' '.join(guide.read_text(encoding='utf-8').split())
+    assert GOES_ON in ' '.join(guide.read_text(encoding='utf-8').replace('`', '').split())
+
+
+def test_a_second_check_that_says_the_same_waits_to_be_read_too(tmp_path: Path, gym: Path) -> None:
+    same = QAReport(environment='task', checks=[])
+    gate = Mock(side_effect=lambda *_, **__: same.model_copy())
+    with preview_channel(tmp_path, 'docker', gate=gate) as channel:
+        request_preview(Path(channel), gym, 'docker')
+        _cut_off(channel, gym)
+        request_preview(Path(channel), gym, 'docker')
+    assert gate.call_count == 2
 
 
 def test_an_answer_waits_until_somebody_reads_it(tmp_path: Path, gym: Path) -> None:
@@ -152,6 +162,7 @@ def test_an_answer_waits_until_somebody_reads_it(tmp_path: Path, gym: Path) -> N
             _cut_off(channel, gym)
         assert _asked(channel, gym, 'local') == REFUSED
         os.utime(gym / 'task.md', (1, 1))  # Only what the files hold counts.
+        (gym / '.claude/.cc-writes').mkdir(parents=True)  # As Claude Code leaves it.
         assert _asked(channel, gym) == 'check 1'
         assert [_asked(channel, gym), _asked(channel, gym)] == ['check 2', 'check 3']
 

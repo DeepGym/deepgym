@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from deepgym.factory.builder_gate import deliver
 from deepgym.factory.builder_workspace import SET_ASIDE, SeveralGymsError, only_gym
 from deepgym.redaction import redactor
 from tests.agents.test_trace_redaction import KEY
@@ -56,6 +57,49 @@ def test_a_folder_with_nothing_of_a_gym_in_it_is_none(left: str, envs: Path) -> 
     shutil.rmtree(envs / 'function_gym')
     with pytest.raises(ValueError, match='left no gym in'):
         only_gym(envs, _SCRUB)
+
+
+@pytest.mark.parametrize('left', ['.claude/.cc-writes', '.claude'])
+@pytest.mark.parametrize('place', ['.', 'controls', 'repo/parse'])
+def test_what_claude_code_leaves_in_a_gym_is_not_delivered(
+    place: str, left: str, envs: Path
+) -> None:
+    (envs / 'function_gym' / place / left).mkdir(parents=True)
+
+    gym = deliver(envs.parent, 'function_gym')
+
+    assert (gym / place).is_dir() and not [*gym.rglob('.c*')]
+
+
+@pytest.mark.parametrize(
+    'file',
+    [
+        '.claude/settings.json',
+        '.claude/.cc-writes',
+        '.claude/.cc-writes/one',
+        '.claude/more/one',
+        '.cc-writes/one',
+    ],
+)
+def test_what_somebody_put_there_is(file: str, envs: Path) -> None:
+    path = envs / 'function_gym' / file
+    path.parent.mkdir(parents=True)
+    path.write_text('mine')
+    (path.parent / 'empty').mkdir()
+
+    gym = deliver(envs.parent, 'function_gym')
+
+    assert (gym / file).read_text() == 'mine' and (gym / file).with_name('empty').is_dir()
+
+
+@pytest.mark.parametrize('link', ['.claude', '.claude/.cc-writes', '.claude/more'])
+def test_a_link_there_is_refused_as_anywhere(link: str, envs: Path, tmp_path: Path) -> None:
+    path = envs / 'function_gym' / link
+    path.parent.mkdir(exist_ok=True)
+    path.symlink_to(tmp_path)
+
+    with pytest.raises(ValueError, match='symlink'):
+        deliver(envs.parent, 'function_gym')
 
 
 @pytest.mark.parametrize('part', ['verifier.py', 'metadata.json'])

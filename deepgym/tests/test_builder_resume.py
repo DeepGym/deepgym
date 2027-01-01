@@ -251,10 +251,10 @@ def test_a_gym_is_compared_with_the_source_as_it_was(
         (workspace / 'SOURCE.md').write_text(f'The fix: {was}')
         return stopped(workspace)
 
-    def compares(gym: Path, mode: str, note: Path, **given: object) -> QAReport:
+    def compares(gym: Path, *, source_note: Path, **given: object) -> QAReport:
         report = a_report('pass')
         return report.model_copy(
-            update={'checks': [*report.checks, source_check(given['repo'], gym, note)]}
+            update={'checks': [*report.checks, source_check(given['repo'], gym, source_note)]}
         )
 
     claude.works, gate.side_effect = [copies_a_file, gives_up], compares

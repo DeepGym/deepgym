@@ -285,7 +285,15 @@ print(json.dumps({'score': float(ok), 'passed': ok}))
   verifier that is the step's reward, and the episode goes on. One that is killed, or
   gives no verdict, after reading it is a judged 0 with `solution_error` (unless the
   agent's code failed to launch), and so is a timeout whose output was lost. For one that is
-  killed, `metrics['verifier_exit_code']` holds its exit code.
+  killed, `metrics['verifier_exit_code']` holds its exit code. A program that Python's `platform`,
+  `uuid` or `ctypes.util` or the `distro` package starts to learn about the system, as some API
+  clients have them do, doesn't count as reading.
+- In local mode a verifier can ask a model. Let it ask something short before it opens the agent's
+  work or reply: if the model's server is down then, the run has no verdict. Once it has read
+  either, the same failure is a judged 0. In a sandbox a verifier has no network. If only the
+  agent's reply counts, give `session.final_reply` to the [rubric judge](../training/rubric-judge.md)
+  instead, in any mode: it runs outside the sandbox, and if its model is down, the run has no
+  verdict.
 - A rejected action (not allowed, a `write_file` to a path that no file can have, or the
   agent's own files in its way) raises `ActionError` and the episode goes on.
 - `run_episode` returns the result a failed step fixed instead of raising.

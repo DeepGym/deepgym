@@ -318,6 +318,13 @@ _dg_starts = {
     "os.spawn": (1, 2),
     "pty.spawn": (0,),
 }
+# Modules that start a program there (uname, ldconfig, ip, lsb_release) to learn about the system,
+# also for others: the client of a model that judges asks them, say.
+_dg_about_the_system = ("platform", "ctypes.util", "uuid", "distro", "distro.distro")
+# Modules that format a traceback or a warning. Its source lines (a session verifier's own file is
+# in the agent's folder) and, on Python 3.13+, '<unknown>' in the working folder are read for the
+# report, not to consult the policy.
+_dg_for_the_report = ("traceback", "linecache")
 
 
 def _dg_announce():
@@ -505,13 +512,14 @@ def _dg_audit(event, args):
             if text.startswith("/"):
                 absolute.append(text)
         cwd = args[2] if event == "subprocess.Popen" else None
-        hit = _dg_inside(cwd) or any(_dg_inside(arg) for arg in absolute)
+        hit = any(_dg_inside(arg) for arg in absolute)
+        hit = hit or _dg_inside(cwd) and not _dg_asks_the_system()
         if event == "os.exec" and not isinstance(args[0], int):
             # os.execvp() tries one folder of PATH after the other.
             hit = hit and _dg_os.access(args[0], _dg_os.X_OK)
     else:
         return
-    if hit and not _dg_formatting_a_trace():
+    if hit and not _dg_called_by(_dg_for_the_report):
         if event == "pty.spawn":  # Its fork counts it, by os.exec.
             return _dg_tell_for_fork(args[0])
         _dg_touched = True
@@ -520,13 +528,19 @@ def _dg_audit(event, args):
         _dg_announce()
 
 
-def _dg_formatting_a_trace():
-    """Whether a traceback or a warning is being formatted: its source lines (a session
-    verifier's own file is in the agent's folder) and, on Python 3.13+, '<unknown>' in the
-    working folder are read for the report, not to consult the policy."""
+def _dg_asks_the_system():
+    """Whether one of those modules is at work, and what it finds can't be the policy's: none of the
+    places where programs and libraries are looked for is in the policy's folders."""
+    names = ("PATH", "LD_LIBRARY_PATH", "LIBRARY_PATH", "LD_PRELOAD")
+    places = ":".join(_dg_os.environ.get(name, "/") for name in names).split(":")
+    return _dg_called_by(_dg_about_the_system) and not any(map(_dg_inside, places))
+
+
+def _dg_called_by(modules):
+    """Whether one of *modules*, their names, is at work here."""
     frame = _dg_sys._getframe(2)
     while frame is not None:
-        if frame.f_globals.get("__name__") in ("traceback", "linecache"):
+        if frame.f_globals.get("__name__") in modules:
             return True
         frame = frame.f_back
     return False

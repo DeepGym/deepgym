@@ -1,9 +1,12 @@
 """What ``deepgym build --resume`` refuses. It starts nothing then, and the build stays as it is."""
 
+import errno
+import os
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import partialmethod
 from pathlib import Path
 from shutil import rmtree
 
@@ -199,6 +202,39 @@ def test_no_process_is_named_where_nothing_lists_them(
     monkeypatch.setattr('os.path.exists', lambda path: False)  # There is no /proc.
     monkeypatch.setenv('PATH', str(tmp_path))
     assert left_cli(tmp_path) is None
+
+
+@pytest.mark.skipif(not Path('/proc/self/cmdline').exists(), reason='only Linux has /proc')
+def test_it_is_found_though_others_end_while_they_are_listed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Whoever looks at the command line of one that ends just then gets this error, which Python's
+    own search for files hands on."""
+    home = tmp_path / 'a-build/home'
+
+    def ended(path: Path, *args: object, real: Callable[..., object], **named: object) -> object:
+        if path.name == 'cmdline' and path.parent.name != str(left):
+            raise ProcessLookupError(errno.ESRCH, 'No such process', str(path))
+        return real(path, *args, **named)
+
+    with _runs('--output-format', f'{home}/auth.json') as left, monkeypatch.context() as here:
+        for look in ('stat', 'read_text'):
+            here.setattr(Path, look, partialmethod(ended, real=getattr(Path, look)))
+        assert left_cli(home) == left
+
+
+@pytest.mark.skipif(not Path('/proc/self/cmdline').exists(), reason='only Linux has /proc')
+def test_where_the_processes_cannot_be_listed_the_build_goes_on(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Some sandboxes open every folder but this one."""
+
+    def refused(folder: str) -> None:
+        raise PermissionError(errno.EACCES, 'Permission denied', folder)
+
+    with monkeypatch.context() as here:
+        here.setattr(os, 'listdir', refused)
+        assert left_cli(tmp_path) is None
 
 
 @pytest.mark.parametrize(

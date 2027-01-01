@@ -64,9 +64,10 @@ def left_cli(home: Path) -> int | None:
 def _running() -> Iterator[tuple[int, str]]:
     """The number of each process that runs here, with its command line."""
     if os.path.exists('/proc/self/cmdline'):  # On Linux, where many images have no ps.
-        for told in Path('/proc').glob('[0-9]*/cmdline'):
-            with contextlib.suppress(OSError):  # It has just ended.
-                yield int(told.parent.name), told.read_text('utf-8', 'replace')
+        with contextlib.suppress(OSError):  # A sandbox may refuse to list them.
+            for pid in filter(str.isdecimal, os.listdir('/proc')):
+                with contextlib.suppress(OSError):  # It has just ended.
+                    yield int(pid), Path('/proc', pid, 'cmdline').read_text('utf-8', 'replace')
         return
     argv = ['ps', '-axww', '-o', 'pid=,args=']
     with contextlib.suppress(OSError):  # PATH may lack ps.

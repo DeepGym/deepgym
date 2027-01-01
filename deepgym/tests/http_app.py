@@ -3,6 +3,7 @@
 import base64
 import html
 import json
+import select
 import socket
 import struct
 import threading
@@ -108,8 +109,8 @@ class App:
                 if route.endswith('/lost'):
                     self.close_connection = True  # the request arrived; the response never does
                     return
-                if route.endswith('/slow'):
-                    time.sleep(3)
+                if route.endswith('/slow') and select.select([self.connection], [], [], 3)[0]:
+                    return  # the client hung up: an answer would only print an error, late
                 if route.endswith(('/partial', '/reset')):  # the status, headers, part of the body
                     self.send_response(200)
                     self.send_header('Content-Length', '100')

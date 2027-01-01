@@ -227,6 +227,8 @@ def _plain(obj: Any) -> Any:
     of complex stays what it is, and so a handle whose methods the judge can call."""
     if type(obj) in _PLAIN or obj is None:
         return obj
+    if issubclass(type(obj), str):  # What it holds: for an enum, str() gives the member's name.
+        return str.__str__(obj)
     for base in _PLAIN:
         if isinstance(obj, base):
             return base(obj)

@@ -6,9 +6,11 @@ test_harbor_collect_runner.py.
 
 from __future__ import annotations
 
+import itertools
 import json
 import shlex
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,7 +21,7 @@ from deepgym.exceptions import (
     SandboxExpiredError,
     SandboxUnreachableError,
 )
-from deepgym.harbor import HarborEnvironment, HarborTask
+from deepgym.harbor import HarborEnvironment, HarborTask, agent
 from deepgym.harbor.collect import CollectHook
 from deepgym.harbor.collect_runner import KEPT_BYTES, MARK
 from deepgym.sandboxes import ExecResult
@@ -321,6 +323,9 @@ def test_a_sandbox_that_fails_under_a_hook_ends_the_run(
     failure: Exception,
     judged: bool,
 ) -> None:
+    # The clock goes on by a second at each look, and the script takes one of three. On the real
+    # clock the run takes a millisecond, so a pause in the script would count as stalling.
+    monkeypatch.setattr(agent, 'time', SimpleNamespace(monotonic=itertools.count().__next__))
     box = failing(left(), place, failure)
     result, _ = graded(local_dg, monkeypatch, box, hooks({'command': 'dump', 'user': 'builder'}))
     assert result.score == 0 and result.has_verdict is judged

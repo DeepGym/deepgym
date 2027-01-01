@@ -227,7 +227,8 @@ def _at_work(session: Session) -> int:
 _WAITS = 'echo $$ > "at work"; exec sleep 600'
 _CHECKS = """import os, time
 open('answer').close()
-open('at work', 'w').write(str(os.getpid()))
+with open('at work', 'w') as file:  # One that closes by itself swallows what a handler raises.
+    file.write(str(os.getpid()))
 time.sleep(600)
 """
 _CATCHES_IT = """import signal
@@ -278,7 +279,7 @@ def test_a_local_session_whose_verifier_it_hits_has_no_verdict_either(code: str)
         session.start()
         session.step(Action(action_type='write_file', path='answer', content='42'))
         score = pool.submit(session.score)
-        for hit in (_at_work(session), process_groups.watcher().pid):
+        for hit in (process_groups.watcher().pid, _at_work(session)):
             os.kill(hit, signal.SIGTERM)
         with pytest.raises(SandboxUnreachableError, match='interrupted'):
             score.result(_LONG_S)

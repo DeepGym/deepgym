@@ -99,6 +99,19 @@ def build_of(gym: Path) -> BuildRecord | None:
     return next((build for build in builds if grader in _left_by(build)), None)
 
 
+def where_for_qa(gym: Path) -> list[str]:
+    """The arguments of ``deepgym qa`` that say where it can run for the gym in the folder *gym*:
+    there where its build ran, or else the model whose commands are among its controls."""
+    from deepgym.qa.run_answers import commands_of_a_model
+
+    if (gym / 'task.toml').is_file():
+        return ['--mode', 'e2b']  # Local mode grades no Harbor task, and Docker only a few.
+    if (built := build_of(gym)) and built.where_for_qa:
+        return built.where_for_qa
+    _, mode = commands_of_a_model(gym) or (None, '')
+    return ['--mode', mode, *['--allow-local-exec'] * (mode == 'local')] if mode else []
+
+
 def _left_by(build: BuildRecord) -> list[bytes]:
     """The graders in the two folders where *build* left its gym: the workspace, and beside it."""
     left = [Path(build.workspace, 'envs', build.gym)] if build.gym else []

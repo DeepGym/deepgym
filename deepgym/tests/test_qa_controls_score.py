@@ -189,6 +189,7 @@ def test_beside_a_patch_its_input_goes_by_the_same_name(tmp_path: Path) -> None:
         # There it says the same as wrong, and more.
         ('must_zero/x.py', 'wrong', ['must_fail', 'must_zero']),
         ('must_score/0.5_x.py', 'wrong', ['must_fail', 'must_score']),
+        ('must_score/0_x.py', 'wrong', ['must_fail', 'must_score']),
         ('must_score/0.5-1_x.py', 'wrong', ['must_fail', 'must_score']),
         # There it says something else than the last word.
         ('must_score/1.0_x.py', 'wrong', ['must_fail']),

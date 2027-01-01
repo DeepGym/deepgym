@@ -13,9 +13,15 @@ from typing import NamedTuple
 import deepgym
 from deepgym.case_text import written_out
 from deepgym.file_writing import write_atomically
-from deepgym.harbor.environment import HarborEnvironment
 from deepgym.models import Environment, MultiTurnEnvironment
-from deepgym.qa.answer_files import WORDS, Answer, answer_suffix, read_answers, words_for_none
+from deepgym.qa.answer_files import (
+    WORDS,
+    Answer,
+    answer_suffix,
+    called,
+    read_answers,
+    words_for_none,
+)
 from deepgym.qa.control_files import SHOWS, input_beside
 from deepgym.qa.marks import Marks
 from deepgym.qa.report import report_dir, report_path
@@ -212,10 +218,7 @@ def _is_in(folder: Path, beside: Path) -> bool:
 
 def _digest(env: Environment | MultiTurnEnvironment) -> str:
     """What *env* holds, whatever it is called now."""
-    unnamed: dict[str, object] = {'name': None}
-    if isinstance(env, HarborEnvironment):  # Its task goes by the name of the folder too.
-        unnamed['harbor_task'] = env.harbor_task.model_copy(update={'name': 'task'})
-    return environment_sha256(env.model_copy(update=unnamed))
+    return environment_sha256(called(env, None))
 
 
 def _folders(beside: Path) -> tuple[Path, ...]:

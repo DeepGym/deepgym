@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -57,7 +58,7 @@ def check_set(names: Sequence[str], mode: str, logs: Path | None) -> QAStatus:
     if unrun := names[len(rows) :]:
         print(not_run(unrun))
     first = next(row.name for row in rows if row.status == result)
-    print(f'Every check and warning of one: deepgym check {first} --mode {mode}')
+    print(f'Every check and warning of one: deepgym check {shlex.quote(first)} --mode {mode}')
     return result
 
 

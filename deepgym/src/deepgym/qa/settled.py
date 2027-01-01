@@ -61,7 +61,7 @@ def check_word(answers: Sequence[Answer], by: str, why: str) -> None:
         if answer.text.startswith(EXPECT):
             raise ValueError(
                 f'{answer.name} begins with "{EXPECT}", which has a meaning in a control. Take '
-                'that line out and give the folder again'
+                'that line out, and give the answer in a folder to deepgym qa --answers'
             )
 
 
@@ -92,7 +92,9 @@ def settle(folder: Path, answer: Answer, task: str, word: Word, by: str, why: st
     # Settled again by the control's name, only the earlier line knows who wrote it.
     known = [found[1] for c in held if (found := _AUTHOR.search(c.settled))]
     if author := ' '.join(answer.said.by.split()) or next(iter(known), ''):
-        seen.append(f'written by {author}')  # Behind the digests, so that no name can pass for one.
+        # Behind the digests, so that no name can pass for one, and without a ": ", which would end
+        # it there for whoever reads the line.
+        seen.append(f'written by {re.sub(":+ ", " ", author)}')
     line = f'{SETTLED}{by} on {day} ({", ".join(seen)}): {why}\n'
     write_atomically(path, line + answer.text, mode=0o644)
     shown = answer.input or next((c.input for c in held if c.input), '')

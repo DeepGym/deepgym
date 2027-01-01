@@ -94,6 +94,16 @@ def answer_suffix(env: Environment | MultiTurnEnvironment) -> str:
     return path.suffix
 
 
+def called(
+    env: Environment | MultiTurnEnvironment, name: str | None
+) -> Environment | MultiTurnEnvironment:
+    """*env* under another *name*, as in a copy of its folder."""
+    names: dict[str, object] = {'name': name}
+    if isinstance(env, HarborEnvironment):  # Its task goes by the name of the folder too.
+        names['harbor_task'] = env.harbor_task.model_copy(update={'name': name or 'task'})
+    return env.model_copy(update=names)
+
+
 def answers_in(folder: Path, suffix: str) -> list[Path]:
     """The files of the answers in *folder*, by name: those that end with *suffix*, but for one that
     shows a mistake, also if the answer with that is missing."""

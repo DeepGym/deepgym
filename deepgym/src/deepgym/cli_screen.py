@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, TextIO
 
 from deepgym.cli_compare import how_to_compare
 from deepgym.cli_running import tell
+from deepgym.cli_settle import how_to_settle
 from deepgym.sandboxes import PROVIDERS
 from deepgym.screen_table import (
     attempt_line,
@@ -315,5 +316,8 @@ def run(args: argparse.Namespace) -> None:
     if all(attempt['score'] is None for row in rows for attempt in row['attempts']):
         sys.exit(2)  # nothing was measured
     tell(f'To see the runs, start deepgym console. Their report: {args.out}')
+    # An agent inside the sandbox leaves no answer that could be settled.
+    if not (args.host_relay or args.allow_model_credentials) and (line := how_to_settle(rows)):
+        tell(line)
     if not args.gate:  # That one stops at a high reward, so compare refuses its report.
         tell(how_to_compare(args.out, rows))

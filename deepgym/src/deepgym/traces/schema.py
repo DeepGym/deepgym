@@ -43,6 +43,7 @@ from pydantic_core import to_json
 
 from deepgym.file_listing import ChangedFile
 from deepgym.models import (
+    DIFFICULTIES,
     FINGERPRINT,
     Action,
     Environment,
@@ -114,6 +115,18 @@ def environment_sha256(env: MultiTurnEnvironment | Environment) -> str:
     if 'allowed_actions' in data:
         data['allowed_actions'] = sorted(data['allowed_actions'])
     return sha256_text(json.dumps(data, sort_keys=True, separators=(',', ':')))
+
+
+def sha256_with_each_word(env: MultiTurnEnvironment | Environment) -> list[list[str]]:
+    """The fingerprints that *env* has with each word for its difficulty, in a list for each way in
+    which it runs: as it is, and without its step limit, which a screen lifts."""
+    ways = [env]
+    if isinstance(env, MultiTurnEnvironment):
+        ways.append(env.model_copy(update={'max_steps': None}))
+    return [
+        [environment_sha256(way.model_copy(update={'difficulty': word})) for word in DIFFICULTIES]
+        for way in ways
+    ]
 
 
 class AgentMeta(BaseModel):

@@ -521,8 +521,9 @@ the `answers` check says how each was meant, and which are
 
 - `to settle`: a wrong answer got full marks, or a right one did not. Nobody knows yet whether the
   verifier is mistaken or the one who wrote the answer, so nothing fails, but the check is
-  inconclusive, and with it QA. If it is the verifier, repair it. If the answer has a slip, correct
-  its file, or its name, and give the folder again. Or [settle](#settle-an-answer) it;
+  inconclusive, and with it QA. If it is the verifier, repair it. If the task can be read in two ways,
+  make it clear there, as long as nobody has trained on the gym. If the answer has a slip, correct its
+  file, or its name, and give the folder again. Or [settle](#settle-an-answer) it;
 - `without a verdict`: the check is inconclusive for this one too;
 - `that did not apply or run`: a wrong answer that ended with an error before it passed a case, such
   as a patch that does not fit or a file with a typo. It shows nothing of the verifier. The check
@@ -674,7 +675,8 @@ can add what is wrong with each answer, or for a right one its way:
 
 ### Settle an answer
 
-Once you know what an answer is, say so. `deepgym qa` names the command near its end:
+Once you know what an answer is, say so. `deepgym qa` names the command near its end. What a model
+answered in a run [goes by the number of that run](#settle-the-answer-of-a-run).
 
 ```bash
 deepgym settle ./my_gym mine/off_by_one.diff --as wrong --by "Jane Doe" --why "it skips the last row"
@@ -688,6 +690,8 @@ deepgym settle ./my_gym mine/off_by_one.diff --as wrong --by "Jane Doe" --why "i
 
 You can name several answers at once, if one word and one reason fit them all. If the verifier is
 wrong about them, repair it, or [let an agent do that](second-ai.md#let-an-agent-repair-the-verifier).
+If a right answer gets less because the task can be read in two ways, it is often quicker to make the
+task clear and settle the answer after that. Do so only as long as nobody has trained on the gym.
 
 If QA passes then, the answers known so far score as they should. That says nothing about new ones: a
 repair closes the holes that somebody has found. So have new answers written after it, by [a second
@@ -708,6 +712,32 @@ You can change your mind: the last word counts, and the earlier file goes. Only 
 one that you moved to `must_zero/` or `must_score/`, as it says the same there and more. A control
 without that line settles nothing, as whoever wrote the environment can have written it. In a build
 the agent can settle nothing at all.
+
+### Settle the answer of a run
+
+You have read what a model answered, and it is right, but the verifier gave it less than full marks? Or it
+is wrong and got them? Then name the run by its number, or by the first 8 letters of that. The [DeepGym
+UI](../console.md) shows them, and [`deepgym screen`](../screen.md) ends with the command for the first
+answer that got less than full marks:
+
+```bash
+deepgym settle ./my_gym 3f9a1c2e --as right --by "Jane Doe" --why "the task allows either order"
+```
+
+- **Read the whole answer first.** It becomes a control as it is, goes to whoever gets the gym, and runs
+  wherever QA runs. If something in it looks like a secret, the command names the file, and you take
+  that out. The first line says which model wrote it, and in which run.
+- **The run has to be on this machine,** in `~/.deepgym/traces` or `$DEEPGYM_TRACES_DIR`.
+- **If the gym has changed since,** the command says so. The score of the run says nothing about the gym
+  as it is now, and the next `deepgym qa` grades the answer there.
+- **If the run was a session,** the control holds what the model did: each command, file and call, and its
+  last words. QA plays them one after another, without the pauses that the model made. If there are
+  commands among them, `deepgym qa` does not start in local mode unless you pass `--allow-local-exec`, as
+  nothing there keeps them from your files.
+- **Some runs leave nothing to settle,** and the command says why. A limit may have cut the answer off, the
+  trace may hide a part of it, or the agent may have worked
+  [inside the sandbox](../agent-harnesses.md#with-the-host-relay). Nor can a session on a desktop be
+  settled, as its clicks need the pauses.
 
 ## Mutation testing
 
@@ -977,7 +1007,8 @@ inconclusive. A refused request (a bad key or model) stops the run.
 
 `--model` runs model-generated code, so with `--mode local` (the default) or `auto` (which
 can fall back to local) it refuses to start unless you pass `--allow-local-exec`. Use a
-sandboxed mode instead.
+sandboxed mode instead. The same holds for a control that is
+[the run of a model](#settle-the-answer-of-a-run) with commands in it.
 
 ## Statuses, exit codes and reports
 

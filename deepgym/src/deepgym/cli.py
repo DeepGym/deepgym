@@ -201,7 +201,8 @@ def _build_parser() -> argparse.ArgumentParser:
     qa_p.add_argument(
         '--allow-local-exec',
         action='store_true',
-        help='Let --model run model-generated code on this machine (--mode local or auto)',
+        help='Let --model, and a control that is the run of a model, run model-generated code on '
+        'this machine (--mode local or auto)',
     )
     qa_p.add_argument('--json', action='store_true', help='Print the reports as JSON')
     qa_p.add_argument(
@@ -878,6 +879,7 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     )
     from deepgym.qa.outage import QAClient
     from deepgym.qa.report import overall
+    from deepgym.qa.run_answers import commands_of_a_model
     from deepgym.registry import entry_label, list_environments
 
     if channel := os.environ.get('DEEPGYM_BUILD_CHANNEL'):
@@ -942,8 +944,11 @@ def _cmd_qa(args: argparse.Namespace) -> None:
         option = '--answers' if args.answers else '--second-ai'
         print(f'Error: {option} needs exactly one environment', file=sys.stderr)
         sys.exit(2)
-    if args.model and args.mode in ('local', 'auto'):
-        _guard_local_model_code(args.mode, args.allow_local_exec)
+    folders = {str(gym): found for gym in targets if (found := cli_mode.folder_of(gym))}
+    if args.mode in ('local', 'auto'):
+        runs = filter(None, map(commands_of_a_model, folders.values()))
+        if what := '--model' if args.model else next((control for control, _ in runs), None):
+            _guard_local_model_code(args.mode, args.allow_local_exec, what)
 
     notices = sys.stderr if args.json else sys.stdout  # --json keeps stdout pure JSON
     if args.answers or args.second_ai:
@@ -955,7 +960,6 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     for target in targets:
         if isinstance(target, Path):
             print(f'Using the folder {target.resolve()}', file=notices)
-    folders = {str(gym): found for gym in targets if (found := cli_mode.folder_of(gym))}
     for warning in ignored_keys(folders):
         print(warning, file=notices)
     whole_sets = args.all or len(targets) > len(args.envs)
@@ -1175,8 +1179,9 @@ def _cmd_check(args: argparse.Namespace) -> None:
     _exit_for(overall(check.status for check in checks))
 
 
-def _guard_local_model_code(mode: str, allowed: bool) -> None:
-    """Exit unless the user opted in to running model-generated code on this machine.
+def _guard_local_model_code(mode: str, allowed: bool, what: str | Path = '--model') -> None:
+    """Exit unless the user opted in to running model-generated code on this machine, as *what*
+    does.
 
     'auto' counts as local because it silently falls back to local execution. With the
     opt-in but no sandbox-exec or bwrap, exit too, unless the user also allowed running
@@ -1184,7 +1189,7 @@ def _guard_local_model_code(mode: str, allowed: bool) -> None:
     """
     if not allowed:
         print(
-            f'Error: --model runs model-generated code, and --mode {mode} can run it on this '
+            f'Error: {what} runs model-generated code, and --mode {mode} can run it on this '
             'machine. Use a sandboxed mode (--mode docker, apple, daytona, modal or e2b), '
             'or pass --allow-local-exec to accept the risk.',
             file=sys.stderr,

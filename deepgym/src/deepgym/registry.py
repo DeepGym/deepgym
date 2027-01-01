@@ -586,6 +586,11 @@ def parse_actions(text: str, variant: int = 0) -> list[Action]:
     return [Action.model_validate(item) for item in data]
 
 
+def actions_text(actions: Iterable[Action]) -> str:
+    """*actions* in the form of reference_actions.json, as :func:`parse_actions` reads them."""
+    return json.dumps([action.model_dump(exclude_defaults=True) for action in actions]) + '\n'
+
+
 def _read_reference_actions(env_dir: Path, variant: int = 0) -> list[Action] | None:
     """Return the scripted reference episode in *env_dir*, or None if it has none.
 
@@ -774,7 +779,7 @@ def harbor_tasks_in(folder: Path, *, by_name: bool = True) -> str:
         return one
     return (
         f'{one}, or give them a name with deepgym harbor import {shlex.quote(str(folder))} '
-        f'--register NAME, and use NAME, or NAME/{names[0]} for one'
+        f'--register NAME, and use NAME, or NAME/{shlex.quote(names[0])} for one'
     )
 
 

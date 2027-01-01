@@ -12,7 +12,9 @@ import pytest
 from deepgym.core import DeepGym
 from deepgym.harbor import HarborEnvironment
 from deepgym.models import CaseResult, RunResult
+from deepgym.traces import write_trace
 from tests.provider_outages import DOWN, no_sandbox
+from tests.single_turn_support import single_turn
 from tests.test_factory import _cli
 from tests.test_harbor_task_config import task_folder
 from tests.test_qa_harbor_report import _ran
@@ -99,6 +101,7 @@ def test_a_person_reads_what_the_tests_printed_and_settles_the_script(
         '    mine/fixed.sh is meant as wrong and scored 1\n'
         '    mine/right_1.sh is meant as right and scored 0\n'
     ) in out
+    assert '\nIf the task can be read in two ways, make it clear there, ' in out  # For the second.
     (path,) = (tmp_path / 'reports').glob('*.questions.txt')
     assert f'What to settle, with what is known of each answer: {path}\n' in out
     kept = next((tmp_path / 'reports').glob('*.answers')) / 'mine'
@@ -218,6 +221,22 @@ def test_the_answers_are_found_again_where_the_task_lies_now(
 
     assert f'Answers that were kept for {task} count here too: mine\n' in out
     assert '1 to settle, as the verifier does not see them as meant:\n    mine/right_1.sh ' in out
+
+
+def test_a_models_run_counts_for_the_task_under_another_name(
+    task: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path / 'traces'))
+    nothing = _ran(0, None).model_copy(update={'metrics': None})
+    monkeypatch.setattr(DeepGym, 'run', lambda *_, **__: nothing)
+    trace, _ = single_turn(DeepGym(mode='local'), HarborEnvironment.from_dir(task), _AWK)
+    write_trace(trace)
+    other = str(task.rename(tmp_path / 'other'))
+
+    assert _cli('settle', other, trace.trace_id, '--as', 'right', *_WORD) == 0
+
+    said = f'The verifier did so in run {trace.trace_id[:8]}, and the gym has not changed since.'
+    assert said in capsys.readouterr().out
 
 
 def test_a_task_without_a_solution_takes_none(

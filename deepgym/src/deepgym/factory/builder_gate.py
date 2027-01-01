@@ -32,7 +32,7 @@ from deepgym.qa.old_code import BEFORE_FIX, takes_old_code
 from deepgym.qa.outage import QAClient
 from deepgym.qa.report import CONTROLS_CHECK, MUTANTS_CHECK, SETTLED_CHECK
 from deepgym.qa.unchanged import UNCHANGED_CHECK, cosmetic_patch, fixed_file
-from deepgym.registry import load_environment_dir
+from deepgym.registry import actions_text, load_environment_dir
 from deepgym.solution_runtime import apply_patch
 
 _BASELINE = Path('controls', 'must_fail', BUILDER_BASELINE)
@@ -293,7 +293,7 @@ def _shortcuts(folder: Path, env: Environment | MultiTurnEnvironment) -> dict[Pa
         actions = do_everything(env)
         if not any(action.action_type != 'done' for action in actions):
             raise ValueError('the allowed actions provide no busy episode distinct from quitting')
-        answer = json.dumps([action.model_dump(exclude_defaults=True) for action in actions]) + '\n'
+        answer = actions_text(actions)
     elif (folder / 'reference_solution.py').is_file() and env.language == 'python':
         stubs = stub_solution(env.reference_solution or '')
         # A script still produces a fixed output even when it exposes no functions.

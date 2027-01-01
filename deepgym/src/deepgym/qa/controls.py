@@ -20,6 +20,7 @@ import re
 from collections.abc import Collection, Iterator, Sequence
 from itertools import islice
 from pathlib import Path
+from shlex import quote
 from typing import TYPE_CHECKING
 
 from deepgym.harbor.environment import HarborEnvironment
@@ -272,7 +273,7 @@ def _stale(controls: Sequence[Control], task: str) -> list[QACheck]:
             name=label,
             status='inconclusive',
             details=f'{label}: the task has changed since {word.by} settled it as {word.word}. '
-            f'Settle it again: deepgym settle ENV {label}',
+            f'Settle it again: deepgym settle ENV {quote(label)}',
         )
         for label, word in words.items()
         if word and word.outdated

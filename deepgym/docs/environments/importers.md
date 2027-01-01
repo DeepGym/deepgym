@@ -908,7 +908,7 @@ reference did not score 1.0, it also says when the tests may not reach
 ```console
 $ deepgym check my-tasks/hello-world --mode e2b
 hello-world: PASS  reference 1.00, empty 0.00
-  approval: not approved yet: deepgym qa ./my-tasks/hello-world --approve --by NAME once it passes; for a reference in Python or JSON add --mutants, which also tries broken versions of it
+  approval: not approved yet: deepgym qa ./my-tasks/hello-world --mode e2b --approve --by NAME once it passes; for a reference in Python or JSON add --mutants, which also tries broken versions of it
 Logs: /home/you/.deepgym/checks/hello-world
 ```
 

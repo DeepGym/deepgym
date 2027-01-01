@@ -12,7 +12,7 @@ import deepgym
 from deepgym.cli_answers import loaded
 from deepgym.cli_mode import build_of, folder_of
 from deepgym.exceptions import IncompatibleTaskError
-from deepgym.factory.approval import folder_argument
+from deepgym.factory.approval import folder_argument, gym_argument
 from deepgym.factory.build_ending import SECOND_AI, as_controls
 from deepgym.harbor.environment import HarborEnvironment
 from deepgym.models import Environment, MultiTurnEnvironment
@@ -49,13 +49,18 @@ def next_steps(report: QAReport, target: str | Path, args: argparse.Namespace) -
     for, or get new answers, unless a second AI has just written some."""
     checks = {check.name: check for check in report.checks}
     asked = to_settle(checks[ANSWERS_CHECK]) if ANSWERS_CHECK in checks else []
-    name = folder_argument(target) if isinstance(target, Path) else target
+    name = gym_argument(target)
     steps = []
     if asked:
         meant = 'right' if meant_right(asked[0]) else 'wrong'
         command = f'deepgym settle {name} {shlex.quote(asked[0])} --as {meant} --by NAME --why TEXT'
+        steps.append('If the verifier is mistaken, repair it and run QA again.')
+        if any(map(meant_right, asked)):
+            steps.append(
+                'If the task can be read in two ways, make it clear there, as long as nobody has '
+                'trained on the gym, and then settle the answer.'
+            )
         steps += [
-            'If the verifier is mistaken, repair it and run QA again.',
             f'To settle one for good, as wrong, right or open: {command}',
             _ONCE_SETTLED,
         ]

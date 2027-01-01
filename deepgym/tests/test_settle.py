@@ -185,6 +185,9 @@ def test_only_a_persons_word_settles_an_answer(
 
     assert _checks(gym, capsys)['answers'][0] == status
 
+    assert _cli('settle', str(gym), 'mine/five.py', '--as', 'wrong', *_WORD) == 0
+    assert control.exists() == (not line)  # The last word takes the place of a word alone.
+
 
 def test_qa_ends_with_the_command_and_settling_says_what_follows(
     gym: Path, capsys: pytest.CaptureFixture[str]
@@ -192,7 +195,8 @@ def test_qa_ends_with_the_command_and_settling_says_what_follows(
     capsys.readouterr()
     _cli('qa', str(gym), '--reruns', '0')
     said = f': deepgym settle {gym} mine/five.py --as wrong --by NAME --why TEXT'
-    command, then = capsys.readouterr().out.splitlines()[-2:]
+    repair, command, then = capsys.readouterr().out.splitlines()[-3:]
+    assert repair == 'If the verifier is mistaken, repair it and run QA again.'
     assert command.endswith(said)  # Nothing to cut off a copy.
     assert then.startswith('As wrong it becomes a control in controls/must_fail/, and QA fails if ')
     (gym / APPROVAL_FILE).write_text('{}')
@@ -235,8 +239,13 @@ def test_the_command_for_an_answer_that_was_meant_as_right_says_so(
 
     _cli('qa', str(gym), '--reruns', '0', '--answers', str(_answers(tmp_path / 'a', right_1=_FIVE)))
 
-    said = f': deepgym settle {gym} a/right_1.py --as right --by NAME --why TEXT\n'
-    assert said in capsys.readouterr().out
+    *_, repair, clearer, command, _ = capsys.readouterr().out.splitlines()
+    assert repair == 'If the verifier is mistaken, repair it and run QA again.'
+    assert clearer == (
+        'If the task can be read in two ways, make it clear there, as long as nobody has trained '
+        'on the gym, and then settle the answer.'
+    )
+    assert command.endswith(f': deepgym settle {gym} a/right_1.py --as right --by NAME --why TEXT')
 
 
 @pytest.mark.parametrize(

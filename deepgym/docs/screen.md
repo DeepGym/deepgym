@@ -445,6 +445,15 @@ sentence that can be read in two ways, so read the task again before you call th
 Each of the 8 wrong answers failed the same check: same_day (2027-03-01). Before you call the gym hard, see whether the task says clearly what it asks for there.
 ```
 
+If you read a run and find its answer right, although it got less than full marks, either the verifier or
+the task is mistaken. Then [settle that answer](authoring/qa-gate.md#settle-the-answer-of-a-run) by the
+number of its run, and it goes with the gym as a control. A line at the end gives the command for the
+first answer that can be one:
+
+```
+If you find an answer right that got less than full marks, settle it. For the first one: deepgym settle ./my_gym 3f9a1c2e --as right --by NAME --why TEXT
+```
+
 To see whether one model beats another, screen the same tasks with each and run
 [`deepgym compare`](compare.md#with-one-command) on the two reports.
 

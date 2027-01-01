@@ -12,10 +12,10 @@ from typing import NamedTuple
 from deepgym.compare import Attempt, attempts_from_traces, by_old_rule
 from deepgym.exceptions import DeepGymError
 from deepgym.json_reading import json_object
-from deepgym.models import DIFFICULTIES, Environment, MultiTurnEnvironment
+from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.screen_table import asked_effort
 from deepgym.traces import Trace, is_trace_file, load_trace
-from deepgym.traces.schema import environment_sha256
+from deepgym.traces.schema import environment_sha256, sha256_with_each_word
 
 NO_LEVELS = 'no levels'
 """In the place of a level of effort, for a model that has none."""
@@ -171,12 +171,7 @@ def with_any_difficulty(
         if hasattr(gym, 'harbor_task'):  # Its word is in no hash.
             continue
         asked.append(key)
-        ways = [gym] if gym else []
-        if isinstance(gym, MultiTurnEnvironment):  # A screen lifts the step limit.
-            ways.append(gym.model_copy(update={'max_steps': None}))
-        for way in ways:
-            words = [way.model_copy(update={'difficulty': word}) for word in DIFFICULTIES]
-            hashes = [environment_sha256(each) for each in words]
+        for hashes in sha256_with_each_word(gym) if gym else []:
             same |= dict.fromkeys(hashes, hashes[0])
     # Only now, as a copy of it that is still here tells the same.
     unknown = [key for key in asked if not hashes_of[key] & same.keys() and not _from_python(key)]

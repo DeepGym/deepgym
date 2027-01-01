@@ -1,5 +1,5 @@
 """The commands that ``deepgym settle`` ends with, and the approval that ``deepgym check`` names,
-run where the build of the gym ran."""
+run where the build of the gym ran. Without a build, those of ``settle`` run where the run was."""
 
 from __future__ import annotations
 
@@ -9,10 +9,15 @@ from pathlib import Path
 import pytest
 
 from deepgym.cli_mode import build_of
+from deepgym.core import DeepGym
 from deepgym.factory.approval import approval_check
+from deepgym.registry import load_environment_dir
+from deepgym.sandboxes import PROVIDERS
+from deepgym.traces import write_trace
 from tests.build_records import AGENT_CRASH, a_build, a_record, a_report
+from tests.single_turn_support import single_turn
 from tests.test_factory import _cli
-from tests.test_settle import _WORD
+from tests.test_settle import _FIVE, _WORD
 from tests.test_settle import gym as gym  # As the fixtures of the settled answers have it.
 from tests.test_settle import gym_fixture as gym_fixture
 
@@ -28,9 +33,9 @@ def _built(gym: Path, mode: str, **more: str) -> None:
     a_build(a_report('pass'), gym='sums', gym_path=str(gym), **where, **more)
 
 
-def _said(gym: Path, capsys: pytest.CaptureFixture[str]) -> str:
+def _said(gym: Path, capsys: pytest.CaptureFixture[str], *answers: str) -> str:
     capsys.readouterr()
-    assert _cli('settle', str(gym), 'mine/five.py', '--as', 'wrong', *_WORD) == 0
+    assert _cli('settle', str(gym), *(answers or ['mine/five.py']), '--as', 'wrong', *_WORD) == 0
     return capsys.readouterr().out
 
 
@@ -54,6 +59,28 @@ def test_they_keep_the_mode_of_the_build(
     assert approval.startswith(f'not approved yet: deepgym qa {gym}{qa} --approve --by NAME once')
 
 
+@pytest.mark.parametrize('mode', ['local', 'daytona', *PROVIDERS])
+def test_without_a_build_they_run_where_the_model_did(
+    gym: Path,
+    tmp_path: Path,
+    local_dg: DeepGym,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+) -> None:
+    monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path / 'traces'))
+    trace, _ = single_turn(local_dg, load_environment_dir(gym), _FIVE)
+    there = trace.provenance.model_copy(update={'provider': mode})
+    write_trace(trace)  # The first was here, and a sandbox has all that it needs.
+    write_trace(trace.model_copy(update={'trace_id': 'ab' * 16, 'provenance': there}))
+
+    said = _said(gym, capsys, trace.trace_id, 'ab' * 16)
+
+    where = '' if mode == 'local' else f' --mode {mode}'
+    assert f', then: deepgym qa {gym}{where}\n' in said
+    assert said.endswith(f': deepgym build --repair {gym} --agent claude --headless{where}\n')
+
+
 def test_qa_does_not_get_the_consent_that_only_a_build_takes() -> None:
     built = a_record(mode='docker', unsafe_local_qa=True)
 
@@ -68,7 +95,8 @@ def test_a_copy_of_the_gym_and_a_later_build_of_it_count_too(
     _built(gym, 'docker')
     mine = shutil.copytree(gym, tmp_path / 'my own' / 'sums')
 
-    assert _said(mine, capsys).endswith(' --headless --mode docker\n')
+    assert f"\nNext: deepgym qa '{mine}' --mode docker\n" in (said := _said(mine, capsys))
+    assert said.endswith(' --headless --mode docker\n')
 
     _built(mine, 'local')
 

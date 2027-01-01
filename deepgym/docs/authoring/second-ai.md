@@ -52,7 +52,8 @@ QA is inconclusive as long as one of them waits for you. Nothing is decided with
   [let an agent repair the verifier](#let-an-agent-repair-the-verifier).
 - **You know what the answer is.** Say so with [`deepgym settle`](qa-gate.md#settle-an-answer). It
   becomes a control of the gym, with your name and your reason.
-- **The task leaves it open.** Settle it as open, or better, let the task say it.
+- **The task leaves it open.** Settle it as open. Or better, let the task say it, as long as nobody has
+  trained on the gym.
 
 How the answers are kept, compared and settled is on the page of [the QA gate][gate]. It is the same
 for answers that a person wrote.

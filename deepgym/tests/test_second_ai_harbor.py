@@ -16,7 +16,7 @@ import pytest
 
 from deepgym.cli_answers import answers_place
 from deepgym.core import DeepGym
-from deepgym.exceptions import SandboxError
+from deepgym.exceptions import SandboxDiedError, SandboxError
 from deepgym.factory import second_ai_harbor
 from deepgym.harbor import HarborEnvironment
 from deepgym.models import RunResult
@@ -59,6 +59,10 @@ class Machine:
             self.told += [path, content.decode()]
             upload(content, path)
 
+        def uploaded_together(files: list[tuple[bytes, str]]) -> bool:
+            self.told.append(f'{len(files)} files at once')
+            return [uploaded(*file) for file in files] != []
+
         def ran(command: str, **options: object) -> object:
             self.told.append(command)
             search = ('--batch-all-objects', json.dumps(self.holds))
@@ -66,6 +70,7 @@ class Machine:
             return run(command, **options)
 
         monkeypatch.setattr(service.agent, 'upload', uploaded)
+        monkeypatch.setattr(service.agent, 'upload_together', uploaded_together, raising=False)
         monkeypatch.setattr(service.agent, 'exec', ran)
 
     def leaves(self, files: dict[str, str]) -> None:
@@ -142,6 +147,7 @@ def test_its_scripts_are_graded_and_say_who_wrote_them(
     (record,) = (tmp_path / 'reports').glob('*.second-ai/*/session.jsonl')
     assert f'What it does, as it goes: {record}\n' in said
     assert record.read_text().count('\n') == len(stream('claude'))
+    assert '2 files at once' in machine.told  # The instruction and the solution.
     assert '/check/instruction.md' in machine.told  # Its name for whoever made the task.
     told = ''.join(machine.told)
     assert _KEY not in told + record.read_text()
@@ -249,6 +255,16 @@ def test_answers_that_a_broken_off_session_left_are_graded(
     left = '.a.sh, tries/right_9.sh, wrong_\\x1b[2J.sh'
     assert f'Not taken, as no answer is called so: {left}\n' in said
     assert 'Not taken from claude: notes (an answer to sums is a .sh file)\n' in said
+
+
+def test_a_machine_that_ends_as_it_gets_its_files_gets_no_session(
+    task: Path, machine: Machine, service: StandIn, capsys: pytest.CaptureFixture[str]
+) -> None:
+    service.agent.upload_together = Mock(side_effect=SandboxDiedError('E2B has ended it.'))
+
+    code, said = _qa(task, capsys)
+
+    assert code == 2 and said.endswith('Error: E2B has ended it.\n') and not machine.argv
 
 
 def test_a_machine_that_is_gone_does_not_hide_why_the_session_ended(

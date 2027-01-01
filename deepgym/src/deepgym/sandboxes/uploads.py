@@ -7,6 +7,10 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from math import ceil, inf
 from tarfile import BLOCKSIZE
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from deepgym.sandboxes.protocol import Sandbox
 
 File = tuple[bytes, str]
 """A file's content, and its path in the sandbox."""
@@ -44,6 +48,11 @@ def upload_all(
             together = None
         for content, path in portion:
             one(content, path)
+
+
+def upload_to(sandbox: Sandbox, files: Iterable[File]) -> None:
+    """Write *files* as root into *sandbox*, together if its class has a way to."""
+    upload_all(files, sandbox.upload, getattr(sandbox, 'upload_together', None))
 
 
 def _portions(files: Iterable[File]) -> Iterator[list[File]]:

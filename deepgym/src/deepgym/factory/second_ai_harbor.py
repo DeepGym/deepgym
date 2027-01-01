@@ -41,6 +41,7 @@ from deepgym.json_reading import read_json
 from deepgym.own_claude_code import MOST_OUTPUT_TOKENS
 from deepgym.qa.solution_signs import blob_id
 from deepgym.redaction import redactor
+from deepgym.sandboxes.uploads import upload_to
 from deepgym.session import OUTPUT_DIR, _standalone
 from deepgym.who_waits import when_free
 
@@ -72,8 +73,7 @@ class _Session(HarborSession):
 
     def give(self, files: Mapping[str, bytes]) -> None:
         """Write *files* by their paths there, for whichever user works on the machine."""
-        for path, content in files.items():
-            self._backend._sandbox.upload(content, path)
+        upload_to(self._backend._sandbox, ((content, path) for path, content in files.items()))
         folders = sorted({f'/{PurePosixPath(path).parts[1]}' for path in files})
         self._as_root(f'chmod -R 755 {shlex.join(folders)}', 60)
 

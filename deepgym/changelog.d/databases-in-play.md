@@ -1,3 +1,0 @@
-### Fixed
-
-- **A session's verifier that ends with an error over a SQLite database of the agent's gives a 0, as over a file.** That is so if the database or a table in it is missing, or if the file is broken (`solution_error`). It goes for the errors of Python's `sqlite3`, also if a library such as pandas makes its own of them, and for Python's own, such as a `TypeError` over a row that isn't there. There is still no verdict if something else fails, such as the network, if the verifier opens a database of its own in another folder too, or if the agent's can be right though the verifier can't read it: a private file, one in WAL mode where the verifier may not write, one that a program has locked, or one that a newer SQLite has written.

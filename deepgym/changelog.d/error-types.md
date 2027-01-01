@@ -1,3 +1,0 @@
-### Fixed
-
-- **A right answer got a 0 if your verifier asks for `ValueError` and the answer raises an error of a class that inherits from it**, such as `json.JSONDecodeError` or its own `class InvalidAmount(ValueError)`. `except ValueError` and `pytest.raises(ValueError)` now catch these too, and the same holds for the other builtin types. The text of such an error still begins with the name of its class. If your verifier has `except ValueError` in front of `except SolutionError`, or looks at the type of the error, it gets these as a `ValueError` now. To tell such a class from a bare `ValueError`, look for its name in the text.

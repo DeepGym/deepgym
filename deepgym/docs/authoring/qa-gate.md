@@ -497,7 +497,7 @@ registry loads it from. A file that links into `controls/` is kept from the agen
 Whoever writes a control knows the verifier, and tends to try what it already catches. So let
 somebody write answers who has only the task, or write a few of your own before you open
 `verifier.py`. For a gym that takes patches, and for a Harbor task, [a second AI](second-ai.md) can do
-it. Put yours into a folder:
+it. Put yours into a folder (a multi-turn gym takes them only as [controls](#controls)):
 
 ```bash
 deepgym qa ./my_gym --answers mine

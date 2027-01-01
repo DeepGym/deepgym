@@ -368,7 +368,7 @@ def test_kept_answers_that_cannot_be_read_are_no_pass(
         (['sums', 'episodes', '--second-ai', 'claude'], '--second-ai needs exactly one env'),
         (['sums', '--answers', 'nowhere'], 'nowhere is not a folder'),
         (['sums', '--answers', 'empty'], 'empty holds no answer: a .py file for each'),
-        (['episodes', '--answers', 'mine'], 'episodes takes no answers from a folder: '),
+        (['episodes', '--answers', 'mine'], 'episodes is a multi-turn gym, which takes answers '),
     ],
 )
 def test_the_command_says_why_it_takes_no_answers(

@@ -149,7 +149,8 @@ deepgym run ./my_gym --solution wrong.py --mode docker
   get full marks, something is missing there, such as a package, and a 0 says nothing about an
   answer.
 - The answer to a `repo-patch` gym is a diff, and one that does not apply gets 0 too. A
-  `multi-turn` gym takes no single answer.
+  `multi-turn` gym takes answers only as [controls][controls]: put each wrong one into its
+  `controls/must_fail/` as a JSON list of actions, and `deepgym qa` fails if one gets full marks.
 - With several answers, put them into a folder. `deepgym qa ./my_gym --answers FOLDER --mode docker`
   scores the reference first, names those that get full marks, and tries them all again in each
   later `deepgym qa` of the gym ([answers from outside][answers]). For a gym that takes patches, and
@@ -350,6 +351,7 @@ Commercial use needs a license: [contact@deepgym.io](mailto:contact@deepgym.io).
 [verifiers]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/verifiers.md
 [isolation]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/verifier-isolation.md
 [qa-gate]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/qa-gate.md
+[controls]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/qa-gate.md#controls
 [answers]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/qa-gate.md#answers-of-somebody-who-has-not-seen-the-verifier
 [second-ai]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/second-ai.md
 [repair]: https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/authoring/second-ai.md#let-an-agent-repair-the-verifier

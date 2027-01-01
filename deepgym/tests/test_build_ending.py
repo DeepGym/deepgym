@@ -196,7 +196,7 @@ def test_a_build_whose_gate_could_not_run_names_the_command_that_runs_it() -> No
         ('reference_solution.diff', '/bin/claude', ['--answers FOLDER', '--second-ai claude']),
         ('reference_solution.diff', None, ['--answers FOLDER']),
         ('reference_solution.py', '/bin/claude', ['--answers FOLDER']),  # It writes patches alone.
-        ('reference_actions.json', '/bin/claude', []),  # A multi-turn gym takes no answers.
+        ('reference_actions.json', '/bin/claude', []),  # It does not load.
     ],
 )
 def test_a_pass_names_what_to_try_before_the_grader_is_read(

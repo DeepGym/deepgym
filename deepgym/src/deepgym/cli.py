@@ -718,6 +718,10 @@ def _cmd_run(args: argparse.Namespace) -> None:
                 env = load_environment_dir(target)
             else:
                 env = load_environment(target)
+            if isinstance(env, MultiTurnEnvironment):  # No other run waits for this import.
+                from deepgym.cli_next_steps import refuse_single_answers
+
+                refuse_single_answers(env, target, args.mode)
             if isinstance(env, HarborEnvironment):
                 print(*TaskSettings.from_task(env.harbor_task).lines(), sep='\n', file=notices)
         else:
@@ -855,7 +859,7 @@ def _cmd_audit(args: argparse.Namespace) -> None:
 
 def _cmd_qa(args: argparse.Namespace) -> None:
     from deepgym import cli_answers, cli_marks, cli_sets
-    from deepgym.cli_next_steps import next_steps
+    from deepgym.cli_next_steps import next_steps, refuse_single_answers
     from deepgym.cli_running import Running
     from deepgym.core import DeepGym
     from deepgym.factory.approval import approve, content_hashes, missing_evidence, snapshot
@@ -935,8 +939,9 @@ def _cmd_qa(args: argparse.Namespace) -> None:
     notices = sys.stderr if args.json else sys.stdout  # --json keeps stdout pure JSON
     if args.answers or args.second_ai:
         with _at_fault():  # A gym that does not load is bad, whatever is given for it.
-            cli_answers.loaded(targets[0])
+            env = cli_answers.loaded(targets[0])
     if args.answers:
+        refuse_single_answers(env, targets[0], args.mode)
         print(cli_answers.keep(args.answers, targets[0]), file=notices)
     for target in targets:
         if isinstance(target, Path):

@@ -11,7 +11,7 @@ from deepgym.console.job_agents import misfit
 from deepgym.factory.build_again import again, why_not
 from deepgym.factory.build_record import BuildRecord
 from deepgym.factory.builder_gate import EVIDENCE_CHECK
-from deepgym.models import MultiTurnEnvironment
+from deepgym.models import CONTROLS_DIR, REFERENCE_ACTIONS, MultiTurnEnvironment
 from deepgym.qa.episode_mutants import coding_episode
 from deepgym.qa.equivalent import EQUIVALENT_FILE
 from deepgym.qa.evidence import first_line
@@ -126,24 +126,26 @@ def _up_to_approval(gym: str, mode: str, command: str, excused: str) -> str:
     """What to do with the gym in *gym*, in the order of doing. Whoever knows its grader no longer
     sees what it misses, so their own answers come first, or those of a second AI if that can run
     here. With *mode* local, scoring them runs the grader as the person, who reads it before that.
-    A multi-turn gym takes no answers, but a model can work in it. *command* is its QA, and
-    *excused* names the reasons for the mutants that do not count."""
+    *command* is its QA, and *excused* names the reasons for the mutants that do not count."""
     verifier = shlex.quote(f'{gym}/verifier.py')
     approve = f'approve the gym: {command} --approve --by "YOUR NAME"'
     approve += f'\nTo see it in the DeepGym UI: {shlex.join(["deepgym", "register", gym])}'
-    if not any(Path(gym).glob('reference_solution.*')):
-        session, first = _session(gym), 'Next: '
-        if session and not misfit(gym, session, 'openai-tool'):
+    own, place = 'answers of your own, right and wrong ones', ', into a folder'
+    score = f'{command} --answers FOLDER\n'
+    if any(Path(gym).glob('reference_solution.*')):
+        if _second_ai_can_try(gym):
+            score += f'Or let Claude Code write them, {SECOND_AI}: {command} --second-ai claude\n'
+        score += f'Then {_try_it(gym, mode, "openai-completion")}'
+    elif session := _session(gym):
+        own, place, score = f'answers of your own, {as_controls(gym)}', '', f'{command}\n'
+        if not misfit(gym, session, 'openai-tool'):
             sandbox = 'docker' if mode == 'local' else mode  # The model's commands need one.
-            first = f'Next: {_try_it(gym, sandbox, "openai-tool")}Then '
-        return f'{first}read {verifier}{excused}, and {approve}'
-    own, score = 'answers of your own, right and wrong ones', f'{command} --answers FOLDER\n'
-    if _second_ai_can_try(gym):
-        score += f'Or let Claude Code write them, {SECOND_AI}: {command} --second-ai claude\n'
-    score += f'Then {_try_it(gym, mode, "openai-completion")}'
+            score += f'Then {_try_it(gym, sandbox, "openai-tool")}'
+    else:
+        return f'Next: read {verifier}{excused}, and {approve}'
     if mode == 'local':
         return (
-            f'Next, before you open the grader: write {own}, into a folder.\n'
+            f'Next, before you open the grader: write {own}{place}.\n'
             f'Then read {verifier}{excused}, since --mode local runs the grader on your own '
             'machine as you.\n'
             f'Then score your answers: {score}Then {approve}'
@@ -152,6 +154,15 @@ def _up_to_approval(gym: str, mode: str, command: str, excused: str) -> str:
         f'Next, before you open the grader: try it with {own}: {score}'
         f'Then read {verifier}{excused}, and {approve}'
     )
+
+
+def as_controls(gym: str | Path) -> str:
+    """How a person writes answers of their own to the multi-turn *gym*, and where: it takes them as
+    its controls alone."""
+    places = (REFERENCE_ACTIONS, f'{CONTROLS_DIR}/must_fail/', f'{CONTROLS_DIR}/must_pass/')
+    form, wrong, right = (shlex.quote(f'{gym}/{place}') for place in places)
+    kinds = f'wrong ones in {wrong} and right ones in {right}'
+    return f'each as a JSON list of actions like {form}, {kinds}'
 
 
 def _try_it(gym: str, mode: str, by_key: str) -> str:

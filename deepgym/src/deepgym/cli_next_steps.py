@@ -1,4 +1,4 @@
-"""What ``deepgym qa ENV`` says last: what a person can do now."""
+"""What a person can do now: what ``deepgym qa ENV`` says last, and where no answer is taken."""
 
 from __future__ import annotations
 
@@ -8,13 +8,17 @@ import shutil
 from contextlib import suppress
 from pathlib import Path
 
+import deepgym
 from deepgym.cli_answers import loaded
+from deepgym.cli_mode import build_of, folder_of
+from deepgym.exceptions import IncompatibleTaskError
 from deepgym.factory.approval import folder_argument
-from deepgym.factory.build_ending import SECOND_AI
+from deepgym.factory.build_ending import SECOND_AI, as_controls
 from deepgym.harbor.environment import HarborEnvironment
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.qa.answer_files import answer_suffix, meant_right
 from deepgym.qa.answers import to_settle
+from deepgym.qa.episode_mutants import coding_episode
 from deepgym.qa.report import ANSWERS_CHECK, QAReport
 
 _ONCE_SETTLED = (
@@ -81,3 +85,29 @@ def _for_new_ones(
     if args.answers:  # They have just had some of somebody.
         return []
     return [f'To try new ones of somebody who has only the task: {command} --answers FOLDER']
+
+
+def refuse_single_answers(
+    env: Environment | MultiTurnEnvironment, target: str | Path, mode: str
+) -> None:
+    """Refuse an answer from a file or folder to *target*, loaded as *env*, if that is a multi-turn
+    gym of the person's own, and say how to try one: in *mode*, or for ``auto`` where its build ran,
+    unless that cannot grade it. Without a reference QA runs no controls, so such a gym gets no
+    advice here.
+
+    Raises:
+        IncompatibleTaskError: That it takes none, and what to do.
+    """
+    library = Path(deepgym.__file__).resolve().parent
+    folder = (folder_of(target) or library).resolve()  # A registered folder is a link.
+    if folder.is_relative_to(library) or not getattr(env, 'reference_actions', None):
+        return
+    if mode == 'auto' and (built := build_of(folder)):
+        mode = built.mode
+    if mode in ('apple', 'docker', 'modal') and coding_episode(env):
+        mode = 'e2b'  # Those have no separate user to run code that the solver wrote.
+    gym = target if isinstance(target, Path) else folder
+    raise IncompatibleTaskError(
+        f'{folder.name} is a multi-turn gym, which takes answers only as controls. To try your '
+        f'own, write {as_controls(gym)}, then run: deepgym qa {folder_argument(gym)} --mode {mode}'
+    )

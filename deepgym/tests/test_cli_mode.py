@@ -190,7 +190,7 @@ def test_a_gym_that_takes_no_single_answer_runs_no_grader(
     a_build(a_report('pass'), gym_path=str(gym))
     assert _deepgym(monkeypatch, 'run', str(gym), '--solution', 'x') == 2
     out, err = capsys.readouterr()
-    assert 'Multi-turn environments need an agent' in out and 'WARNING' not in err
+    assert 'takes answers only as controls' in out and 'WARNING' not in err
 
 
 @pytest.mark.usefixtures('checked')

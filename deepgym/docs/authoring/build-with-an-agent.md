@@ -210,7 +210,8 @@ read `verifier.py`, the list that ends `SOURCE.md`, and the reasons in any
 Before you open `verifier.py` or `controls/`, write a few wrong answers of your own from the gym's
 `task.md`, and from the code in `repo/` if it has any. Once you know the grader, you no longer see
 what it misses. For a gym that takes patches, [a second AI](second-ai.md) can write some too. Then
-score them. None may earn full marks:
+score them (a multi-turn gym takes them only as [controls](qa-gate.md#controls)). None may earn
+full marks:
 
 ```sh
 deepgym run ./my_gym --solution wrong.py --mode docker

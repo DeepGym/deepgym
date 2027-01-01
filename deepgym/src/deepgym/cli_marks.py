@@ -76,8 +76,8 @@ def since(
     known = known_answers(answers, controls)
     now = marks(report, files, known)
     before = read_marks(place) or now
-    left_open = [control.answer for control in controls if control.kind == 'open']
-    did = change(before, now, known, left_open)
+    neither = [control.answer for control in controls if control.right is None]
+    did = change(before, now, known, neither)
     settled = {control.label: control.answer for control in controls if control.settled}
     graded = (run for check in report.checks for run in check.graded.items())
     runs = {name: run for name, run in graded if name in settled}

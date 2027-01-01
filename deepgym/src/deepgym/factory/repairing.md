@@ -36,6 +36,10 @@ Neither repair may cost a right answer a point. Where the task leaves something 
 decide it. Before you add a case, think of an answer that does all that the task says and would still
 fail it. If there is one, leave the case out.
 
+An answer in `controls/must_score/` still has to get the score in front of its name. If the score is
+the share of the cases that pass, each new case changes it. So count a new case together with an old
+one that tries the same thing, and give that one's marks only if both pass.
+
 ## What you may change
 
 Change `verifier.py`, its helper files, `equivalent_mutants.json`, and `support_files`, `timeout` and

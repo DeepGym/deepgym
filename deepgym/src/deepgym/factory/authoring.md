@@ -102,7 +102,12 @@
    or case results so QA can verify the change. Every run must return a verdict
    with zero reward and no `error_type`. Use a first line of `# expect: TEXT` to check the specific
    failure reason when possible. Put a right answer that is written another way than the
-   reference in `controls/must_pass/`: it must earn 1.
+   reference in `controls/must_pass/`: it must earn 1. If `task.md` says what a part of the
+   answer is worth, put an answer that lacks this part in `controls/must_score/`, with the
+   score that it must get in front of its name, as in `0.6_no_unit.py`. Work that score out
+   from `task.md` before you write the file, and never take it from a run of the verifier.
+   If it was wrong by `task.md` and no command of yours may rename or delete the file, write
+   another answer into it, one that is worth the score in its name.
 6. Run `deepgym qa envs/NAME --mode MODE`, using the mode in your launch prompt.
    If this command is stopped before it is done, the check goes on: run it again before you
    change anything, and you get its report.

@@ -37,6 +37,8 @@ from deepgym.registry import load_environment_dir
 
 _LEFT_OUT = 'You do not get this answer, so what the verifier said of it is left out.'
 _UNKNOWN = 'the sandbox failed on these answers, so nobody knows yet what the repair does to them'
+_ONE_SCORE = {'must_zero': '0', 'must_score': 'what its name says'}
+"""The kinds of controls that have to get one score, and how the agent hears of it."""
 
 
 @dataclass(frozen=True)
@@ -202,9 +204,10 @@ def gate_repair(before: Before, made: Path, dg: DeepGym, *, for_agent: bool = Fa
 
 
 def _leave_out(made: Path, held: Container[str]) -> str:
-    """Take each shortcut whose answer is *held* out of *made*, and say so: without a word of the
-    verifier on it nobody can tell the agent whether its 0 is another than that of doing nothing."""
-    left = [c for c in read_controls(made)[0] if c.kind == 'must_zero' and c.answer in held]
+    """Take out of *made* each control whose answer is *held* and that has to get one score, and say
+    so. Without a word of the verifier on it nobody can tell the agent which part of the marks it
+    got, or whether the 0 of a shortcut is another than that of doing nothing."""
+    left = [c for c in read_controls(made)[0] if c.kind in _ONE_SCORE and c.answer in held]
     for control in left:
         file = made / CONTROLS_DIR / control.label
         for part in {file, input_beside(file)}:  # Its input goes with it.
@@ -212,8 +215,10 @@ def _leave_out(made: Path, held: Container[str]) -> str:
     if not left:
         return ''
     names = some([control.label for control in left])
+    score = ' or '.join(dict.fromkeys(_ONE_SCORE[control.kind] for control in left))
     return (
-        f'. Not run here, as you do not get it: {names}. The last check does, and it must score 0'
+        f'. Not run here, as you do not get it: {names}. The last check does, and it must score '
+        f'{score}'
     )
 
 

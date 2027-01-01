@@ -99,6 +99,9 @@ def settle(folder: Path, answer: Answer, task: str, word: Word, by: str, why: st
     if shown and word != 'right':  # DeepGym 0.8.22 would take it for a control that has to pass.
         write_atomically(input_beside(path), shown, mode=0o644)
     for control in held:
+        part = control.worth and control.worth.low < 1
+        if word == 'wrong' and (part or control.kind == 'must_zero'):
+            continue  # Somebody moved it there, where it says the same and more.
         if (old := controls / control.label) != path:
             if control.input:  # First, as without its patch it would be a control of its own.
                 input_beside(old).unlink()

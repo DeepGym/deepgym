@@ -119,7 +119,9 @@ without it. These probes supply no designated shortcut coverage.
 The builder also runs independently applicable partial reference hunks as
 `must_fail` controls. If one hunk contains the whole fix, separate edit blocks
 within it are tested when they produce a partial fix. Partial fixes may earn
-partial credit and must score below full marks.
+partial credit and must score below full marks. If the task says what a part of the answer is
+worth, the agent is asked for an answer without this part too, in `controls/must_score/`: it must
+get the score that the task gives it (see [controls](qa-gate.md#controls)).
 
 The agent copies the code from the commit before the fix with `deepgym new --from COMMIT --files`
 (see [Start from your own code](new-check-qa.md#start-from-your-own-code)). The gate then

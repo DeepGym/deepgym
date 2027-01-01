@@ -4,6 +4,7 @@ An env folder may ship must_pass, must_fail and must_zero controls. Each answer 
 as the reference does. A must_pass control must get full credit and a must_fail
 control must score below full marks. Only must_zero controls test native shortcut
 coverage. Each must earn zero within tolerance on every qualifying replay.
+An answer in must_score/ must get the score that the name of its file begins with.
 A run that got no verdict judged nothing, so it proves no control wrong and none right.
 A control may start with a line ``# expect: TEXT``; every run's details,
 or one of its cases' errors, must then contain TEXT, so a must_fail control that fails
@@ -159,11 +160,14 @@ def controls_check(
         details = (
             f'{CONTROLS_DIR}/ holds {", ".join(stray)}; put each control directly in '
             f'{CONTROLS_DIR}/must_pass/, {CONTROLS_DIR}/must_fail/, {CONTROLS_DIR}/must_zero/ or '
-            f'{CONTROLS_DIR}/open/'
+            f'{CONTROLS_DIR}/open/, or in {CONTROLS_DIR}/must_score/ with its score, from 0 to 1, '
+            'in front of its name, as in 0.6_NAME or 0.5-0.7_NAME'
         )
         return QACheck(name=CONTROLS_CHECK, status='fail', details=details)
     if not controls:
-        details = f'{CONTROLS_DIR}/ holds no files in must_pass/, must_fail/ or must_zero/'
+        details = (
+            f'{CONTROLS_DIR}/ holds no files in must_pass/, must_fail/, must_zero/ or must_score/'
+        )
         details += left_open
         if stale and not missing:
             return _not_as_stated(stale)
@@ -192,8 +196,7 @@ def controls_check(
         answer: str | Sequence[Action],
         replays: Sequence[tuple[Trajectory | None, RunResult]],
     ) -> None:
-        must_pass = control.kind == 'must_pass'
-        replays = [(taken, as_evidence(run, must_pass=must_pass)) for taken, run in replays]
+        replays = [(t, as_evidence(run, must_pass=control.must_earn)) for t, run in replays]
         scores.append(_scored(control, replays))
         graded.update((control.label, run) for _, run in replays[:1])
         broken = _broken(control, replays) if reference_judged else None
@@ -229,13 +232,15 @@ def controls_check(
     passing = sum(control.kind == 'must_pass' for control in controls)
     if missing and not zeros:
         return missing.model_copy(update={'graded': graded})
-    failing = len(controls) - passing - zeros
-    zero_count = f' and {zeros} must_zero' if zeros else ''
+    parts = sum(control.kind == 'must_score' for control in controls)
+    failing = len(controls) - passing - zeros - parts
+    more_kinds = f' and {zeros} must_zero' if zeros else ''
+    more_kinds += f' and {parts} must_score' if parts else ''
     more = f' ({settling} for a must_zero control)' if settling != runs else ''
     # A pass still shows a case that is graded differently from run to run.
     changed = varying(starting)
     details = (
-        f'{passing} must_pass and {failing} must_fail{zero_count} controls, '
+        f'{passing} must_pass and {failing} must_fail{more_kinds} controls, '
         f'{runs} runs each{more}: every run as stated ({"; ".join(scores)})'
         + (f'; {changed}' if changed else '')
         + left_open
@@ -574,7 +579,10 @@ def _problem(
 
 def _wrong(control: Control, result: RunResult) -> str | None:
     """Check a verdict and any expected diagnostic after shortcut eligibility."""
-    if solved(result) != (control.kind == 'must_pass'):
+    if worth := control.worth:
+        if not worth.takes(result.score):
+            return f'scored {worth.shown(result.score)}, not {worth}'
+    elif solved(result) != (control.kind == 'must_pass'):
         return 'scored full marks' if solved(result) else 'scored below full marks'
     said = '\n'.join([result.output, *(case.error or '' for case in result.cases or [])])
     if control.expect is not None and control.expect not in said:

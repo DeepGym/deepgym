@@ -84,21 +84,43 @@ def test_the_agent_hears_whether_the_runs_of_that_answer_say_what_another_contro
     assert not [name for name in saw.files if 'earlier' in name]
 
 
-def test_a_shortcut_that_the_agent_does_not_get_is_left_to_the_last_check(
-    gym: Path, hole: str, agent: Agent, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ('control', 'wanted', 'score', 'pays'),
+    [
+        ('must_zero/any', '0', '0', 'float(passed)'),
+        (
+            'must_score/0.25_any',
+            'what its name says',
+            '0.25',
+            "sum(c['passed'] for c in cases) / 4",
+        ),
+    ],
+)
+def test_an_answer_that_has_to_get_one_score_is_left_to_the_last_check(
+    control: str,
+    wanted: str,
+    score: str,
+    pays: str,
+    gym: Path,
+    hole: str,
+    agent: Agent,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Else its own QA would never pass: it hears no word of the verifier on that answer."""
-    (gym / 'controls/must_zero/any.diff').write_text(patch('2'))
-    (gym / 'controls/must_zero/any.py').write_text(INPUT)
+    """Else the agent's own QA would never pass: it hears no word of the verifier on an answer that
+    it does not get."""
+    (gym / f'controls/{control}.diff').parent.mkdir(exist_ok=True)
+    (gym / f'controls/{control}.diff').write_text(patch('2'))
+    (gym / f'controls/{control}.py').write_text(INPUT)
+    agent.writes({'verifier.py': verifier().replace('float(passed)', pays)})
 
     assert repaired(gym) == 0
 
-    asked, left = agent.saw().asked, 'Not run here, as you do not get it: must_zero/any.diff. The '
+    asked, left = agent.saw().asked, f'Not run here, as you do not get it: {control}.diff. The '
     assert 'repair: holes closed: 1. New cases: 3. Right' in asked
-    assert f'{left}last check does, and it must score 0\n' in asked
+    assert f'{left}last check does, and it must score {wanted}\n' in asked
     assert '\nEnvironments: 1 passed, ' in asked
     out = capsys.readouterr().out
-    assert left not in out and 'must_zero/any.diff scored 0' in out
+    assert left not in out and f'{control}.diff scored {score}' in out
 
 
 def test_an_input_that_shows_nothing_here_is_not_said_to_show_the_mistake(

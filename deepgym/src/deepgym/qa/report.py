@@ -99,7 +99,8 @@ CHECK_WORDS: dict[str, str] = {
     'workspace_junk': 'a submission that only leaves a .git folder earns nothing',
     CONTROLS_CHECK: (
         "the environment's own controls score as they say: must_pass gets full marks, "
-        'must_fail gets below full marks and must_zero gets 0'
+        'must_fail gets below full marks, must_zero gets 0 and must_score gets the score in its '
+        'name'
     ),
     ANSWERS_CHECK: (
         'answers that somebody wrote without seeing the verifier score as their authors say'

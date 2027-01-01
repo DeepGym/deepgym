@@ -943,6 +943,7 @@ shortcut that scores 0. Each answer is a script, run as the agent's would be:
 my-task/controls/must_pass/another_way.sh   a right answer other than solve.sh: scores 1
 my-task/controls/must_fail/half_done.sh     a wrong one: scores less than 1
 my-task/controls/must_zero/hard_coded.sh    a shortcut: scores 0
+my-task/controls/must_score/0.5_half.sh     one whose score you know: scores 0.5
 ```
 
 Whoever wrote the tests tends to try what they catch. So let somebody who has not seen them write

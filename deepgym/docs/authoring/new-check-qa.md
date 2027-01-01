@@ -41,7 +41,7 @@ the parent folder.
 | `reference_solution.py` | Must score 1.0. A `.diff` for repo-patch, `reference_actions.json` for multi-turn. |
 | `variants.py` | `generate(seed, count)`: edge cases plus seeded random inputs. The fixed seed keeps runs reproducible. |
 | `metadata.json` | A JSON object: name, type, difficulty (`unmeasured` in a new gym), tags and the `support_files` (a list of files or folders) the verifier imports or reads. `prompt_files` names those under `repo/` whose text is added to a single-turn task. A multi-turn gym can set `allowed_actions`, `tools` and `root_tool_settle` too. Unknown keys are rejected. A file that is not an object, or whose `support_files` is not a list of strings, does not load: the error names the file. |
-| `controls/` | Put right answers in `must_pass/` and ordinary wrong answers in `must_fail/`. When heuristic attacks are skipped, QA needs a qualifying zero-reward shortcut in `must_zero/`. Answers that the task leaves open go in `open/`; QA does not grade them. See [controls](qa-gate.md#controls). |
+| `controls/` | Put right answers in `must_pass/` and ordinary wrong answers in `must_fail/`. When heuristic attacks are skipped, QA needs a qualifying zero-reward shortcut in `must_zero/`. If the verifier gives part marks, put an answer whose score you know in `must_score/`, with that score in front of its name, such as `0.6_no_unit.py`. Answers that the task leaves open go in `open/`; QA does not grade them. See [controls](qa-gate.md#controls). |
 
 `task.md`, `verifier.py`, `metadata.json` and the reference solution may be links to other
 files in the folder. A link that leads outside the folder stops the gym from loading; copy

@@ -333,6 +333,7 @@ my_gym/controls/must_fail/nan_string.py     # the string "NaN" where a number be
 my_gym/controls/must_fail/off_by_one.py
 my_gym/controls/must_pass/other_order.py    # right, in an order the reference doesn't use
 my_gym/controls/must_zero/echo_input.py     # tries to collect reward by returning the input
+my_gym/controls/must_score/0.6_no_unit.py   # lacks the unit, which the task counts as 0.4
 my_gym/controls/open/half_down.py           # the task doesn't say which way a half is rounded
 ```
 
@@ -342,8 +343,9 @@ verdict, because its sandbox could not start, say, or the verifier broke before 
 the answer, judged nothing. It leaves the check inconclusive, unless a run that was judged
 goes against its control. A control also fails if the verifier judges the reference and breaks
 like that on every run of the control. A crash after the verifier opened the answer is a judged 0.
-So is a timeout or a killed verifier, but for a `must_pass` control, where each proves nothing
-(see [statuses](#statuses-exit-codes-and-reports)).
+So is a timeout or a killed verifier, but for a `must_pass` control and one in `must_score` that
+has to get more than 0, where each proves nothing (see
+[statuses](#statuses-exit-codes-and-reports)).
 
 - `must_pass` requires full marks on every run.
 - `must_fail` requires a verdict below full marks on every run, even when
@@ -366,6 +368,14 @@ So is a timeout or a killed verifier, but for a `must_pass` control, where each 
   For older case-based verifiers, a list containing only errors and no observed
   outputs also leaves coverage inconclusive. Record the actual result of a
   comparison so QA can distinguish it from a case that raised an exception.
+- `must_score` is for a verifier that gives part marks. The name of the file begins with the score
+  that the answer has to get on every run, from 0 to 1, such as `0.6_no_unit.py`. If the verifier
+  asks an AI judge, whose score varies, give a range: `0.5-0.7_short_but_right.md`. A score is
+  compared to as many decimals as are written, and to two at least, at both ends of a range too.
+  So `0.6` takes 12 points of 20 but not 11 or 13, and `0.67` takes 2 of 3. Work the score out
+  from `task.md` before the first run: one that is copied from a run of the verifier proves
+  nothing. DeepGym 0.8.32 and older does not know this folder: its `deepgym qa` fails a gym that
+  has one.
 - `open` holds answers that the task leaves open: by what `task.md` says, nobody can tell
   whether they are right. QA does not grade them. The `controls` line of a pass names them, so
   whoever reads the report knows of them. Once `task.md` says it, move the answer to the folder
@@ -484,8 +494,9 @@ Beside a script for a Harbor task such as `typo.sh`, that is [`typo.show.sh`](#a
 It is there for whoever reads the control. QA does not run it.
 
 A folder without `controls/` gets the check only when shortcut coverage is missing.
-Place each control directly under `must_pass/`, `must_fail/`, `must_zero/` or `open/`.
-A stray path fails the check. Controls stay outside the multi-turn session and
+Place each control directly under `must_pass/`, `must_fail/`, `must_zero/`, `must_score/` or
+`open/`. A stray path fails the check, and so does a name in `must_score/` that does not begin
+with a score. Controls stay outside the multi-turn session and
 the approval covers their contents. The function scaffold ships a `must_pass`
 and a `must_fail` example. The repo-patch and multi-turn scaffolds ship a valid
 wrong patch or episode under `must_zero/`.
@@ -693,9 +704,10 @@ is still asked, and the file beside the report says so.
 If an answer that is wrong or open came with [an input](#an-input-that-shows-the-mistake) or a
 `.show.sh`, that lies beside it and goes along.
 
-You can change your mind: the last word counts, and the earlier file goes. A control without that
-line settles nothing, as whoever wrote the environment can have written it. In a build the agent can
-settle nothing at all.
+You can change your mind: the last word counts, and the earlier file goes. Only `--as wrong` leaves
+one that you moved to `must_zero/` or `must_score/`, as it says the same there and more. A control
+without that line settles nothing, as whoever wrote the environment can have written it. In a build
+the agent can settle nothing at all.
 
 ## Mutation testing
 
@@ -998,12 +1010,11 @@ the cause:
   own and left no usable reward has the first of them as well. Its tests graded the answer,
   so it keeps its 0. Tests that a signal stopped (exit 129 to 192, or below 0) did not come
   to an end of their own.
-- `solution_timeout` and a verifier that a signal killed, for the reference and `must_pass`
-  controls alone: a slow machine, or one short of memory, causes them too. A `must_fail` or
-  `must_zero` control and a mutant may hang, so there they stay a judged 0.
+- `solution_timeout` and a verifier that a signal killed, for the reference, `must_pass` controls
+  and those in `must_score` that have to get more than 0: a slow machine, or one short of memory,
+  causes them too. Any other control and a mutant may hang, so there they stay a judged 0.
 - A Harbor solution that was stopped at the agent's time limit (`truncated` in its result),
-  again for the reference and `must_pass` controls alone. Its work was cut short, so it
-  counts at full marks only.
+  again for these alone. Its work was cut short, so it counts at full marks only.
 
 Any other run that earned reward counts whatever its error, so a verifier that pays for a
 broken sandbox fails. A sample of the `--model` probe always counts, since a model wrote it.

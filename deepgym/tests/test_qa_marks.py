@@ -135,6 +135,24 @@ def test_a_right_answer_that_gets_no_verdict_any_more_has_lost_its_marks(
     ]
 
 
+def test_an_answer_that_has_a_score_of_its_own_is_neither_gone_nor_right_nor_wrong(
+    gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One in must_score/ can get full marks within its range, and that is no harm."""
+    (gym / 'verifier.py').write_text(_verifier((2, 3), one_way=True))
+    for name, answer in {'must_fail/zero.py': _ZERO, 'must_score/0-1_any.py': _SWAPPED}.items():
+        control = gym / 'controls' / name
+        control.parent.mkdir(parents=True)
+        control.write_text(answer)
+    other = _SWAPPED.replace('b + a', 'sum((a, b))')
+    _since(gym, capsys, '--answers', str(_answers(tmp_path / 'mine', right_1=other)))
+
+    (gym / 'controls/must_fail/zero.py').rename(gym / 'controls/must_score/0_zero.py')
+    (gym / 'verifier.py').write_text(_verifier((2, 3)))
+
+    assert _since(gym, capsys)[1:] == ['Right answers that still have full marks: 1']
+
+
 def test_a_case_that_only_the_reference_gets_to_is_not_gone(
     gym: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

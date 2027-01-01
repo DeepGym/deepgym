@@ -3,21 +3,65 @@
 from __future__ import annotations
 
 import os
+import re
 import stat
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NoReturn, get_args
 
 from pydantic import BaseModel, ConfigDict
 
-from deepgym.models import CONTROLS_DIR
+from deepgym.models import CONTROLS_DIR, SCORE_TOLERANCE
 
-ControlKind = Literal['must_pass', 'must_fail', 'must_zero', 'open']
+ControlKind = Literal['must_pass', 'must_fail', 'must_zero', 'must_score', 'open']
 _KINDS: tuple[ControlKind, ...] = get_args(ControlKind)
 
 SETTLED = '# settled by '
 """Prefix of a control's optional first line, on who settled what the answer is, when and why."""
 EXPECT = '# expect:'
 """Prefix of its next optional line, naming text its runs' details must contain."""
+
+_WORTH = re.compile(r'(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?_(?!0?\.\d).')
+"""How the name of a file in must_score/ begins: with a score, or with the two ends of a range. In
+0.5_0.7_x.py the underscore stands where the dash of a range belongs."""
+_WITHOUT_ZERO = re.compile(r'\.\d*[1-9]\d*([-_]|$)')
+"""How it begins where somebody writes .6 for 0.6, which makes the file a hidden one."""
+
+
+@dataclass(frozen=True)
+class Worth:
+    """The score that an answer in must_score/ has to get, as the name of its file says it."""
+
+    low: float
+    high: float
+    """The same as *low*, but for a range."""
+    decimals: int
+    """To how many a score is compared: to as many as are written, and to two at least."""
+
+    def takes(self, score: float) -> bool:
+        """Whether *score* is the one, or within the range. One in the middle between two numbers is
+        taken by either: 1/8 by 0.12 and by 0.13."""
+        half = 0.5 * 10**-self.decimals + SCORE_TOLERANCE
+        return self.low - half <= score <= self.high + half
+
+    def shown(self, score: float) -> str:
+        """*score* as it is compared."""
+        return f'{score:.{self.decimals}f}'
+
+    def __str__(self) -> str:
+        return ' to '.join(dict.fromkeys(map(self.shown, (self.low, self.high))))
+
+
+def _worth(name: str) -> Worth | None:
+    """What the *name* of a file in must_score/ says. None if it does not begin with a score."""
+    written = _WORTH.match(name)
+    if not written:
+        return None
+    low, high = written[1], written[2] or written[1]
+    if not float(low) <= float(high) <= 1:
+        return None
+    decimals = max(len(number.partition('.')[2]) for number in (low, high))
+    return Worth(float(low), float(high), max(2, decimals))
 
 
 class Control(BaseModel):
@@ -34,6 +78,8 @@ class Control(BaseModel):
     """Who settled what the answer is, when and why, if the file says so."""
     expect: str | None = None
     """Text every run's details or case errors must contain, if the file names one."""
+    worth: Worth | None = None
+    """What every run has to score, for one in must_score/."""
     input: str = ''
     """The script beside it, with its name, that shows how it differs from the reference: a patch on
     an input, a script by what it leaves (see :func:`input_beside`)."""
@@ -42,6 +88,17 @@ class Control(BaseModel):
     def label(self) -> str:
         """Where to find the control in its source folder."""
         return self.name if '/' in self.name else f'{self.kind}/{self.name}'
+
+    @property
+    def right(self) -> bool | None:
+        """Whether it is a right answer. None if that is open, or if it is right in part."""
+        return None if self.kind in ('open', 'must_score') else self.kind == 'must_pass'
+
+    @property
+    def must_earn(self) -> bool:
+        """Whether it has to earn something: then it proves nothing if it was stopped, which a
+        slow machine causes too."""
+        return self.kind == 'must_pass' or (self.worth is not None and self.worth.low > 0)
 
 
 WITH_INPUT = ('.diff', '.sh')
@@ -92,7 +149,8 @@ def read_controls(folder: Path) -> tuple[list[Control], list[str]]:
 
     Hidden files (``.DS_Store``) are ignored, and ``typo.py`` beside ``typo.diff`` is the input of
     that patch, as ``typo.show.sh`` is of ``typo.sh``. Anything else that isn't a file directly in a
-    known control directory is stray: a misnamed folder would otherwise never run.
+    known control directory is stray: a misnamed folder would otherwise never run. So is a file in
+    must_score/ whose name does not begin with a score, and ``.6_x.py`` there, though it is hidden.
 
     Returns:
         The controls, sorted by path, and the stray paths relative to controls/.
@@ -111,20 +169,26 @@ def read_controls(folder: Path) -> tuple[list[Control], list[str]]:
         rel = path.relative_to(root)
         if any(part.startswith('.') for part in rel.parts) or path in shown:
             continue
-        if rel.parts[0] not in _KINDS or path.is_file() != (len(rel.parts) == 2):
+        kind, is_file = rel.parts[0], path.is_file()
+        worth = _worth(path.name) if kind == 'must_score' else None
+        without_score = is_file and kind == 'must_score' and worth is None
+        if kind not in _KINDS or is_file != (len(rel.parts) == 2) or without_score:
             stray.append(rel.as_posix())
-        elif path.is_file():
+        elif is_file:
             settled, expect, answer = parts(_read(path, folder))
             controls.append(
                 Control(
-                    kind=rel.parts[0],
+                    kind=kind,
                     name=path.name,
                     answer=answer,
                     settled=settled or None,
                     expect=expect or None,
+                    worth=worth,
                     input=_read(inputs[path], folder) if path in inputs else '',
                 )
             )
+    hidden = sorted((root / 'must_score').glob('.*'))
+    stray += [f'must_score/{p.name}' for p in hidden if _WITHOUT_ZERO.match(p.name)]
     return controls, stray
 
 

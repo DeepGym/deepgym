@@ -76,9 +76,9 @@ def as_evidence(result: RunResult, *, must_pass: bool = False) -> RunResult:
     * An error a provider can cause too (``AMBIGUOUS_FAULT_ERRORS``). A Harbor task whose
       tests ended and left no reward has one as well. Its tests graded the answer, so that
       0 stays.
-    * For an answer that *must_pass* (the reference, a must_pass control), a timeout and a
-      killed verifier, which a slow machine or one short of memory causes too. Any other
-      answer may hang, so there that 0 stays.
+    * For an answer that *must_pass* (the reference, a must_pass control, one in must_score/
+      that has to earn something), a timeout and a killed verifier, which a slow machine or
+      one short of memory causes too. Any other answer may hang, so there that 0 stays.
 
     A run that earned anything counts whatever its error: a verifier must not pay for one.
     But a solution that must pass and was stopped at its time limit may have earned a part

@@ -118,14 +118,14 @@ class Change(BaseModel):
 
 
 def known_answers(answers: Sequence[Answer], controls: Sequence[Control]) -> list[Known]:
-    """The *answers* and *controls* of an environment, but for controls that are open: nobody can
-    tell whether they are right. A control's word on an answer counts, and so it comes last."""
+    """The *answers* and *controls* of an environment, but for controls that are neither right nor
+    wrong. A control's word on an answer counts, and so it comes last."""
     return [
         *(Known(ANSWERS_CHECK, a.name, a.text, a.right) for a in answers),
         *(
-            Known(CONTROLS_CHECK, c.label, c.answer, c.kind == 'must_pass')
+            Known(CONTROLS_CHECK, c.label, c.answer, c.right)
             for c in controls
-            if c.kind != 'open'
+            if c.right is not None
         ),
     ]
 
@@ -201,10 +201,10 @@ def differing(before: Mapping[str, str], now: Mapping[str, str]) -> list[str]:
 
 
 def change(
-    before: Marks, now: Marks, known: Sequence[Known], left_open: Sequence[str] = ()
+    before: Marks, now: Marks, known: Sequence[Known], neither: Sequence[str] = ()
 ) -> Change:
-    """What is different *now*. Of two *known* answers with one text the last counts. *left_open*
-    are the texts of those that are there too and that nobody grades."""
+    """What is different *now*. Of two *known* answers with one text the last counts. *neither*
+    are the texts of those that are there too and are neither right nor wrong."""
     named = {_digest(answer.text): answer for answer in known}
     both = [(named[d], before.got[d], got) for d, got in now.got.items() if d in before.got]
 
@@ -216,7 +216,7 @@ def change(
     of_wrong, of_right = partial(went, False), partial(went, True)
     full: set[Mark] = {'full'}
     rest = {*_ORDER} - full
-    there = {*named, *map(_digest, left_open)}
+    there = {*named, *map(_digest, neither)}
     # Without a reference that passes nobody knows the cases of a verifier.
     unknown = before.cases is None or now.cases is None
     old, new = (set() if unknown else {*(run.cases or ())} for run in (before, now))

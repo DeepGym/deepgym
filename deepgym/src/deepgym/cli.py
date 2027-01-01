@@ -894,6 +894,12 @@ def _cmd_qa(args: argparse.Namespace) -> None:
             or args.allow_local_exec
         ):
             raise ValueError(cli_new.IN_A_BUILD)
+        if not args.json:  # Said now, since a command that is killed has no last word.
+            print(
+                'If this command is stopped before it is done, the check goes on: run it again '
+                'before you change anything, and you get its report.',
+                file=sys.stderr,
+            )
         report, listed = request_preview(Path(channel), Path(args.envs[0]), args.mode)
         # Saved by the folder it tested, as a folder's report is below; printed without it.
         folder = str(Path(args.envs[0]).resolve())

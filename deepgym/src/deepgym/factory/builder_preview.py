@@ -33,9 +33,8 @@ PREVIEW_DIR = '.deepgym-preview'
 _ENDED = (
     'The authoring session has ended. To run deepgym qa by itself, unset DEEPGYM_BUILD_CHANNEL.'
 )
-_READ, _UNREAD = b'\0', b'-'
-"""What a command writes over the first letter of the reply: that it has read the report in it, or
-that it asked while another one waited for that report."""
+_READ = b'\0'
+"""What a command writes over the first letter of the reply once it has read the report in it."""
 
 
 def _grade(
@@ -92,6 +91,7 @@ def _serve(
     # A coding CLI ends a command after a while, and the check that it asked for goes on. So the
     # report stays here for the next one who asks.
     unread: dict[str, QAReport] = {}
+    read: dict[str, QAReport] = {}  # The last one that somebody has read.
     while not stop.wait(0.05):
         try:
             if not os.path.samestat(
@@ -111,10 +111,13 @@ def _serve(
                 continue
         except ValueError:
             continue
+        requested, _, asked = payload.partition('/')
+        name, _, waited = asked.partition('/')
         if os.pread(reply.fileno(), 1, 0) == _READ:
+            read = unread.copy()
+        if unread == read and not waited:  # Who waited for another one's report gets the same.
             unread.clear()
         try:
-            requested, _, name = payload.partition('/')
             if requested != mode:
                 raise ValueError(f'Preview requires the build backend {mode!r}')
             report = _grade(workspace, root, envs, name, gate, unread)
@@ -213,16 +216,15 @@ def request_preview(channel: Path, gym: Path, mode: str) -> tuple[QAReport, str]
         raise ValueError(_ENDED)
     token = uuid4().hex
     with (channel / 'live').open('rb') as live, (channel / 'reply').open('r+b') as reply:
-        mark = b''
+        waited = ''
         try:
             fcntl.flock(reply, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:  # Another one waits for a check, whose report is for this one too.
             fcntl.flock(reply, fcntl.LOCK_EX)
-            mark = os.pread(reply.fileno(), 1, 0)
-            os.pwrite(reply.fileno(), _UNREAD, 0)
+            waited = '/waited'
         request = channel / 'request'
         request.unlink(missing_ok=True)
-        request.symlink_to(f'{token}/{mode}/{gym.name}')
+        request.symlink_to(f'{token}/{mode}/{gym.name}{waited}')
         while os.pread(reply.fileno(), len(token), 0) != token.encode():
             try:
                 fcntl.flock(live, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -233,7 +235,6 @@ def request_preview(channel: Path, gym: Path, mode: str) -> tuple[QAReport, str]
         reply.seek(len(token))
         message = json.load(reply)
         if 'error' in message:
-            os.pwrite(reply.fileno(), mark, 0)  # That report stays as it was, read or not.
             raise ValueError(message['error'])
         os.pwrite(reply.fileno(), _READ, 0)
     return QAReport.model_validate(message['report']), message['failed_cases']

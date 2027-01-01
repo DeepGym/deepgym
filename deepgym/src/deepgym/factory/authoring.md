@@ -104,6 +104,8 @@
    failure reason when possible. Put a right answer that is written another way than the
    reference in `controls/must_pass/`: it must earn 1.
 6. Run `deepgym qa envs/NAME --mode MODE`, using the mode in your launch prompt.
+   If this command is stopped before it is done, the check goes on: run it again before you
+   change anything, and you get its report.
    For Python functions, scripts and native repo patches, add `--mutants`.
    Each mutation should lose full credit. Add it for a task whose answer is data
    too: a JSON answer, or a multi-turn episode that writes a report. There, make

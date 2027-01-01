@@ -50,8 +50,9 @@ leave a random generator alone, with its seed and its ranges: after one change i
 the old ones are gone. Name each control for what it tries, also one with which you only probe: you may
 not be able to rename or delete it.
 
-Run `deepgym qa envs/{gym} --mode {mode}` until it passes. Then add to `SOURCE.md`, in one or two
-sentences, what you changed.
+Run `deepgym qa envs/{gym} --mode {mode}` until it passes. If this command is stopped before it is
+done, the check goes on: run it again before you change anything, and you get its report. Then add to
+`SOURCE.md`, in one or two sentences, what you changed.
 
 At the end say in a few sentences what you changed. If you met something that the task leaves open, say
 that too: the input, and what the task does not say about it. A person reads this.

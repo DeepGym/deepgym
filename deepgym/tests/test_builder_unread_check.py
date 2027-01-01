@@ -4,12 +4,14 @@ for whoever asks next for the same, and for whoever asked meanwhile."""
 import functools
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 from uuid import uuid4
@@ -17,7 +19,9 @@ from uuid import uuid4
 import pytest
 
 from deepgym.factory.builder_gate import GateNotRunError
-from deepgym.factory.builder_preview import preview_channel, request_preview
+from deepgym.factory.builder_preview import PREVIEW_DIR, preview_channel, request_preview
+from deepgym.factory.builder_prompt import _REPAIRING
+from deepgym.factory.builder_steps import _GUIDE
 from deepgym.models import RunResult
 from deepgym.qa import QACheck, QAReport
 from tests.build_records import WAIT_SECONDS, until
@@ -25,6 +29,10 @@ from tests.test_builder_preview import gym, pytestmark
 
 __all__ = ['gym', 'pytestmark']  # Bound here so pytest finds them.
 REFUSED = "Preview requires the build backend 'docker'"
+GOES_ON = (
+    'If this command is stopped before it is done, the check goes on: run it again before you '
+    'change anything, and you get its report.'
+)
 
 
 class _Gate:
@@ -63,12 +71,41 @@ def _asked(channel: str, gym: Path, mode: str = 'docker') -> str:
     return said
 
 
+@contextmanager
+def _turn(channel: str) -> Iterator[None]:
+    """Have the turn, as a command does that waits for its check."""
+    import fcntl
+
+    with Path(channel, 'reply').open('rb') as reply:
+        fcntl.flock(reply, fcntl.LOCK_EX)
+        yield
+
+
 def _cut_off(channel: str, gym: Path) -> None:
     """Ask as a command that ends before its answer is there."""
     token, request = uuid4().hex, Path(channel, 'request')
     request.unlink(missing_ok=True)
     request.symlink_to(f'{token}/docker/{gym.name}')
     until(lambda: Path(channel, 'reply').read_bytes().startswith(token.encode()))
+
+
+@pytest.fixture
+def waiting(monkeypatch: pytest.MonkeyPatch) -> threading.Semaphore:
+    """Released by each command that has to wait for its turn."""
+    import fcntl
+
+    waiting, flock = threading.Semaphore(0), fcntl.flock
+
+    def counted(file: object, how: int) -> None:
+        try:
+            flock(file, how)
+        except BlockingIOError:
+            if str(getattr(file, 'name', '')).endswith(f'/{PREVIEW_DIR}/reply'):
+                waiting.release()
+            raise
+
+    monkeypatch.setattr('fcntl.flock', counted)
+    return waiting
 
 
 @pytest.mark.parametrize('stop', [signal.SIGTERM, signal.SIGKILL])
@@ -81,23 +118,32 @@ def test_who_asks_again_after_a_cut_gets_the_answer_of_the_first_check(
         env = {'DEEPGYM_BUILD_CHANNEL': channel, 'DEEPGYM_QA_DIR': str(tmp_path / 'qa')}
         qa = functools.partial(
             subprocess.Popen,
-            [sys.executable, '-m', 'deepgym', 'qa', str(gym), '--mode', 'docker', '--json'],
             env={**os.environ, **env},
             stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
         )
-        with qa() as first:
+        command = [sys.executable, '-m', 'deepgym', 'qa', str(gym), '--mode', 'docker']
+        with qa(command) as first:
             until(lambda: gate.checks)
             first.send_signal(stop)
-        assert first.returncode
+            assert GOES_ON in first.communicate(timeout=WAIT_SECONDS)[1]
+        assert first.returncode == -stop
         request = Path(channel, 'request')
         request.unlink()
-        with qa() as second:
+        with qa([*command, '--json']) as second:
             until(request.is_symlink)  # It asks while the first check still runs.
             gate.may_end.set()
-            (report,) = json.loads(second.communicate(timeout=WAIT_SECONDS)[0])
-        assert report['checks'][0]['details'] == 'check 1'
+            out, err = second.communicate(timeout=WAIT_SECONDS)
+        assert json.loads(out)[0]['checks'][0]['details'] == 'check 1'
+        assert GOES_ON not in err  # Who reads both as one reads JSON.
         assert gate.checks == 1
         assert _asked(channel, gym) == 'check 2'  # The first one has been read.
+
+
+@pytest.mark.parametrize('guide', [_GUIDE, _REPAIRING], ids=['a new gym', 'a repair'])
+def test_the_guide_says_the_same(guide: Path) -> None:
+    assert GOES_ON in ' '.join(guide.read_text(encoding='utf-8').split())
 
 
 def test_an_answer_waits_until_somebody_reads_it(tmp_path: Path, gym: Path) -> None:
@@ -131,25 +177,13 @@ def test_a_command_that_ends_while_it_reads_has_not_read(
 def test_who_asks_during_a_check_gets_its_report_if_the_files_are_the_same(
     tmp_path: Path,
     gym: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    waiting: threading.Semaphore,
     text: str,
     mode: str,
     others: str,
     later: str,
 ) -> None:
-    import fcntl
-
-    gate, waiting, flock = _Gate(), threading.Semaphore(0), fcntl.flock
-
-    def counted(file: object, how: int) -> None:
-        try:
-            flock(file, how)
-        except BlockingIOError:
-            if getattr(file, 'name', None) == f'{channel}/reply':
-                waiting.release()
-            raise
-
-    monkeypatch.setattr('fcntl.flock', counted)
+    gate = _Gate()
     gate.may_end.clear()
     with ThreadPoolExecutor() as pool, preview_channel(tmp_path, 'docker', gate=gate) as channel:
         asked = [pool.submit(_asked, channel, gym)]
@@ -161,6 +195,48 @@ def test_who_asks_during_a_check_gets_its_report_if_the_files_are_the_same(
         answers = [answer.result(WAIT_SECONDS) for answer in asked]
         assert answers == ['check 1', others, others]
         assert _asked(channel, gym) == later
+
+
+def test_who_is_refused_meanwhile_takes_no_report_away(
+    tmp_path: Path, gym: Path, waiting: threading.Semaphore
+) -> None:
+    gate = _Gate()
+    with ThreadPoolExecutor() as pool, preview_channel(tmp_path, 'docker', gate=gate) as channel:
+        request = Path(channel, 'request')
+        assert _asked(channel, gym) == 'check 1'
+        gate.may_end.clear()
+        with _turn(channel):  # Of a command that is cut off while its check runs.
+            request.unlink()
+            request.symlink_to(f'{uuid4().hex}/docker/{gym.name}')
+            until(lambda: gate.checks == 2)
+            request.unlink()
+            second = pool.submit(_asked, channel, gym, 'local')
+            assert waiting.acquire(timeout=WAIT_SECONDS)
+        until(request.is_symlink)
+        gate.may_end.set()
+        assert second.result(WAIT_SECONDS) == REFUSED
+        assert _asked(channel, gym) == 'check 2'
+
+
+@pytest.mark.parametrize('waits', [False, True])
+def test_a_folder_that_was_replaced_meanwhile_takes_no_report_away(
+    tmp_path: Path, gym: Path, waiting: threading.Semaphore, waits: bool
+) -> None:
+    gate = _Gate()
+    with ThreadPoolExecutor() as pool, preview_channel(tmp_path, 'docker', gate=gate) as channel:
+        assert _asked(channel, gym) == 'check 1'
+        gate.may_end.clear()
+        (gym / 'task.md').write_text('new')
+        with _turn(channel) if waits else nullcontext():
+            first = pool.submit(_asked, channel, gym)
+            assert not waits or waiting.acquire(timeout=WAIT_SECONDS)
+        until(lambda: gate.checks == 2)
+        shutil.copytree(gym, tmp_path / 'copy')
+        gym.rename(tmp_path / 'before')
+        (tmp_path / 'copy').rename(gym)
+        gate.may_end.set()
+        assert first.result(WAIT_SECONDS) == 'Preview directory was replaced: task'
+        assert _asked(channel, gym) == 'check 2'
 
 
 @pytest.mark.parametrize(

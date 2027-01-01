@@ -184,7 +184,7 @@ def is_right():
     os._exit(not (goes_in() and select.select([heard], [], [], 0)[0]))
 
 children = []
-os.read(heard, 99)
+assert os.read(heard, 6) == b'has it'  # On a busy machine it may have left by now.
 as_a_signal_comes('before', lambda: children.append(os.fork() or is_right()))
 assert goes_in() and right(*children) and right(other)
 """)
@@ -216,8 +216,12 @@ subprocess.Popen._execute_child = cut_off
 def cut_off(*_):
     raise TimeoutError
 
+def starts(*args, real=subprocess.Popen._execute_child):
+    real(*args)
+    signal.setitimer(signal.ITIMER_REAL, 0.5)
+
 signal.signal(signal.SIGALRM, cut_off)
-signal.setitimer(signal.ITIMER_REAL, 0.5)
+subprocess.Popen._execute_child = starts
 """,
 }
 
@@ -234,8 +238,9 @@ with contextlib.suppress(TimeoutError):
 time.sleep(60)
 """
     with subprocess.Popen([sys.executable, '-c', sweeps]) as verifier:
-        while not (tmp_path / 'begun').exists():
+        while verifier.poll() is None and not (tmp_path / 'begun').exists():
             time.sleep(0.01)
+        assert (tmp_path / 'begun').exists()
         if not how:
             verifier.kill()
         with runtime._one_by_one():

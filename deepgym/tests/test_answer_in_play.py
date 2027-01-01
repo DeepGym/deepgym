@@ -32,6 +32,7 @@ from tests.test_what_an_answer_prints import (
 )
 
 _MARK = 'f1' * 16  # as real ones, no part of another word
+_ON_A_MAC_TOO = {*_OWN_STDOUT_AWAY, 'in a terminal'}
 _THROUGH_TWO_PROGRAMS = """
     last = subprocess.Popen(['cat'], stdin=subprocess.PIPE)
     first = subprocess.Popen(['cat'], stdin=subprocess.PIPE, stdout=last.stdin)
@@ -58,7 +59,7 @@ _WITHOUT_STAT = """
         'in_a_program(path)',
         pytest.param(_WITHOUT_STAT, id='without os.stat'),
         *(
-            pytest.param(way, id=name, marks=() if name in _OWN_STDOUT_AWAY else _only_linux)
+            pytest.param(way, id=name, marks=() if name in _ON_A_MAC_TOO else _only_linux)
             for name, way in _WAYS.items()
         ),
     ],

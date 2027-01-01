@@ -315,6 +315,7 @@ _dg_starts = {
     "os.posix_spawn": (0, 1),
     "os.exec": (0, 1),
     "os.spawn": (1, 2),
+    "pty.spawn": (0,),
 }
 
 
@@ -331,7 +332,7 @@ def _dg_announce():
     if not mark:
         return
     try:
-        way = _dg_way_to_host()
+        way = _dg_way_to_host(_dg_is_own())
         if way not in (None, 1):
             _dg_tell_past(way, (mark + ":past").encode())
         if _dg_sys.__stdout__ is not None and (way == 1 or _dg_has_text()):
@@ -389,16 +390,16 @@ def _dg_begun():
     return begun
 
 
-def _dg_way_to_host():
+def _dg_way_to_host(own):
     """The descriptor of this process, or the path to one of another, that leads to the host. None
-    if there is none.
+    if there is none. Without *own*, as a process sees it whose stdout is not the verifier's own.
 
     Not descriptor 1 where that leads elsewhere, as in a process that is about to become the
     answer's: what the verifier reads of that has to be the answer's alone. Then it is another of
     this process, such as the verifier's copy for its verdict, or one of the run's first process, to
     which only Linux gives paths. But the verifier's own stdout is as good as before where a process
     reads it that prints for the host, such as a `tee`, and where nothing else leads there."""
-    stdout, own, here = _dg_told.get("DEEPGYM_STDOUT"), _dg_is_own(), _dg_leads_to()
+    stdout, here = _dg_told.get("DEEPGYM_STDOUT"), _dg_leads_to()
     if here == stdout:
         return 1
     if not stdout:  # Each descriptor that is gone would do.
@@ -443,7 +444,7 @@ def _dg_listed(folder):
 
 
 def _dg_tell_past(way, told):
-    """Write *told* to the host by *way*, another one than descriptor 1, if that can be."""
+    """Write *told* to the host by *way*, if that can be."""
     flags = _dg_os.O_WRONLY | _dg_os.O_APPEND | _dg_os.O_NONBLOCK | _dg_os.O_NOCTTY
     fd = None
     try:
@@ -458,12 +459,25 @@ def _dg_tell_past(way, told):
             _dg_os.close(fd)
 
 
+def _dg_tell_for_fork(argv=("/",)):
+    """Tell the host that a fork has become the policy's output, or will by *argv*, if that program
+    can start. On Linux the fork does that itself, by a path that no other system has."""
+    try:
+        file, told = _dg_os.fsdecode(argv[0]), _dg_told["DEEPGYM_CONSULTED"] + ":past"
+        path = "" if "/" in file else _dg_os.environ.get("PATH", _dg_os.defpath)
+        runs = any(_dg_os.access(_dg_os.path.join(at, file), _dg_os.X_OK) for at in path.split(":"))
+        if runs and not _dg_listed("/proc"):
+            _dg_tell_past(_dg_way_to_host(own=False), told.encode())
+    except Exception:
+        pass  # as in _dg_announce
+
+
 def _dg_inside(target):
     """Whether *target* (a path; None for the working folder) is in the policy's folders."""
     try:
         path = _dg_os.path.abspath(_dg_os.fsdecode("." if target is None else target))
-    except (TypeError, ValueError):
-        return False  # a file descriptor, say
+    except (TypeError, ValueError, OSError):
+        return False  # a file descriptor, say, or the working folder is gone
     return _dg_os.path.join(path, "").startswith(_dg_policy)
 
 
@@ -497,6 +511,8 @@ def _dg_audit(event, args):
     else:
         return
     if hit and not _dg_formatting_a_trace():
+        if event == "pty.spawn":  # Its fork counts it, by os.exec.
+            return _dg_tell_for_fork(args[0])
         _dg_touched = True
         if event == "os.exec" and _dg_os.getppid() == _dg_first:
             _dg_word[0] = 1

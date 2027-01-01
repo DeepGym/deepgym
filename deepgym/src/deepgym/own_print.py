@@ -160,6 +160,8 @@ def _dg_end(at_exit=False):
     mark, _dg_names["_dg_reports"] = _dg_mark(), False
     if not mark:
         return
+    if _dg_word[0]:  # By a fork, which can have had no way to the host.
+        _dg_tell_for_fork()
     if at_exit:
         _dg_gc.collect()  # Python does so next, and what it takes away can print one.
         _dg_flush()

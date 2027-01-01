@@ -108,6 +108,15 @@ run is a judged 0 (`solution_error`, or `solution_timeout` for a hang past the t
 a verifier error, so a solution can't dodge its score by breaking the verifier. Load test data
 before starting the solution: a verifier that crashes after that scores 0 too.
 
+`except ValueError` also catches an error of a class that inherits from it, such as
+`json.JSONDecodeError` or a `class InvalidAmount(ValueError)` in the answer. The text of such an
+error begins with the name of its class, as in `InvalidAmount: bad amount`. So look for your text
+with `in`, as `str(error) == 'bad amount'` is false. The class itself stays with the answer, and
+`except sol.InvalidAmount` fails. Let the task ask for a builtin type, or look for the name of the
+class in the text. A class can inherit from two builtin types, and then counts as each, as in plain
+Python. If your task tells them apart, check that the other one isn't there:
+`assert not isinstance(error, TypeError)`.
+
 If your verifier calls the solution only in processes that it starts, as in a pool, an error that
 the solution raises there is a judged 0 too, and so is the end of its process, or a `SolutionError`
 that you raise yourself. The error only has to reach the verifier's first process, as

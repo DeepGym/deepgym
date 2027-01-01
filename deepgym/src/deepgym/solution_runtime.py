@@ -121,7 +121,8 @@ class SolutionError(Exception):
     Every failure that comes from the solution process is one, so a verifier can tell it
     from its own failures and the sandbox's. A builtin exception the solution raised nearly
     always keeps its type too (``except ValueError`` still works), as does a timeout
-    (``TimeoutError``, or ``subprocess.TimeoutExpired`` from :func:`run_solution`).
+    (``TimeoutError``, or ``subprocess.TimeoutExpired`` from :func:`run_solution`). An error of
+    another class has the builtin types that this class inherits from.
     """
 
     _excused = False
@@ -184,6 +185,28 @@ def _handed_over(error: SolutionError) -> tuple:
 
 def _taken_over(kind: type[Exception], args: tuple) -> Exception:
     return _marked(kind)(*args)
+
+
+@_cache
+def _also(kinds: tuple[type[Exception], ...]) -> type[SolutionError]:
+    """:class:`SolutionError` as one of each of *kinds* too, which prints as it always does."""
+
+    def handed_over(error: SolutionError) -> tuple:
+        """What :mod:`pickle` writes of it. One that is excused leaves its process without the
+        *kinds*: a verifier that asks a pool for one of them would count it."""
+        return _of_kinds, (() if error._excused else kinds, *error.args), vars(error)
+
+    # The __str__ of a KeyError puts the text in quotes.
+    itself = {'__str__': Exception.__str__, '__reduce__': handed_over}
+    return type('SolutionError', (SolutionError, *kinds), itself)
+
+
+def _of_kinds(kinds: tuple[type[Exception], ...], *said: object) -> SolutionError:
+    """A :class:`SolutionError` that says what it *said* and is one of each of *kinds* too, but for
+    the first of them as long as these take more than a text."""
+    if not kinds:
+        return SolutionError(*said)
+    return _ask(lambda: _also(kinds)(*said)) or _of_kinds(kinds[1:], *said)
 
 
 class LaunchError(BaseException):
@@ -3793,7 +3816,8 @@ class _Runner:
             raise
         if reply['ok']:
             return value
-        raise _remote_exception(str(reply.get('type', '')), str(reply.get('message', '')))
+        said = str(reply.get('type', '')), str(reply.get('message', ''))
+        raise _remote_exception(*said, reply['parents'])
 
     def _exchange(self, message: dict, timeout: float) -> tuple[dict, Any]:
         """The reply to *message*, and the value in it. After any error the server is of no use."""
@@ -3831,6 +3855,8 @@ class _Runner:
                     if self._vouches:  # a call or a value read: the loaded file answered
                         _say(f'\n{self._nonce} {self._vouches} call')
                         self._vouches = None
+            elif not all(isinstance(name, str) for name in reply['parents']):
+                raise TypeError('the parents of an error are names')
         return reply, value
 
     @staticmethod
@@ -3924,16 +3950,33 @@ def _end_modules() -> None:
         runner.close()
 
 
-def _remote_exception(name: str, message: str) -> SolutionError:
-    """Rebuild a builtin exception type by name, as a SolutionError too; anything else (or
-    a type that can't be rebuilt from a message) becomes a plain SolutionError. So does one that
-    only means the end of a loop: it would end the verifier's own ``map``."""
+_ENDS = StopIteration, StopAsyncIteration, SystemExit, KeyboardInterrupt, GeneratorExit
+"""What ends a loop or a program. In the verifier it would end the verifier's own."""
+
+
+def _builtin(parents: Iterable[str]) -> tuple[type[Exception], ...]:
+    """The builtin types among the *parents* of a class of errors. None if it is under one of
+    :data:`_ENDS`."""
+    found = [getattr(builtins, name, None) for name in dict.fromkeys(parents)]
+    kinds = [kind for kind in found if isinstance(kind, type)]
+    if any(issubclass(kind, _ENDS) for kind in kinds):
+        return ()
+    errors = [kind for kind in kinds if issubclass(kind, Exception) and kind is not Exception]
+    # An OSError goes first: Python makes an error that is one too with its __new__ only.
+    return tuple(sorted(errors, key=lambda kind: not issubclass(kind, OSError)))
+
+
+def _remote_exception(name: str, message: str, parents: Iterable[str] = ()) -> SolutionError:
+    """Rebuild a builtin exception type by name, as a SolutionError too. Any other (or a type that
+    can't be rebuilt from a message) becomes a SolutionError that says its name, and is of the
+    builtin types among its *parents* too. One that only means the end of a loop is none of them:
+    it would end the verifier's own ``map``."""
     kind = getattr(builtins, name, None)
     rebuilt = None
     ends_a_loop = kind in (StopIteration, StopAsyncIteration)
     if isinstance(kind, type) and issubclass(kind, Exception) and not ends_a_loop:
         rebuilt = _ask(lambda: _marked(kind)(message))
-    error = rebuilt or SolutionError(f'{name}: {message}')
+    error = rebuilt or _of_kinds(_builtin(parents), f'{name}: {message}')
     if _cut_off:
         error._excused = True
     return error
@@ -4181,6 +4224,11 @@ def _serve(solution_path: str, root: str | None = None) -> None:
                 'id': message.get('id'),
                 'ok': False,
                 'type': type(exc).__name__,
+                'parents': [
+                    parent.__name__
+                    for parent in type(exc).__mro__[1:]
+                    if getattr(builtins, parent.__name__, None) is parent
+                ],
                 'message': str(exc),
             }
         replies.write(json.dumps(reply) + '\n')

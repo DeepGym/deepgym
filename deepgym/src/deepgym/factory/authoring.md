@@ -80,7 +80,10 @@
    all that `task.md` says and would still fail it. If there is one, leave the case out, or
    let `task.md` say what has to hold. If only your own control in `must_pass/` fails it,
    check that control first. Run submitted code through the
-   scaffold's `deepgym_solution` helper. Report a reason for each failed case. If the bug
+   scaffold's `deepgym_solution` helper. It brings back numbers, texts, lists, dicts and
+   the like. Of any other object `verifier.py` can call the methods, but can't read an
+   attribute, so let `task.md` ask for functions and methods that return such values.
+   Report a reason for each failed case. If the bug
    is a crash or a hang, report it as that case's error, and grade cases that worked before
    the fix too: only they show QA that the verifier ran the unfixed code. Where every call of
    a broken version may raise, return the error that the code documents as data, so that a

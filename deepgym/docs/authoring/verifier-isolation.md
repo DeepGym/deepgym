@@ -37,9 +37,11 @@ flowchart LR
 - **Plain data only**: `None`, `bool`, `int`, `float`, `complex`, `str`, `bytes`, `list`,
   `tuple`, `set`, `frozenset` and `dict`. Any other object the solution returns reaches the
   judge as an opaque handle, not as the object, so the judge's comparison never runs the
-  solution's code. The judge can call the object's methods through the handle. An
-  attribute that it sets there, as in `node.left = 1`, stays on the judge's side. The object
-  never gets it, and `RunResult.stderr` says so once for each name.
+  solution's code. The judge can call the object's methods through the handle. It can't read
+  an attribute: `account.balance == 5` is false there, whatever the balance is. So let the
+  task ask for a method, or for a function that returns plain data. An attribute that the
+  judge sets there, as in `node.left = 1`, stays on the judge's side. The object never gets
+  it, and `RunResult.stderr` says so once for each name.
 - **The judge's files stay behind**: a solution reads its own directory and the runtime next
   to it, plus the directories a `run_solution` call is given as `cwd`, not the judge's files
   and not the folder of its own environment.

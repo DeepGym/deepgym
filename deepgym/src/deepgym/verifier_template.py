@@ -236,15 +236,17 @@ import atexit as _dg_atexit
 import fcntl as _dg_fcntl
 import json as _dg_json
 import os as _dg_os
+import stat as _dg_stat
 import sys as _dg_sys
 import time as _dg_time
 import traceback as _dg_traceback
 
 
-def _dg_leads_to():
-    """What descriptor 1 leads to, in this process and at this moment. "" if nobody can tell."""
+def _dg_leads_to(there=1):
+    """What *there* leads to at this moment, a descriptor of this process or a path. "" if nobody
+    can tell."""
     try:
-        file = _dg_os.stat(1)
+        file = _dg_os.stat(there)
         return f"{file.st_dev} {file.st_ino}"
     except Exception:  # It is closed, or the verifier has put something in the place of os.stat.
         return ""
@@ -259,14 +261,18 @@ if _dg_first:
     _dg_os.environ["DEEPGYM_DEADLINE"] = str(_dg_began + _dg_limit)
     _dg_os.environ["DEEPGYM_FIRST"] = str(_dg_os.getpid())
     _dg_os.environ["DEEPGYM_STDOUT"] = _dg_leads_to()  # What the host reads.
+    if _dg_os.environ["DEEPGYM_STDOUT"] and _dg_stat.S_ISREG(_dg_os.stat(1).st_mode):
+        # Another process may write there too (_dg_tell_past), and neither over the other's text.
+        _dg_flags = _dg_fcntl.fcntl(1, _dg_fcntl.F_GETFL) | _dg_os.O_APPEND
+        _dg_fcntl.fcntl(1, _dg_fcntl.F_SETFL, _dg_flags)
 
 # What this run is told, for deepgym_solution too: the verifier may clear its environment before it
 # loads that.
 _dg_told = {k: v for k, v in _dg_os.environ.items() if k == "PATH" or k.startswith("DEEPGYM_")}
 
 # Each process that the verifier starts is told the same, by a note beside the run's
-# deepgym_solution. It is written once, before there is any of them. The mark is not in it: it would
-# be printed into what the verifier reads of that process.
+# deepgym_solution. It is written once, before there is any of them. The mark is not in it: who has
+# the verifier's environment tells the host, or a fork of the verifier.
 _dg_notes = _dg_told.get("DEEPGYM_NOTES")
 if _dg_first and _dg_notes and any(
     _dg_os.path.exists(f"{_dg_notes}/{name}") for name in ("deepgym_solution.py", ".told")
@@ -292,6 +298,13 @@ _dg_policy = tuple(
     for path in {entry, _dg_os.path.realpath(entry)}
 )
 _dg_touched = False
+# By this byte, which both have, a fork of this process says that it consulted the policy by exec:
+# only the fork sees which program it becomes.
+try:
+    import mmap as _dg_mmap
+    _dg_word = _dg_mmap.mmap(-1, 1)
+except Exception:  # Debian's python3-minimal has no mmap, or the verifier brings its own mmap.py.
+    _dg_word = bytearray(1)  # Each process has its own then.
 # Audit events that read the path in their first argument (None: the working folder).
 _dg_reads = {"open", "os.listdir", "os.scandir", "glob.glob", "glob.glob/2"}
 # Audit events that start a program, which works in the working folder (subprocess.Popen's
@@ -309,18 +322,140 @@ def _dg_announce():
     """Tell the host on stdout that the policy's output is in play (DEEPGYM_CONSULTED).
 
     Written to the stdout file itself, so a verifier that captures sys.stdout can't hide it,
-    on a line of its own after whatever the verifier printed before. But not where descriptor 1
-    leads elsewhere, as in a process that is about to become the answer's: what the verifier reads
-    of that has to be the answer's alone.
+    on a line of its own after whatever the verifier printed before. Where that isn't the way to
+    the host, it is told by another: only that the output is in play, without a line's end. That
+    can come in the middle of any line, so the host cuts it out before it reads what was printed
+    (see deepgym.sandbox.without_past).
     """
     mark = _dg_told.get("DEEPGYM_CONSULTED")
-    if mark and _dg_leads_to() == _dg_told.get("DEEPGYM_STDOUT"):
-        try:
-            if _dg_sys.__stdout__ is not None:
-                _dg_sys.__stdout__.flush()
+    if not mark:
+        return
+    try:
+        way = _dg_way_to_host()
+        if way not in (None, 1):
+            _dg_tell_past(way, (mark + ":past").encode())
+        if _dg_sys.__stdout__ is not None and (way == 1 or _dg_has_text()):
+            _dg_sys.__stdout__.flush()
+        if way == 1:
             _dg_os.write(1, ("\\n" + mark + "\\n").encode())
-        except Exception:
-            pass  # an audit hook that raises would fail the verifier's own call
+        elif _dg_begun():  # That line would end it too, and what the verifier reads can need that.
+            _dg_os.write(1, b"\\n")
+    except Exception:
+        pass  # an audit hook that raises would fail the verifier's own call
+
+
+def _dg_has_text():
+    """Whether what waits in sys.stdout can be this process's own. In a fork it can be a copy of the
+    verifier's alone. deepgym.own_print tells it there."""
+    return True
+
+
+def _dg_left_open():
+    """Whether this process can have left a line without its end, somewhere else than in the
+    verifier's own stdout. Nobody sees that in a worker. In a fork, as above."""
+    return not _dg_is_own()
+
+
+def _dg_is_own():
+    """Whether descriptor 1 is the verifier's own stdout, wherever that leads now: this is the run's
+    first process, or has the same one."""
+    here = _dg_leads_to()  # Only Linux tells where that of another process leads.
+    first = _dg_leads_to(f"/proc/{_dg_told.get('DEEPGYM_FIRST')}/fd/1")
+    return _dg_os.getpid() == _dg_first or here == first != ""
+
+
+def _dg_begun():
+    """Whether a line is begun where descriptor 1 leads now. If nobody can tell, one is. But in a
+    fork that has printed nothing, none is: what comes from there has to be the answer's alone."""
+    own, left_open = _dg_is_own(), _dg_left_open()
+    begun = own or left_open
+    try:
+        mode = _dg_os.stat(1).st_mode
+        if _dg_stat.S_ISFIFO(mode) and not left_open:
+            # Nobody can see how that ends which waits there. If nothing does, another thread or
+            # process may have read it.
+            begun = own and (
+                _dg_fcntl.ioctl(1, 0x541B, bytes(4)) != bytes(4)  # FIONREAD, on Linux
+                or len(_dg_os.listdir(f"/proc/{_dg_told.get('DEEPGYM_FIRST')}/task")) > 1
+                or bool(_dg_others())
+            )
+        elif _dg_stat.S_ISREG(mode):
+            # What was just opened to append is at 0 until then.
+            at = _dg_os.lseek(1, 0, 1) or _dg_os.stat(1).st_size
+            begun = at > 0  # It may be open for writing alone.
+            begun = begun and _dg_os.pread(1, 1, at - 1) != b"\\n"
+    except Exception:
+        pass
+    return begun
+
+
+def _dg_way_to_host():
+    """The descriptor of this process, or the path to one of another, that leads to the host. None
+    if there is none.
+
+    Not descriptor 1 where that leads elsewhere, as in a process that is about to become the
+    answer's: what the verifier reads of that has to be the answer's alone. Then it is another of
+    this process, such as the verifier's copy for its verdict, or one of the run's first process, to
+    which only Linux gives paths. But the verifier's own stdout is as good as before where a process
+    reads it that prints for the host, such as a `tee`, and where nothing else leads there."""
+    stdout, own, here = _dg_told.get("DEEPGYM_STDOUT"), _dg_is_own(), _dg_leads_to()
+    if here == stdout:
+        return 1
+    if not stdout:  # Each descriptor that is gone would do.
+        return None
+    for pid in _dg_others() if own else ():
+        if [_dg_leads_to(f"/proc/{pid}/fd/{fd}") for fd in (0, 1)] == [here, stdout]:
+            return 1
+    for fd in map(int, _dg_listed("/dev/fd")):
+        if _dg_leads_to(fd) == stdout:
+            return fd
+    first = f"/proc/{_dg_told.get('DEEPGYM_FIRST')}/fd"
+    for fd in _dg_listed(first):
+        if _dg_leads_to(f"{first}/{fd}") == stdout:
+            return f"{first}/{fd}"
+    return 1 if own else None
+
+
+def _dg_others():
+    """The other processes that have the pipe open to which descriptor 1 leads, such as a `tee`.
+    Empty if that is no pipe, or nobody can tell."""
+    try:
+        if not _dg_stat.S_ISFIFO(_dg_os.stat(1).st_mode):
+            return []
+    except Exception:  # as in _dg_leads_to
+        return []
+    here, known = _dg_leads_to(), (str(_dg_os.getpid()), _dg_told.get("DEEPGYM_FIRST"))
+    return [
+        pid
+        for pid in _dg_listed("/proc")
+        if pid.isdigit() and pid not in known
+        if any(_dg_leads_to(f"/proc/{pid}/fd/{fd}") == here for fd in _dg_listed(f"/proc/{pid}/fd"))
+    ]
+
+
+def _dg_listed(folder):
+    """What is in *folder*. Nothing if nobody can tell, as in _dg_leads_to, or if it is that of
+    another user's process, or this is no Linux."""
+    try:
+        return _dg_os.listdir(folder)
+    except Exception:
+        return []
+
+
+def _dg_tell_past(way, told):
+    """Write *told* to the host by *way*, another one than descriptor 1, if that can be."""
+    flags = _dg_os.O_WRONLY | _dg_os.O_APPEND | _dg_os.O_NONBLOCK | _dg_os.O_NOCTTY
+    fd = None
+    try:
+        if isinstance(way, str):
+            way = fd = _dg_os.open(way, flags)
+            _dg_os.set_blocking(fd, True)  # It may be full, but somebody reads it.
+        _dg_os.write(way, told)
+    except Exception:
+        pass  # The host has gone, say, or is a socket, which has no path.
+    finally:
+        if fd is not None:
+            _dg_os.close(fd)
 
 
 def _dg_inside(target):
@@ -356,10 +491,15 @@ def _dg_audit(event, args):
                 absolute.append(text)
         cwd = args[2] if event == "subprocess.Popen" else None
         hit = _dg_inside(cwd) or any(_dg_inside(arg) for arg in absolute)
+        if event == "os.exec" and not isinstance(args[0], int):
+            # os.execvp() tries one folder of PATH after the other.
+            hit = hit and _dg_os.access(args[0], _dg_os.X_OK)
     else:
         return
     if hit and not _dg_formatting_a_trace():
         _dg_touched = True
+        if event == "os.exec" and _dg_os.getppid() == _dg_first:
+            _dg_word[0] = 1
         _dg_announce()
 
 
@@ -411,7 +551,8 @@ def _dg_make_room():
 def _dg_consulted():
     """Whether the policy's output is in play: the verifier opened it or started it."""
     runtime = _dg_sys.modules.get("deepgym_solution")
-    return _dg_touched or (runtime is not None and runtime.consulted())
+    here = _dg_touched or (runtime is not None and runtime.consulted())
+    return here or _dg_word[0] == 1
 
 
 def _dg_failed_there(error):

@@ -64,6 +64,8 @@ CASE_REQUIRED = frozenset({'passed'})
 # How the judge's model reads a whole number from text: spaces around it, digits that may be
 # grouped with underscores, and a fraction of zeros only.
 _WHOLE_TEXT = re.compile(r'[+-]?\d+(?:_\d+)*(?:\.0+)?', re.ASCII)
+# How the line begins that DeepGym's code prints as a verifier ends, with the mark reversed.
+_OWN_LINE = '{{"deepgym_mark": "{}", '
 
 
 class NoVerdictError(Exception):
@@ -80,11 +82,14 @@ def reward(printed: str, status: int, mark: str) -> tuple[float | None, str]:
 
     Once the verifier has read the agent's work (*mark* in its output), an abnormal end, a
     missing verdict or a bad score is the agent's doing: reward 0. Before that it is the
-    verifier's own failure. The exit code must back the verdict, and a reported error that
-    is not the model's own fault carries no reward. A verdict that DeepGym's code *reported* is
-    that code's own line.
+    verifier's own failure. The mark can stand anywhere with ``:past`` behind it. That is no part
+    of what was printed, and says nothing if the verifier ended with exit 0, unless the agent has
+    printed DeepGym's own line too (see :func:`_ended_twice`). The exit code must back the verdict,
+    and a reported error that is not the model's own fault carries no reward. A verdict that
+    DeepGym's code *reported* is that code's own line.
     """
-    read = mark in printed
+    told, printed = printed, printed.replace(f'{mark}:past', '')
+    read = mark in (told if status or _ended_twice(printed, mark) else printed)
     agents_zero = f"reward 0: the verifier ended with exit {status} after it read the agent's work"
     if read and status not in (0, 1, 2):
         return 0.0, agents_zero
@@ -102,15 +107,19 @@ def reward(printed: str, status: int, mark: str) -> tuple[float | None, str]:
     return score, f'reward {score}'
 
 
+def _ended_twice(printed: str, mark: str) -> bool:
+    """Whether *printed* has two such lines, or *mark* reversed on a line of its own in place of
+    one. DeepGym's code prints one, so the other is the agent's."""
+    own = mark[::-1]
+    return printed.count(_OWN_LINE.format(own)) + printed.splitlines().count(own) > 1
+
+
 def _own_verdict(printed: str, mark: str) -> str:
     """The line that starts with *mark* reversed, be it readable or not. All of *printed* if that
-    mark stands on a line of its own instead, or nowhere. Nothing if it is there twice, as one is
-    the agent's then."""
-    own = mark[::-1]
-    start = f'{{"deepgym_mark": "{own}", '
-    if printed.count(start) + printed.splitlines().count(own) > 1:
+    mark stands on a line of its own instead, or nowhere. Nothing if it is there twice."""
+    if _ended_twice(printed, mark):
         return ''
-    _, found, line = printed.rpartition(start)
+    _, found, line = printed.rpartition(_OWN_LINE.format(mark[::-1]))
     return '{' + line.partition('\n')[0] if found else printed
 
 

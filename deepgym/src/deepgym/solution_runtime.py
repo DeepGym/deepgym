@@ -93,6 +93,7 @@ import threading
 import time
 import weakref
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+from stat import S_ISFIFO, S_ISREG
 from types import CodeType, FrameType
 from typing import IO, Any, NamedTuple, TypeVar
 
@@ -940,24 +941,119 @@ MIN_FREE_INODES = 256
 _announced = False
 
 
-def _leads_to() -> str:
-    """What descriptor 1 leads to here and now, in the words in which the crash guard has noted
-    what the host reads (DEEPGYM_STDOUT). '' if nobody can tell."""
-    file = _ask(lambda: os.stat(1))
+def _leads_to(there: int | str = 1) -> str:
+    """What *there* leads to now, a descriptor of this process or a path, in the words in which the
+    crash guard has noted what the host reads (DEEPGYM_STDOUT). '' if nobody can tell."""
+    file = _ask(lambda: os.stat(there))
     return f'{file.st_dev} {file.st_ino}' if file else ''
 
 
 def _announce() -> None:
-    """Print DEEPGYM_CONSULTED once, when solution code may start: a timeout or a sandbox
-    death the host sees after it is the solution's doing (see JudgeJob.consulted_mark). But not
-    where descriptor 1 leads elsewhere, as what the verifier reads of that has to be its own."""
+    """Tell the host DEEPGYM_CONSULTED once, when solution code may start: a timeout or a sandbox
+    death it sees after that is the solution's doing (see JudgeJob.consulted_mark). As the crash
+    guard does (_dg_announce in deepgym.verifier_template), and by the same ways. If there is none,
+    once is enough too: each time could end one more line in what the verifier reads."""
     global _announced
     mark = _TOLD.get('DEEPGYM_CONSULTED')
-    if mark and not _announced and _leads_to() == _TOLD.get('DEEPGYM_STDOUT'):
-        # Straight to the stdout file, past any capture of sys.stdout, after what was printed.
+    if not mark or _announced:
+        return
+    way = _way_to_host()
+    if way not in (None, 1):
+        _ask(lambda: _tell_past(way, f'{mark}:past'.encode()))
+    has_text = getattr(sys.modules.get('__main__'), '_dg_has_text', lambda: True)
+    if way == 1 or _ask(has_text):
         _ask(lambda: sys.__stdout__.flush())
+    if way == 1:
+        # Straight to the stdout file, past any capture of sys.stdout, after what was printed.
         os.write(1, f'\n{mark}\n'.encode())
-        _announced = True
+    elif _begun():
+        _ask(lambda: os.write(1, b'\n'))
+    _announced = True
+
+
+def _is_own() -> bool:
+    """Whether descriptor 1 is the verifier's own stdout, wherever that leads now (_dg_is_own in
+    deepgym.verifier_template)."""
+    first = _TOLD.get('DEEPGYM_FIRST')
+    return first == str(os.getpid()) or _leads_to() == _leads_to(f'/proc/{first}/fd/1') != ''
+
+
+def _begun() -> bool:
+    """Whether a line is begun where descriptor 1 leads now (_dg_begun, which says more on it)."""
+    own = _is_own()
+    left_open = getattr(sys.modules.get('__main__'), '_dg_left_open', lambda: not own)()
+    begun = own or left_open
+
+    def look() -> None:
+        nonlocal begun
+        import fcntl  # Unix only, like the sandboxes
+
+        mode = os.stat(1).st_mode
+        if S_ISFIFO(mode) and not left_open:
+            begun = own and (
+                fcntl.ioctl(1, 0x541B, bytes(4)) != bytes(4)  # FIONREAD, on Linux
+                or len(os.listdir(f'/proc/{_TOLD.get("DEEPGYM_FIRST")}/task')) > 1
+                or bool(_others())
+            )
+        elif S_ISREG(mode):
+            at = os.lseek(1, 0, os.SEEK_CUR) or os.stat(1).st_size
+            begun = at > 0
+            begun = begun and os.pread(1, 1, at - 1) != b'\n'
+
+    _ask(look)
+    return begun
+
+
+def _way_to_host() -> int | str | None:
+    """The descriptor of this process, or the path to one of the run's first process, that leads to
+    the host (_dg_way_to_host in deepgym.verifier_template). None if there is none."""
+    stdout, own, here = _TOLD.get('DEEPGYM_STDOUT'), _is_own(), _leads_to()
+    if here == stdout:
+        return 1
+    if not stdout:  # Each descriptor that is gone would do.
+        return None
+    for pid in _others() if own else ():
+        if [_leads_to(f'/proc/{pid}/fd/{fd}') for fd in (0, 1)] == [here, stdout]:
+            return 1
+    for fd in map(int, _listed('/dev/fd')):
+        if _leads_to(fd) == stdout:
+            return fd
+    first = f'/proc/{_TOLD.get("DEEPGYM_FIRST")}/fd'
+    for fd in _listed(first):
+        if _leads_to(f'{first}/{fd}') == stdout:
+            return f'{first}/{fd}'
+    return 1 if own else None
+
+
+def _others() -> list[str]:
+    """The other processes that have the pipe open to which descriptor 1 leads (_dg_others)."""
+    if not _ask(lambda: S_ISFIFO(os.stat(1).st_mode)):
+        return []
+    here, known = _leads_to(), (str(os.getpid()), _TOLD.get('DEEPGYM_FIRST'))
+    return [
+        pid
+        for pid in _listed('/proc')
+        if pid.isdigit() and pid not in known
+        if any(_leads_to(f'/proc/{pid}/fd/{fd}') == here for fd in _listed(f'/proc/{pid}/fd'))
+    ]
+
+
+def _listed(folder: str) -> list[str]:
+    """What is in *folder*. Nothing if the system does not tell."""
+    return _ask(lambda: os.listdir(folder)) or []
+
+
+def _tell_past(way: int | str, told: bytes) -> None:
+    """Write *told* to the host by *way*, another one than descriptor 1."""
+    if isinstance(way, int):
+        os.write(way, told)
+        return
+    fd = os.open(way, os.O_WRONLY | os.O_APPEND | os.O_NONBLOCK | os.O_NOCTTY)
+    try:
+        os.set_blocking(fd, True)  # It may be full, but somebody reads it.
+        os.write(fd, told)
+    finally:
+        os.close(fd)
 
 
 def _fill_standard_files() -> None:

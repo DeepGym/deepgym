@@ -132,10 +132,15 @@ LINES = [
 ]
 _ENDED = _MARK[::-1]
 _OWN = f'{{"deepgym_mark": "{_ENDED}", '
+_ENDED_TWICE = [  # The answer printed the mark too, so there is no verdict.
+    f'{_OWN}"score": 1.0, "passed": true}}\n{_OWN}"score": 0.4, "passed": false}}',
+    f'{_OWN}"score": 1.0, "passed": true}}\n{{"score": 0.4, "passed": false}}\n{_ENDED}',
+    f'{_OWN}"score": 1.0, "passed": true}}\n{{"status": "failed"}}\n{_ENDED}\n',
+    f'{_ENDED}\n{_OWN}"score": 1.0, "passed": true}}\n{{"score": 0.4, "passed": false}}',
+]
 OWN_LINES = [
     f'{_OWN}"score": 1.0, "passed": true}}\n{{"level": 30, "msg": "a server logs this"}}',
     f'{_OWN}"score": 0.4, "passed": false}}\n{{"score": 1.0, "passed": true}}',
-    f'{_OWN}"score": 1.0, "passed": true}}\n{_OWN}"score": 0.4, "passed": false}}',
     # A server broke it apart, and above it is a verdict that the answer printed.
     f'{{"score": 1.0, "passed": true}}\n{_OWN}"score": 0.4, "passed": fa\nlse}}',
     # The verifier printed no verdict, whatever else did, or nobody can tell whose the last one is.
@@ -144,10 +149,7 @@ OWN_LINES = [
     f'{{"score": 1.0, "passed": true}}\n{_ENDED}\n{{"score": 0.4, "passed": false}}',
     # Without a line break of its own, the verdict still stays apart from what a server prints.
     f'{{"score": 0.4, "passed": false}}\n{_ENDED}\nlistening',
-    # The answer printed the mark too, so there is no verdict.
-    f'{_OWN}"score": 1.0, "passed": true}}\n{{"score": 0.4, "passed": false}}\n{_ENDED}',
-    f'{_OWN}"score": 1.0, "passed": true}}\n{{"status": "failed"}}\n{_ENDED}\n',
-    f'{_ENDED}\n{_OWN}"score": 1.0, "passed": true}}\n{{"score": 0.4, "passed": false}}',
+    *_ENDED_TWICE,
     # It was killed before it could say anything.
     '{"score": 0.4, "passed": false}',
 ]
@@ -213,6 +215,25 @@ def test_the_export_gives_the_reward_deepgyms_judge_gives(tmp_path: Path) -> Non
                 f'read={read} exit={status} {line[:80]}: judge {judge}, export {exported}'
             )
     assert differ == []
+
+
+@pytest.mark.parametrize(
+    'line',
+    [
+        *[*LINES[:2], 'no verdict at all', '{"score": NaN, "passed": true}'],
+        *[*OWN_LINES[:2], *_ENDED_TWICE],
+    ],
+)
+def test_the_mark_can_stand_in_the_middle_of_a_line(tmp_path: Path, line: str) -> None:
+    """Behind it is ``:past`` then. It says nothing where the verifier ended with exit 0, unless
+    the answer printed DeepGym's own line too."""
+    parser = exported_parser(tmp_path / 'export')
+    for number, (at, status) in enumerate(itertools.product((0, 9, len(line)), STATUSES)):
+        printed = f'{line[:at]}{_MARK}:past{line[at:]}'
+        as_if = f'{_MARK}\n{line}' if status or line in _ENDED_TWICE else line
+        reward = judge_reward(as_if, status)
+        assert judge_reward(printed, status) == reward
+        assert exported_reward(parser, tmp_path / str(number), printed, status) == reward
 
 
 @pytest.mark.parametrize(

@@ -95,8 +95,10 @@ from deepgym.sandbox import (
     _judged_zero,
     build_run_result,
     check_exit,
+    ended_twice,
     error_result,
     failure_kind,
+    has_verdict,
     own_verdict,
     parse_verifier_output,
     solution_timeout,
@@ -455,7 +457,7 @@ class LocalBackend:
             held.release(proc.pid)
             try:
                 if fds:  # a verifier: its verdict counts once it has ended, whatever it left
-                    stdout, stderr = output_of(proc, timeout, _extract_json_line, lives_on=True)
+                    stdout, stderr = output_of(proc, timeout, has_verdict, lives_on=True)
                 else:
                     stdout, stderr = proc.communicate(data, timeout=timeout)
             except subprocess.TimeoutExpired as exc:
@@ -2717,7 +2719,10 @@ class Session:
         the agent's output is in play (it read the agent's work directory or final reply, ran
         a program in that directory or on the agent's files, or started the agent's code, see
         :func:`~deepgym.verifier_template.guard_crashes`). Both come as ``\\n<line>\\n`` and
-        are cut from its stdout exactly, so what it printed reads as if they weren't there.
+        are cut from its stdout exactly, so what it printed reads as if they weren't there. The
+        second can come as ``<mark>:past`` instead (see :func:`~deepgym.sandbox.without_past`).
+        That says nothing if the verifier ended with exit code 0, unless the agent has printed
+        DeepGym's own line too (see :func:`~deepgym.sandbox.ended_twice`).
         After the mark, a timeout is the agent's judged 0 (``solution_timeout``, as in a single
         run, see :func:`~deepgym.sandbox.solution_timeout`), and so is the verifier being
         killed (``solution_error``). A judged 0 comes back as if the verifier had printed it.
@@ -2743,7 +2748,7 @@ class Session:
                 acted or replied, or timed out with its output lost before the agent acted.
             SandboxDiedError: If the sandbox stopped.
         """
-        consulted, started = f'\n{mark}\n', f'\n{mark}:start\n'
+        consulted, started, past = f'\n{mark}\n', f'\n{mark}:start\n', f'{mark}:past'
         timeout = self._env.timeout_per_step
         if self._reached:
             self._policy_next()
@@ -2752,7 +2757,7 @@ class Session:
                 _guarded(code, mark), timeout, _call_limit(code) | (env or {})
             )
         except SandboxTimeoutError as exc:
-            if (acted or replied) and consulted in exc.output:
+            if (acted or replied) and (consulted in exc.output or past in exc.output):
                 return _reported(solution_timeout(timeout)), True
             if not acted:
                 raise VerifierError(
@@ -2767,14 +2772,17 @@ class Session:
             raise VerifierError(
                 f"The verifier timed out before it read the agent's output: {exc}"
             ) from exc
-        read = (acted or replied) and consulted in stdout
+        printed, stdout = stdout, stdout.replace(past, '')
+        told_past = past in printed and (exit_code != 0 or ended_twice(stdout, mark))
+        read = (acted or replied) and (told_past or consulted in stdout)
         if read and not 0 <= exit_code < 128:
             details = f"The verifier was killed (exit {exit_code}) handling the agent's output"
             killed = _judged_zero(details, 'solution_error', {'verifier_exit_code': exit_code})
             return _reported(killed), True
         if sent:
             _check_alive(exit_code, self._backend.exec)
-        stdout = own_verdict(stdout, mark).replace(consulted, '').replace(started, '')
+        stdout = own_verdict(stdout, mark)
+        stdout = stdout.replace(consulted, '').replace(started, '')
         return VerifierOutput(exit_code, stdout, stderr), read
 
     def _failure(self, exc: BaseException) -> RunResult:

@@ -49,6 +49,8 @@ from deepgym.verifier_template import NO_VALID_VERDICT
 logger = logging.getLogger(__name__)
 
 _ENV_KEY_PATTERN = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+# How the line begins that DeepGym's code prints as a verifier ends, with the mark reversed.
+_OWN_LINE = '{{"deepgym_mark": "{}", '
 
 FAILED_AFTER_READING = "The verifier failed after reading the agent's output"
 """What the details of a session's judged 0 begin with if the verifier's output could not be read
@@ -277,12 +279,21 @@ def judge_verdict(
     The verdict is what the verifier itself says, whatever else was printed (see
     :func:`own_verdict`).
 
+    The start can be announced past the verifier's own stdout (see :func:`without_past`). If that
+    verifier ended with exit code 0, it may have printed a verdict that nobody can tell from what
+    else is there. So a run without one stays without one then, unless the solution has printed
+    DeepGym's own line too (see :func:`ended_twice`).
+
     Raises:
         InvalidScoreError: If the score is NaN, infinite, or outside [0, 1] before the
             solution started.
         VerifierError: If stdout has no protocol JSON before the solution started.
     """
-    consulted = consulted_mark is not None and consulted_mark in stdout
+    consulted = False
+    if consulted_mark:
+        printed, stdout = stdout, without_past(stdout, consulted_mark)
+        told_past = exit_code or ended_twice(stdout, consulted_mark)
+        consulted = consulted_mark in (printed if told_past else stdout)
     if consulted and exit_code not in (0, 1, 2):
         details = f'The judge ended abnormally (exit {exit_code}) after the solution ran'
         return _judged_zero(details, 'solution_error', {'verifier_exit_code': exit_code})
@@ -469,6 +480,27 @@ def _extract_json_line(stdout: str) -> str | None:
     return None
 
 
+def without_past(printed: str, mark: str = '[0-9a-f]{32}') -> str:
+    """Return *printed* without what announces the solution's start past the verifier's own stdout,
+    which leads elsewhere at that moment: *mark* with ``:past`` behind it (see ``_dg_announce`` in
+    :mod:`deepgym.verifier_template`), or any such mark. Another process may write it, in the middle
+    of any line, a verdict's too. It has no line break, so nothing else goes with it. In an answer's
+    words that the verifier prints it stays, in capitals (see :mod:`deepgym.own_print`)."""
+    return re.sub(f'{mark}:past', '', printed)
+
+
+def has_verdict(printed: str) -> bool:
+    """Whether a judge has *printed* a line that can be its verdict."""
+    return _extract_json_line(without_past(printed)) is not None
+
+
+def ended_twice(stdout: str, mark: str) -> bool:
+    """Whether *stdout* has two of what DeepGym's code prints as a verifier ends (see
+    :func:`own_verdict`). It prints one, so the other came from the answer."""
+    own = mark[::-1]
+    return stdout.count(_OWN_LINE.format(own)) + stdout.splitlines().count(own) > 1
+
+
 def own_verdict(stdout: str, mark: str) -> str:
     """Return the verdict that the verifier gave, among all that was printed on *stdout*: the line
     of DeepGym's code that starts with *mark* reversed. Nothing else counts then, even if a server's
@@ -478,12 +510,11 @@ def own_verdict(stdout: str, mark: str) -> str:
     Return all of *stdout* if that code said, by the reversed *mark* on a line of its own, that it
     can't tell who printed the verdict: its last line of JSON counts. So too if that code said
     nothing, as after a kill. It says one of these once. The other time it was the answer, and
-    there is no verdict."""
-    own = mark[::-1]
-    start = f'{{"deepgym_mark": "{own}", '
-    if stdout.count(start) + stdout.splitlines().count(own) > 1:
+    there is no verdict (see :func:`ended_twice`)."""
+    if ended_twice(stdout, mark):
         return ''
-    before, found, line = stdout.rpartition(start)
+    own = mark[::-1]
+    before, found, line = stdout.rpartition(_OWN_LINE.format(own))
     if not found:
         return stdout.replace(f'\n{own}\n', '\n')
     line, _, after = line.partition('\n')
@@ -537,7 +568,7 @@ class LocalExecutor:
             )
             try:
                 held.release(proc.pid)
-                stdout, stderr = output_of(proc, job.host_timeout, _extract_json_line)
+                stdout, stderr = output_of(proc, job.host_timeout, has_verdict)
             except BaseException as exc:
                 kill_group_of(proc)
                 with contextlib.suppress(subprocess.TimeoutExpired):
@@ -595,7 +626,7 @@ class AsyncLocalExecutor:
                 err.end.close()
                 held.release(proc.pid)
                 stdout, stderr = await async_output_of(
-                    proc, out, err, job.host_timeout, _extract_json_line
+                    proc, out, err, job.host_timeout, has_verdict
                 )
             except BaseException as exc:
                 kill_group_of(proc)

@@ -44,6 +44,9 @@ class _DgStdout(_dg_io.TextIOWrapper):
         global _dg_breaks, _dg_printer, _dg_waits, _dg_open
         if not (text and _dg_still()):
             return super().write(text)
+        told = _dg_told.get("DEEPGYM_CONSULTED", "\\0")  # The host cuts out what says that.
+        if told in text:  # Not where an answer has said it: what is left could be a verdict.
+            text = text.replace(told, told.upper())
         frame, thread = _dg_getframe().f_back, _dg_thread.get_ident()
         whose = _dg_whose(frame)
         own = _dg_prints(frame, whose) if "{" in text else whose != "the answer"
@@ -80,14 +83,24 @@ class _DgStdout(_dg_io.TextIOWrapper):
 
     @property
     def buffer(self):
+        global _dg_printer
         if _dg_still():
             _dg_elsewhere(_dg_getframe().f_back, kept=True)
+            _dg_printer = _dg_printer or 0  # Somebody, as nobody sees who prints by it.
         return super().buffer
 
     def detach(self):
         if _dg_still():
             _dg_elsewhere(_dg_getframe().f_back)
         return super().detach()
+
+
+def _dg_is_forked():
+    """Let the crash guard know what this fork prints itself. At first, what waits is a copy."""
+    global _dg_printer, _dg_open
+    _dg_printer = _dg_open = None
+    _dg_names["_dg_has_text"] = lambda: _dg_printer is not None or not _dg_looks
+    _dg_names["_dg_left_open"] = lambda: _dg_open is not None or not _dg_looks
 
 
 def _dg_judges(line):
@@ -213,6 +226,7 @@ if _dg_first and type(_dg_sys.stdout) is _dg_io.TextIOWrapper:
     _dg_how = _dg_was.encoding, _dg_was.errors, "\\n", _dg_was.line_buffering, _dg_was.write_through
     _dg_stdout = _dg_sys.stdout = _dg_sys.__stdout__ = _DgStdout(_dg_was.detach(), *_dg_how)
     del _dg_was  # It holds the file as well, which Python then closes before the last text is out.
+    _dg_os.register_at_fork(after_in_child=_dg_is_forked)
     _dg_ways.append(_dg_way(_dg_names))
     _dg_sys.addaudithook(_dg_watch)
     for _dg_name, _dg_data in {

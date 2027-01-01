@@ -1,3 +1,0 @@
-### Fixed
-
-- **If the sandbox provider fails for a moment, `deepgym qa` makes the lost runs once more, now also right after a run whose verifier broke.** Until now it didn't if a whole group of runs was lost right after one in which a verifier broke. A check was then `inconclusive` or named fewer wrong versions, and if an image registry didn't answer, the rest of the gym wasn't checked. No gym passed because of it. This was so for gyms with a single answer since 0.8.17, and for the broken versions of a multi-turn reference since 0.8.31. If a report says `inconclusive` because a sandbox failed, run `deepgym qa` again.

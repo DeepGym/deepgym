@@ -1,3 +1,0 @@
-### Changed
-
-- **`deepgym compare` says so if a comparison can't tell.** If the reports of two screens name different levels of effort, it says that they weren't run alike, and names the level with the model, such as `opus at effort high`. Two models that both ran without `--effort` count as run alike. If a limit cut off every attempt on both sides and none got a score, the first line says that the two can't be told apart, and no longer that they did equally well. And if there are too few attempts for any other answer to "Could that be chance?" than "It may", it says so and how many each model needs at least. [Compare](https://github.com/DeepGym/deepgym/blob/main/deepgym/docs/compare.md).

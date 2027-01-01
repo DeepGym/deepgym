@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -51,6 +52,20 @@ def test_it_gets_the_cases_that_each_answer_failed_before_in_the_form_of_its_own
     assert '\nmust_zero/double.diff: score 0, 1 of 1 cases failed\n- four: 8\n' in before
     assert '\nmine/caught.diff: score 0, 1 of 1 cases failed\n- four: 4\n' in before
     assert hole in saw.cases and 'two' not in before
+
+
+def test_it_can_try_one_answer_with_the_verifier_that_it_has_now(
+    gym: Path, hole: str, agent: Agent
+) -> None:
+    mine = 'controls/must_fail/one_more.diff'
+    agent.writes({'verifier.py': verifier(), mine: patch('n // 2 + 1')}, tries=mine)
+
+    repaired(gym)
+
+    assert '`deepgym run envs/halves --solution FILE`' in '\n'.join(agent.saw().arguments)
+    assert '  Result:  FAIL\n' in agent.saw().tried
+    assert '\n  Failed cases, 4 of 4 ' in agent.saw().tried
+    assert 'Stderr' not in agent.saw().tried  # Nothing of what QA alone reads there.
 
 
 def test_if_no_answer_failed_a_case_there_is_no_list(
@@ -197,7 +212,8 @@ def test_a_verifier_that_refuses_a_right_answer_is_repaired_too(
 
     assert repaired(gym) == 0
 
-    told = agent.saw().files['HOLES.md']
+    told, before = agent.saw().files['HOLES.md'], agent.saw().files['BEFORE.txt']
+    assert re.search(r'\nmust_pass/right_1\S+: score 0, 4 of 4 cases failed\n- four: ', before)
     assert 'The verifier refuses this answer. A person settled it as right: ' in told
     assert '- four: expected 2, got 0' in told
     assert 'holes closed: 1. Right answers that still have full marks: 1' in capsys.readouterr().out

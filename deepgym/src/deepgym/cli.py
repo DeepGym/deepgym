@@ -700,6 +700,9 @@ def _cmd_run(args: argparse.Namespace) -> None:
     from deepgym.registry import load_environment, load_environment_dir
     from deepgym.sandbox import error_result
 
+    if channel := os.environ.get('DEEPGYM_BUILD_CHANNEL'):
+        _run_in_a_build(args, Path(channel))
+        return
     # ENV stands in for --task and --verifier: one form or the other, never a mix.
     has_env = args.env is not None
     if has_env == (args.task is not None) or has_env == (args.verifier is not None):
@@ -741,8 +744,32 @@ def _cmd_run(args: argparse.Namespace) -> None:
         if env is None and not args.json:  # Nothing ran either, so there is no result to show.
             print(f'Error: {result.output}', file=sys.stderr)
             sys.exit(2)
-    elapsed = time.perf_counter() - start
+    _show_run(args, result, time.perf_counter() - start)
 
+
+def _run_in_a_build(args: argparse.Namespace, channel: Path) -> None:
+    """Let the build of the *channel* run an answer with a gym in its workspace, in its own mode."""
+    from deepgym.factory.builder_preview import request_run
+    from deepgym.sandbox import error_result
+
+    others = (args.task, args.verifier, args.timeout, args.snapshot)
+    if args.env is None or any(given is not None for given in others):
+        raise ValueError(cli_new.IN_A_BUILD)
+    wait = 'If a check or another answer is running, this one comes after it.'
+    try:
+        answer = _read_file_or_string(args.solution)
+        if not args.json:
+            print(wait, file=sys.stderr)
+        result = request_run(channel, Path(args.env), answer)
+    except (OSError, ValueError) as exc:
+        if not args.json:
+            raise
+        result = error_result(exc)
+    _show_run(args, result, result.execution_time_ms / 1000)  # Without its wait for a check.
+
+
+def _show_run(args: argparse.Namespace, result: RunResult, elapsed: float) -> None:
+    """Print the *result* of a run that took *elapsed* seconds, and exit by it."""
     if args.json:
         print(json.dumps(result.model_dump(mode='json'), indent=2))
     else:

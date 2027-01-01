@@ -115,7 +115,6 @@ def look(gym: Path, folders: Sequence[Path], dg: DeepGym) -> Before:
     holes = [Hole(c, runs[c.label], said.get(c.answer, Said()), shown.get(c.label)) for c in found]
     held = {hole.control.answer for hole in holes if hole.held_back}
     left_out = {control.label for control in controls if control.answer in held}
-    left_out |= {answer.name for answer in answers if answer.text in held}
     return Before(
         gym=gym,
         holes=tuple(holes),

@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 IN_A_BUILD = (
     'In a build (DEEPGYM_BUILD_CHANNEL is set), use deepgym qa envs/NAME --mode MODE. It runs '
-    'every check.'
+    'every check. To try one answer, use deepgym run envs/NAME --solution FILE.'
 )
 """What a build's agent is told: only the builder outside its sandbox can grade a gym. It names the
 variable for a person who has it in a shell of their own."""

@@ -28,7 +28,9 @@ for name, text in config['writes'].items():
 qa = ['deepgym', 'qa', 'envs/halves', '--mode', 'local']
 asked = subprocess.run(qa, capture_output=True, text=True)
 cases = ''.join(p.read_text() for p in Path('qa').rglob('*.cases.txt'))
-saw = [sys.argv[1:], got, asked.stdout + asked.stderr, cases]
+run = ['deepgym', 'run', 'envs/halves', '--solution', f'envs/halves/{config["tries"]}']
+tried = subprocess.run(run, capture_output=True, text=True).stdout if config['tries'] else ''
+saw = [sys.argv[1:], got, asked.stdout + asked.stderr, cases, tried]
 Path(config['saw']).write_text(json.dumps(saw))
 said = {'content': [{'type': 'text', 'text': 'I added some numbers.'}]}
 print(json.dumps({'type': 'assistant', 'message': said}))
@@ -66,6 +68,8 @@ class Saw(NamedTuple):
     """What ``deepgym qa`` said to it after its repair."""
     cases: str
     """And the list of the cases that the answers failed."""
+    tried: str
+    """What ``deepgym run`` said of the answer that it tried."""
 
 
 class Agent:
@@ -77,9 +81,9 @@ class Agent:
         self._program.chmod(0o755)
         self.writes({'verifier.py': verifier()})
 
-    def writes(self, files: Mapping[str, str]) -> None:
-        """Let it leave these *files* in its copy of the gym."""
-        config = {'writes': dict(files), 'saw': str(self._saw)}
+    def writes(self, files: Mapping[str, str], tries: str = '') -> None:
+        """Let it leave these *files* in its copy of the gym, and try one of them as an answer."""
+        config = {'writes': dict(files), 'saw': str(self._saw), 'tries': tries}
         self._program.with_suffix('.json').write_text(json.dumps(config))
 
     def ran(self) -> bool:

@@ -128,9 +128,11 @@ def _listed_commands(source: str, mode: str) -> list[str]:
     return [
         'Bash(deepgym --help)',
         'Bash(deepgym qa --help)',
+        'Bash(deepgym run --help)',
         'Bash(deepgym new *)',
         f'Bash(deepgym qa envs/* --mode {mode})',
         f'Bash(deepgym qa envs/* --mode {mode} --mutants)',
+        'Bash(deepgym run envs/* --solution *)',
         *allowed_git(),
         f'Bash(git clone -- {origin}/*)',
         f'Bash({CURL} -- {origin}/*)',

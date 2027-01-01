@@ -843,7 +843,9 @@ wildcard or user info.
 
 Inside the CLI, in a terminal too, `deepgym qa envs/NAME --mode MODE` asks the parent
 builder to check that gym with the selected backend. If the CLI ends that command, the check
-goes on, and the next `deepgym qa` gets its report if the gym and `SOURCE.md` are unchanged. The
+goes on, and the next `deepgym qa` gets its report if the gym and `SOURCE.md` are unchanged.
+`deepgym run envs/NAME --solution FILE` asks it to grade one answer, always with the selected
+backend. That does not count as a check of the gym, and comes after one that still runs. The
 child saves preview reports in `qa/` in the workspace, each with the
 [cases that failed](qa-gate.md#the-cases-that-failed). The parent holds the backend
 credentials, and it alone decides after the CLI exits whether the gate has to run once more. Any

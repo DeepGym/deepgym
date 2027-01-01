@@ -41,7 +41,7 @@ def test_a_build_gets_the_scaffold_without_the_examples_own_files(
     assert {line.strip() for line in listed} == _files(gym)
 
 
-def test_a_build_is_told_what_is_left_out_and_the_one_command_it_may_run(
+def test_a_build_is_told_what_is_left_out_and_the_two_commands_it_may_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
     """The gym is no working example then, and a build refuses ``deepgym check``."""
@@ -52,12 +52,14 @@ def test_a_build_is_told_what_is_left_out_and_the_one_command_it_may_run(
         "The example's own code and controls are left out. Rewrite each file for your task, and "
         'add the code and the controls/ that it needs.\n'
         'In a build (DEEPGYM_BUILD_CHANNEL is set), use deepgym qa envs/NAME --mode MODE. It runs '
-        'every check.\n'
+        'every check. To try one answer, use deepgym run envs/NAME --solution FILE.\n'
     )
 
 
 @pytest.mark.parametrize('left', ['a build that ended', 'a workspace that is gone', 'another'])
-@pytest.mark.parametrize('command', [['check'], ['qa'], ['qa', '--approve']])
+@pytest.mark.parametrize(
+    'command', [['check'], ['qa'], ['qa', '--approve'], ['run', '--solution', 'x']]
+)
 def test_a_variable_left_in_a_shell_is_named_by_what_it_changes(
     command: list[str],
     left: str,
@@ -79,7 +81,7 @@ def test_a_variable_left_in_a_shell_is_named_by_what_it_changes(
 
     told = capsys.readouterr().err
     assert 'DEEPGYM_BUILD_CHANNEL' in told
-    if command == ['qa']:  # The others name the command that works in a build.
+    if command in (['qa'], ['run', '--solution', 'x']):  # The others name these two.
         assert 'unset' in told
 
 

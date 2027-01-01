@@ -13,16 +13,20 @@ from typing import BinaryIO
 from uuid import UUID, uuid4
 
 from deepgym.error_text import error_text
+from deepgym.exceptions import IncompatibleTaskError
 from deepgym.factory.approval import content_hashes
 from deepgym.factory.builder_gate import (
     copy_file,
     copy_tree,
     gate_build,
     open_directory,
+    open_regular_file,
     reject_repository_data,
 )
+from deepgym.factory.builder_run import run_answer
 from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.judge import local_runs_root
+from deepgym.models import RunResult
 from deepgym.qa import QAReport
 from deepgym.qa.failed_cases import failed_cases
 from deepgym.sandboxes import PROVIDERS
@@ -31,22 +35,19 @@ from deepgym.worker_pool import WorkerPool
 PREVIEW_DIR = '.deepgym-preview'
 """The folder at the top of a headless build's workspace that carries QA preview requests."""
 _ENDED = (
-    'The authoring session has ended. To run deepgym qa by itself, unset DEEPGYM_BUILD_CHANNEL.'
+    'The authoring session has ended. To run this command by itself, unset DEEPGYM_BUILD_CHANNEL.'
 )
 _READ = b'\0'
 """What a command writes over the first letter of the reply once it has read the report in it."""
+_RUN = 'run'
+"""Stands in a request for the mode of a check, where a ``deepgym run`` asks."""
+_ANSWER = 'answer.json'
+"""The file beside the request that holds the answer to run, as a JSON string."""
 
 
-def _grade(
-    workspace: Path,
-    root: int,
-    envs: int,
-    name: str,
-    gate: Callable[..., QAReport],
-    unread: dict[str, QAReport],
-) -> QAReport:
-    """Return the report on the gym *name*. *unread* holds that of the last check, by what was
-    checked, until somebody has read it. If that is still the same, it is the answer."""
+@contextlib.contextmanager
+def _copied(workspace: Path, root: int, envs: int, name: str) -> Iterator[Path]:
+    """A copy of the gym *name* out of the agent's reach, as long as its folder stays the same."""
     if name in {'', '.', '..'} or Path(name).name != name:
         raise ValueError('Preview needs a direct child of envs/')
 
@@ -63,17 +64,31 @@ def _grade(
         tempfile.TemporaryDirectory(dir=local_runs_root()) as temp,
     ):
         check_directories(gym)
-        reject_repository_data(workspace / 'envs' / name)  # Checked again on the copy.
+        reject_repository_data(workspace / 'envs' / name)  # A check looks at its copy too.
         dest = Path(temp, 'envs', name)
         copy_tree(gym, dest)
-        note = Path(temp, 'SOURCE.md')
+        yield dest
+        check_directories(gym)
+
+
+def _grade(
+    workspace: Path,
+    root: int,
+    envs: int,
+    name: str,
+    gate: Callable[..., QAReport],
+    unread: dict[str, QAReport],
+) -> QAReport:
+    """Return the report on the gym *name*. *unread* holds that of the last check, by what was
+    checked, until somebody has read it. If that is still the same, it is the answer."""
+    with _copied(workspace, root, envs, name) as gym:
+        note = gym.parent.parent / 'SOURCE.md'
         with contextlib.suppress(FileNotFoundError):
             copy_file(root, note.name, note)
-        checked = json.dumps(content_hashes(Path(temp)))  # Before the gate adds to the copy.
+        checked = json.dumps(content_hashes(note.parent))  # Before the gate adds to the copy.
         if checked not in unread:
             unread.clear()
-            unread[checked] = gate(dest, source_note=note)
-        check_directories(gym)
+            unread[checked] = gate(gym, source_note=note)
         return unread[checked]
 
 
@@ -81,6 +96,7 @@ def _serve(
     workspace: Path,
     mode: str,
     gate: Callable[..., QAReport],
+    run: Callable[[Path, str], RunResult],
     root: int,
     envs: int,
     channel: int,
@@ -92,6 +108,7 @@ def _serve(
     # report stays here for the next one who asks.
     unread: dict[str, QAReport] = {}
     read: QAReport | None = None  # The last one that somebody has read.
+    given = 0  # When the last one was there for who had asked for it.
     while not stop.wait(0.05):
         try:
             if not os.path.samestat(
@@ -112,21 +129,30 @@ def _serve(
         except ValueError:
             continue
         requested, _, asked = payload.partition('/')
-        name, _, waited = asked.partition('/')
+        name, _, since = asked.partition('/')
         last = next(iter(unread.values()), None)
         if os.pread(reply.fileno(), 1, 0) == _READ:
             read = last
-        if last is read and not waited:  # Who waited for another one's report gets the same.
-            unread.clear()
+        waited = since.isdecimal() and int(since) < given
+        if requested != _RUN and last is read and not waited:
+            unread.clear()  # Who waited for another one's report gets the same.
         try:
-            if requested != mode:
+            if requested == _RUN:
+                with _copied(workspace, root, envs, name) as gym:
+                    with open_regular_file(_ANSWER, channel) as file:
+                        answer = json.load(file)
+                    result = run(gym, answer)
+                message = {'result': result.model_dump(mode='json', round_trip=True)}
+            elif requested == mode:
+                report = _grade(workspace, root, envs, name, gate, unread)
+                given = time.monotonic_ns()
+                message = {
+                    'report': report.model_dump(mode='json', round_trip=True),
+                    'failed_cases': failed_cases(report),
+                }
+            else:
                 raise ValueError(f'Preview requires the build backend {mode!r}')
-            report = _grade(workspace, root, envs, name, gate, unread)
-            message = {
-                'report': report.model_dump(mode='json', round_trip=True),
-                'failed_cases': failed_cases(report),
-            }
-        except (ValueError, OSError) as exc:
+        except (ValueError, OSError, IncompatibleTaskError) as exc:
             message = {'error': error_text(exc)}
         except Exception as exc:
             # Provider exceptions can carry request credentials. Keep them in the parent.
@@ -157,10 +183,12 @@ def preview_channel(
     *,
     unsafe_local_qa: bool = False,
     gate: Callable[..., QAReport] | None = None,
+    run: Callable[[Path, str], RunResult] | None = None,
 ) -> Iterator[str]:
     """Serve only the selected backend and the fresh workspace's original envs directory. *gate*
-    checks a copy of the gym there. Without one that is
-    :func:`~deepgym.factory.builder_gate.gate_build`."""
+    checks a copy of the gym there, and *run* grades one answer with one. Without them that is
+    :func:`~deepgym.factory.builder_gate.gate_build` and
+    :func:`~deepgym.factory.builder_run.run_answer`."""
     validate_preview_mode(mode, unsafe_local_qa)
     if os.name != 'posix':
         raise ValueError('QA preview requires POSIX file descriptors and file locks')
@@ -179,10 +207,11 @@ def preview_channel(
         fcntl.flock(live, fcntl.LOCK_EX)
         stop = threading.Event()
         gate = gate or functools.partial(gate_build, mode=mode)
+        run = run or functools.partial(run_answer, mode=mode)
 
         def serve() -> None:
             try:
-                _serve(workspace, mode, gate, root, envs, directory, reply, stop)
+                _serve(workspace, mode, gate, run, root, envs, directory, reply, stop)
             finally:
                 fcntl.flock(live, fcntl.LOCK_UN)
 
@@ -200,8 +229,19 @@ def preview_channel(
 
 
 def request_preview(channel: Path, gym: Path, mode: str) -> tuple[QAReport, str]:
-    """Request QA on one workspace gym and wait while the parent owns the live lock. Return the
-    report and what :func:`~deepgym.qa.failed_cases.failed_cases` lists of it."""
+    """Request QA on one workspace gym. Return the report and what
+    :func:`~deepgym.qa.failed_cases.failed_cases` lists of it."""
+    message = _request(channel, gym, mode)
+    return QAReport.model_validate(message['report']), message['failed_cases']
+
+
+def request_run(channel: Path, gym: Path, answer: str) -> RunResult:
+    """Request what *answer* gets from one workspace gym, in the mode of the build."""
+    return RunResult.model_validate(_request(channel, gym, _RUN, answer)['result'])
+
+
+def _request(channel: Path, gym: Path, asked: str, answer: str | None = None) -> dict:
+    """Write a request and wait for the reply while the parent owns the live lock."""
     import fcntl
 
     if '..' in gym.parts or gym.absolute().parent.resolve() != channel.parent / 'envs':
@@ -218,11 +258,13 @@ def request_preview(channel: Path, gym: Path, mode: str) -> tuple[QAReport, str]
         try:
             fcntl.flock(reply, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:  # Another one waits for a check, whose report is for this one too.
+            waited = f'/{time.monotonic_ns()}'
             fcntl.flock(reply, fcntl.LOCK_EX)
-            waited = '/waited'
+        if answer is not None:
+            (channel / _ANSWER).write_text(json.dumps(answer))
         request = channel / 'request'
         request.unlink(missing_ok=True)
-        request.symlink_to(f'{token}/{mode}/{gym.name}{waited}')
+        request.symlink_to(f'{token}/{asked}/{gym.name}{waited}')
         while os.pread(reply.fileno(), len(token), 0) != token.encode():
             try:
                 fcntl.flock(live, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -234,5 +276,6 @@ def request_preview(channel: Path, gym: Path, mode: str) -> tuple[QAReport, str]
         message = json.load(reply)
         if 'error' in message:
             raise ValueError(message['error'])
-        os.pwrite(reply.fileno(), _READ, 0)
-    return QAReport.model_validate(message['report']), message['failed_cases']
+        if answer is None:  # A report that nobody has read stays for the next one who asks for it.
+            os.pwrite(reply.fileno(), _READ, 0)
+    return message

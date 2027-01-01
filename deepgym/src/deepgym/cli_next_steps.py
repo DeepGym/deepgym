@@ -112,7 +112,14 @@ def refuse_single_answers(
     if mode in ('apple', 'docker', 'modal') and coding_episode(env):
         mode = 'e2b'  # Those have no separate user to run code that the solver wrote.
     gym = target if isinstance(target, Path) else folder
-    raise IncompatibleTaskError(
-        f'{folder.name} is a multi-turn gym, which takes answers only as controls. To try your '
-        f'own, write {as_controls(gym)}, then run: deepgym qa {folder_argument(gym)} --mode {mode}'
+    command = f'deepgym qa {folder_argument(gym)} --mode {mode}'
+    raise IncompatibleTaskError(only_controls(folder.name, gym, command))
+
+
+def only_controls(name: str, gym: str | Path, command: str) -> str:
+    """Why the multi-turn gym *name* in *gym* takes no answer from a file, and how to try one with
+    the QA *command*."""
+    return (
+        f'{name} is a multi-turn gym, which takes answers only as controls. To try your own, '
+        f'write {as_controls(gym)}, then run: {command}'
     )

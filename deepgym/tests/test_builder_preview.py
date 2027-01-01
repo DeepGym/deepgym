@@ -51,7 +51,7 @@ def test_preview_uses_pinned_backend_and_private_input(
             request_preview(channel, tmp_path, 'docker')
         with pytest.raises(ValueError, match='direct child'):
             request_preview(channel, gym / '..' / 'task', 'docker')
-    with pytest.raises(ValueError, match='session has ended'):
+    with pytest.raises(ValueError, match='session has ended. To run this command by itself'):
         request_preview(channel, gym, 'docker')
 
 

@@ -23,6 +23,7 @@ from deepgym.factory.builder_github import github_repository
 from deepgym.factory.builder_preview import preview_channel, validate_preview_mode
 from deepgym.factory.builder_prompt import launch_prompt
 from deepgym.factory.builder_request import REQUEST_FILE, read_request
+from deepgym.factory.builder_run import run_answer
 from deepgym.factory.builder_sandbox import AgentName, check_agent, check_source
 from deepgym.factory.builder_source import AgentRefusedError
 from deepgym.factory.builder_start import (
@@ -207,6 +208,7 @@ def author_gym(build: Opened, limits: str) -> None:
             mode,
             unsafe_local_qa=asked.unsafe_local_qa,
             gate=Told(for_agent, mode) if asked.headless else for_agent,
+            run=partial(run_answer, mode=mode, image=image),
         ),
     )
     if image:

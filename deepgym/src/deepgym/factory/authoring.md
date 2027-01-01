@@ -137,7 +137,8 @@
    Read the checks. Fix the gym and rerun until the reference earns 1 on every
    run and the empty answer and shortcut each earn 0 with a verdict. The file that QA
    names at the end lists the cases that each answer failed, and why: see there that each
-   control fails for the reason you meant. Keep
+   control fails for the reason you meant. To try one answer alone, which is much faster, run
+   `deepgym run envs/NAME --solution FILE`. Keep
    failures and unavailable checks visible.
    Once QA passes, end `SOURCE.md` with the heading `## Check before you approve`. The build
    shows the person who approves the gym what stands under it. Write one short `- ` line for

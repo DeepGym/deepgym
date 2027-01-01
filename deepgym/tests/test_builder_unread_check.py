@@ -81,11 +81,11 @@ def _turn(channel: str) -> Iterator[None]:
         yield
 
 
-def _cut_off(channel: str, gym: Path) -> None:
-    """Ask as a command that ends before its answer is there."""
+def _cut_off(channel: str, gym: Path, waited: str = '') -> None:
+    """Ask as a command that ends before its answer is there, and that has *waited* for its turn."""
     token, request = uuid4().hex, Path(channel, 'request')
     request.unlink(missing_ok=True)
-    request.symlink_to(f'{token}/docker/{gym.name}')
+    request.symlink_to(f'{token}/docker/{gym.name}{waited}')
     until(lambda: Path(channel, 'reply').read_bytes().startswith(token.encode()))
 
 

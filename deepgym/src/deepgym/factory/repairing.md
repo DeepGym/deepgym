@@ -54,6 +54,9 @@ leave a random generator alone, with its seed and its ranges: after one change i
 the old ones are gone. Name each control for what it tries, also one with which you only probe: you may
 not be able to rename or delete it.
 
+To see what one answer gets, such as a new control, run `deepgym run envs/{gym} --solution FILE`. That
+is much faster than all the checks.
+
 Run `deepgym qa envs/{gym} --mode {mode}` until it passes. If this command is stopped before it is
 done, the check goes on. Run the same command again for its report: you get it if the gym and
 `SOURCE.md` are as they were when the check began. Once it passes, add to `SOURCE.md`, in one or two

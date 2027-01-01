@@ -89,6 +89,14 @@ agent's work directory.
   printed before crashing is never kept. One case is left out, but not in a session: if the
   source of a [verifier](../authoring/verifiers.md#verifier-shapes) shows that it can't give
   a result, the run has no verdict (`verifier_error`).
+- If a session verifier opens a SQLite database in the agent's work directory and ends with an
+  error of SQLite's or of Python's own over it, such as `no such table` or a `TypeError`, that is a
+  judged 0 (`solution_error`), as over a file. There is no verdict if something else fails, such as
+  the network, if the verifier opens a database of its own in another folder too, or if the agent's
+  can be right though the verifier can't read it. In WAL mode, for example, SQLite writes beside the
+  file to read it, and in a sandbox the verifier can't write in the agent's work directory. Let it
+  copy the database, with the `-wal` and `-shm` files beside it, to a folder of its own and read
+  that.
 - If DeepGym itself is stopped, a run that this cuts off has no verdict at any point. `systemctl
   stop` sends its signal to the judges on this machine too, and that is not the policy's doing.
 - The same holds if Docker is restarted, for example by an update, and

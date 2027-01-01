@@ -236,6 +236,7 @@ import atexit as _dg_atexit
 import fcntl as _dg_fcntl
 import json as _dg_json
 import os as _dg_os
+import re as _dg_re
 import stat as _dg_stat
 import sys as _dg_sys
 import time as _dg_time
@@ -299,13 +300,17 @@ _dg_policy = tuple(
     for path in {entry, _dg_os.path.realpath(entry)}
 )
 _dg_touched = False
-# By this byte, which both have, a fork of this process says that it consulted the policy by exec:
-# only the fork sees which program it becomes.
+# By the first of these bytes, which both have, a fork of this process says that it consulted the
+# policy by exec: only the fork sees which program it becomes. By the second, either says that it
+# has opened a database there, and by the third that it has opened one that can fail though the work
+# is right: one of its own, or one there that it may be unable to read.
 try:
     import mmap as _dg_mmap
-    _dg_word = _dg_mmap.mmap(-1, 1)
+    _dg_word = _dg_mmap.mmap(-1, 3)
 except Exception:  # Debian's python3-minimal has no mmap, or the verifier brings its own mmap.py.
-    _dg_word = bytearray(1)  # Each process has its own then.
+    _dg_word = bytearray(3)  # Each process has its own then.
+_dg_opened = set()  # Each database that this process has opened there: its path, and the options.
+_dg_heads = {}  # How each of them begins, by its path.
 # Audit events that read the path in their first argument (None: the working folder).
 _dg_reads = {"open", "os.listdir", "os.scandir", "glob.glob", "glob.glob/2"}
 # Audit events that start a program, which works in the working folder (subprocess.Popen's
@@ -489,6 +494,79 @@ def _dg_inside(target):
     return _dg_os.path.join(path, "").startswith(_dg_policy)
 
 
+def _dg_database(name):
+    """The file in the policy's folders that sqlite3.connect() opens by *name*, a path or a URI
+    (https://www.sqlite.org/uri.html), and the URI's options. None for any other. One in memory is
+    no file, and a temporary one, by the name of "", has a place of SQLite's own."""
+    name, options = _dg_os.fsencode(name), b""
+    uri = _dg_re.match(rb"file:(?://[^/?#]*)?([^?#]*)[?]?([^#]*)", name)
+    if uri:
+        code, options = rb"%([0-9a-fA-F]{2})", uri[2]
+        name = _dg_re.sub(code, lambda found: b"".fromhex(found[1].decode()), uri[1])
+    if name in (b"", b":memory:") or b"mode=memory" in options.split(b"&"):
+        return None
+    return (_dg_os.path.realpath(name), options) if _dg_inside(name) else None
+
+
+def _dg_head(path):
+    """The first 100 bytes of the database *path*. An OSError if there is none, or if this process
+    may not read it now. Unless empty, it is opened once, as closing it ends the locks there."""
+    if not _dg_heads.get(path):
+        fd = _dg_os.open(path, _dg_os.O_RDONLY | _dg_os.O_NONBLOCK)  # It may be a pipe.
+        try:
+            _dg_heads[path] = _dg_os.read(fd, 100)
+            # As SQLite itself does to read: SHARED_FIRST and SHARED_SIZE in its os.h.
+            _dg_fcntl.lockf(fd, _dg_fcntl.LOCK_SH | _dg_fcntl.LOCK_NB, 510, 0x40000002)
+        finally:
+            _dg_os.close(fd)
+    return _dg_heads[path]
+
+
+def _dg_kept_from(path, options):
+    """Whether this process may be unable to read the database *path* though the work is right.
+
+    In a sandbox the verifier is another user than the agent. So it may not open each file, nor
+    write. SQLite has to write to read one that was left in the middle of a change, and one in WAL
+    mode that no program has open. By *options* it may not write either, or look past what is
+    beside the file. A program of the agent's can have locked it, and a newer SQLite can have put
+    something into it that this one doesn't know."""
+    try:
+        head = _dg_head(path)
+    except (FileNotFoundError, IsADirectoryError):
+        return False  # There is none.
+    except OSError:
+        return True
+    if not head.startswith(b"SQLite format 3\\0"):  # https://www.sqlite.org/fileformat2.html
+        return False
+    number = int.from_bytes(head[96:], "big")
+    written_by = tuple(number // part % 1000 for part in (1000000, 1000, 1))
+    journal, wal, index = (path + end for end in (b"-journal", b"-wal", b"-shm"))
+    beside = [file for file in (journal, wal, index) if _dg_os.path.exists(file)]
+    may_read = all(_dg_os.access(file, _dg_os.R_OK) for file in beside)
+    if written_by > _dg_sys.modules["sqlite3"].sqlite_version_info or not may_read:
+        return True
+    looks_past = b"immutable" in options or b"nolock" in options
+    is_open = beside == [wal, index] and not looks_past
+    in_wal_mode = head[18:20] == b"\\2\\2"
+    if is_open or not in_wal_mode and journal not in beside:
+        return False
+    changes = (path, _dg_os.path.dirname(path), *beside)
+    may_write = all(_dg_os.access(at, _dg_os.W_OK) for at in changes)
+    return looks_past or b"mode=ro" in options or not may_write
+
+
+def _dg_count_database(name):
+    """Note that sqlite3.connect() opens *name*: a database of the policy's that this process can
+    read if it is right, or any other. Only a crash counts then: _dg_failed_on_database()."""
+    try:
+        found = _dg_database(name)
+        if found:
+            _dg_opened.add(found)
+        _dg_word[1 if found and not _dg_kept_from(*found) else 2] = 1
+    except Exception:  # sqlite3 refuses such a name too, or nobody can tell.
+        _dg_word[2] = 1
+
+
 def _dg_audit(event, args):
     """Count reading one of the policy's files or folders, or starting a program in one or
     on one (an absolute path of the policy's among its program and arguments), as
@@ -498,6 +576,8 @@ def _dg_audit(event, args):
         return
     if event in _dg_reads:
         hit = _dg_inside(args[2] if event == "glob.glob/2" and args[2] is not None else args[0])
+    elif event == "sqlite3.connect":
+        return _dg_count_database(args[0])
     elif event in _dg_starts:
         named = []
         for index in _dg_starts[event]:
@@ -537,10 +617,10 @@ def _dg_asks_the_system():
 
 
 def _dg_called_by(modules):
-    """Whether one of *modules*, their names, is at work here."""
+    """Whether one of *modules*, their names, is at work here, or the guard's own _dg_head()."""
     frame = _dg_sys._getframe(2)
     while frame is not None:
-        if frame.f_globals.get("__name__") in modules:
+        if frame.f_code is _dg_head.__code__ or frame.f_globals.get("__name__") in modules:
             return True
         frame = frame.f_back
     return False
@@ -601,6 +681,38 @@ def _dg_failed_there(error):
     )
 
 
+def _dg_failed_on_database(error):
+    """Whether the verifier crashes over the policy's databases: it has opened one, none of its own
+    and none that it may be unable to read. *error*, and each that it was made of or came up in, is
+    SQLite's own, made of one of SQLite's, as pandas does, or one that Python itself raises over a
+    value. Any other can have its reason elsewhere, such as the network, the memory or a model that
+    judges. Nor is it the policy's fault if SQLite says that this process may not write there or has
+    stopped it, that another program is at work, that the disk fails, that one to attach can't be
+    opened, which nobody has looked at, or that this process lacks a function or a part of SQLite's
+    that the database needs."""
+    kept = "readonly database|interrupted|is locked|disk I/O error|disk is full"
+    kept += "|unable to open database:|(no such|unknown) (module|function|collation)"
+    over_a_value = (ArithmeticError, AssertionError, AttributeError, LookupError, StopIteration)
+    over_a_value += (TypeError, ValueError)
+    chain = []
+    while error is not None and error not in chain:
+        chain.append(error)
+        # One of SQLite's has no cause but, out of a pool of forks, the text of its traceback.
+        error = type(error).__module__ != "sqlite3" and error.__cause__ or error.__context__
+    of_sqlite = False
+    for error in reversed(chain):
+        home = type(error).__module__
+        if home == "sqlite3" and _dg_re.search(kept, str(error)):
+            return False
+        of_sqlite = home == "sqlite3" or of_sqlite and error.__cause__ is not None
+        if not of_sqlite and not (home == "builtins" and isinstance(error, over_a_value)):
+            return False
+    if _dg_word[1] <= _dg_word[2]:
+        return False
+    _dg_heads.clear()  # A program of the policy's can have made or changed one since.
+    return not any(_dg_kept_from(*found) for found in _dg_opened)
+
+
 def _dg_crashed(kind, value, tb):
     """Report an uncaught exception: a judged 0 once the policy's output is in play, else a
     verifier error."""
@@ -608,7 +720,8 @@ def _dg_crashed(kind, value, tb):
     runtime = _dg_sys.modules.get("deepgym_solution")
     launch = runtime is not None and issubclass(kind, runtime.LaunchError)
     full = launch and issubclass(kind, runtime.SandboxFullError)
-    if (_dg_consulted() or _dg_failed_there(value)) and not launch:
+    theirs = _dg_consulted() or _dg_failed_there(value) or _dg_failed_on_database(value)
+    if theirs and not launch:
         details = f"The verifier crashed handling the solution: {kind.__name__}: {value}"
         timeout = runtime is not None and isinstance(value, runtime.SolutionTimeoutError)
         error_type = "solution_timeout" if timeout else "solution_error"  # still a verdict

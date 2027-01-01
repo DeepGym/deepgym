@@ -1,16 +1,14 @@
-"""A local session grades with verifiers of any size, which find the host's standard input."""
+"""A local session grades with verifiers of any size."""
 
 from __future__ import annotations
 
 import contextlib
 import os
 import stat
-from pathlib import Path
 
 import pytest
 
 from deepgym import Action, DeepGym, MultiTurnEnvironment
-from deepgym.process_groups import watcher
 
 # No command line can hold this: Linux allows 128 KB in one argument, macOS 1 MB in all of them.
 GRADE = f"""\
@@ -40,28 +38,6 @@ def test_a_local_session_grades_with_verifiers_of_any_size(answer: str, score: i
         result = session.score()
 
     assert (reward, result.score, result.has_verdict) == (score, score, True)
-
-
-@pytest.mark.parametrize('given', ['of the host', ''])
-def test_a_local_verifier_has_the_standard_input_of_its_host(tmp_path: Path, given: str) -> None:
-    """Where the host has closed its standard files, that is nothing."""
-    reads = "import json, sys\nsaid = {'score': 1, 'passed': True, 'details': sys.stdin.read()}\n"
-    env = MultiTurnEnvironment(task='t', final_verifier_code=f'{reads}print(json.dumps(said))\n')
-    (words := tmp_path / 'words.txt').write_text(given)
-    watcher()  # Later tests need it, so it may not get the number of a file closed below.
-    ours = [os.dup(fd) for fd in range(3)]
-    try:
-        with words.open() as file:
-            os.dup2(file.fileno(), 0)
-        if not given:
-            os.closerange(0, 3)
-        _, result = DeepGym(mode='local').run_episode(env, lambda _: Action(action_type='done'))
-    finally:
-        for fd, kept in enumerate(ours):
-            os.dup2(kept, fd)
-            os.close(kept)
-
-    assert (result.score, result.output) == (1, given)
 
 
 def test_a_local_verifiers_own_text_stays_open_for_nobody() -> None:

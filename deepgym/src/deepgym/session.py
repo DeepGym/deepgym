@@ -476,7 +476,7 @@ class LocalBackend:
         with Held(['bash', '-c', command]) as held:
             proc = subprocess.Popen(
                 held.argv,
-                stdin=None if data is None else subprocess.PIPE,
+                stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,

@@ -590,6 +590,7 @@ class LocalExecutor:
             answer_next()
             proc = subprocess.Popen(
                 held.argv,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -643,6 +644,7 @@ class AsyncLocalExecutor:
         ):
             proc = await asyncio.create_subprocess_exec(
                 *held.argv,
+                stdin=subprocess.DEVNULL,
                 stdout=out.end,
                 stderr=err.end,
                 cwd=cwd,

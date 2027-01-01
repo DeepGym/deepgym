@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from contextvars import ContextVar
 from pathlib import Path
 
-from deepgym.solution_runtime import _group_exists, lock_over_forks
+from deepgym.solution_runtime import _fill_standard_files, _group_exists, lock_over_forks
 
 EXIT_INTERRUPTED = 130
 """What a program exits with that Ctrl-C ended, ``deepgym`` too."""
@@ -148,6 +148,7 @@ def watcher() -> subprocess.Popen:
     """
     global _watcher
     with _lock:
+        _fill_standard_files()  # A pipe of ours is no command's own stdin or stdout then.
         # A watcher that died is started again. In a forked child poll() reads the parent's
         # watcher as ended, so the child gets its own.
         if _watcher is None or _watcher.poll() is not None:
@@ -251,10 +252,6 @@ class Held:
         self._close()
 
     def _close(self) -> None:
-        """Close each end of the pipe once, since another file can get its number right after.
-
-        If this process has closed its standard input, the command has this pipe as its own. What
-        reads that would wait for as long as the pipe is open.
-        """
+        """Close each end of the pipe once, since another file can get its number right after."""
         while self._ends:
             os.close(self._ends.pop())

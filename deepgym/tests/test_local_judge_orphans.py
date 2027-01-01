@@ -153,19 +153,6 @@ def test_the_pipe_that_holds_a_command_is_closed_once_it_runs_and_only_once() ->
     assert proc.wait(timeout=30) == 0
 
 
-def test_a_command_finds_an_empty_input_if_its_host_has_closed_its_own(tmp_path: Path) -> None:
-    """It has the pipe then that held it back, which must not stay open while it runs."""
-    read = tmp_path / 'read'
-    source = str(Path(deepgym.__file__).parents[1])
-    env = {**os.environ, 'PID_FILE': str(read), 'PYTHONPATH': source}
-    host = f'import os\nos.close(0)\n{_HOST}'
-    command = 'cat && touch "$PID_FILE"'
-
-    subprocess.run([sys.executable, '-c', host, 'session', command], env=env, timeout=60)
-
-    assert read.exists()
-
-
 def test_ctrl_c_kills_each_group_that_still_runs_and_no_other() -> None:
     """The number of one that is over may be somebody else's by now, as *other* stands for."""
 

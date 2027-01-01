@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from deepgym import screen_runner
+from deepgym.process_groups import runs_here
 from deepgym.screen import ScreenAttempt
 from deepgym.screen_table import cut_off_line, difficulty_line
 from tests.claude_answers import Event, answer, failed, given, own_claude, started
@@ -102,6 +103,23 @@ def test_the_first_line_says_what_runs(
     assert first == f'Running {runs}. That can take many minutes.'
     # Of several tasks each gets a line of its own when it ends.
     assert any(line.startswith('Attempt') for line in rest) == ('reverse_string' not in arguments)
+
+
+def test_an_attempt_that_ctrl_c_has_ended_gets_no_line(
+    host: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Its sandbox goes, and that looks like a fault."""
+
+    def ended(*_: object) -> ScreenAttempt:
+        runs_here.get().end()  # as Ctrl-C does
+        return ScreenAttempt(trace_id='t', score=None, passed=None, reason='sandbox_error')
+
+    monkeypatch.setattr(screen_runner, 'make_runner', lambda *_, **__: ended)
+    _at_a_terminal(monkeypatch)
+
+    screen('fizzbuzz', '--attempts', '1')
+
+    assert 'Attempt' not in capsys.readouterr().err
 
 
 def test_a_terminal_that_is_gone_costs_no_attempt(

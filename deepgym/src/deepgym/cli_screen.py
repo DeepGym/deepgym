@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
-from collections.abc import Collection
-from contextlib import ExitStack
+from collections.abc import Collection, Iterator, Sequence
+from contextlib import ExitStack, contextmanager, suppress
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TextIO
 
 from deepgym.cli_compare import how_to_compare
 from deepgym.cli_running import tell
@@ -129,6 +130,23 @@ def _list_prices(path: Path, models: Collection[str]) -> dict[str, TokenPrices]:
     return {model: listed[model] for model in models}
 
 
+@contextmanager
+def _created(path: Path, rows: Sequence[dict]) -> Iterator[TextIO]:
+    """Create a file for what a screen finds. If the screen ends early, by Ctrl-C for one, and has
+    no attempt in its *rows* yet, the file goes: it holds no result, and the same command has to be
+    able to create it. What another screen has created under that name meanwhile stays."""
+    with path.open('x', encoding='utf-8') as file:
+        try:
+            yield file
+        except BaseException:
+            with suppress(OSError):  # It may be gone, or its folder lets nothing go.
+                # Not asked at the start: on a FAT drive a file gets its number with its first line.
+                ours = os.path.samestat(os.fstat(file.fileno()), path.lstat())
+                if ours and not any(row['attempts'] for row in rows):
+                    path.unlink()
+            raise
+
+
 def run(args: argparse.Namespace) -> None:
     from deepgym import DeepGym, __version__
     from deepgym.computer_use import desktop_requirement
@@ -138,10 +156,11 @@ def run(args: argparse.Namespace) -> None:
     from deepgym.harbor import HarborEnvironment
     from deepgym.harbor.settings import TaskSettings
     from deepgym.models import MultiTurnEnvironment
+    from deepgym.process_groups import runs_here
     from deepgym.sandboxes.protocol import LIFETIMES_S
     from deepgym.screen import policy_outcomes, validate_screen_config
     from deepgym.screen_batch import Spend, screen_batch
-    from deepgym.screen_effort import check_effort, removed_without_levels
+    from deepgym.screen_effort import check_effort
     from deepgym.screen_ready import check_fit, check_machine, check_options
     from deepgym.screen_runner import make_runner
     from deepgym.screen_start import grade_start_state
@@ -242,17 +261,16 @@ def run(args: argparse.Namespace) -> None:
         'harbor_settings': {name: settings.model_dump() for name, settings in harbor.items()},
         'tasks': manifest,
     }
+    rows: list[dict] = []
     with ExitStack() as stack:
-        stack.enter_context(removed_without_levels(outputs))
-        report = stack.enter_context(args.out.open('x', encoding='utf-8'))
-        keep = stack.enter_context(args.keep.open('x', encoding='utf-8')) if args.keep else None
-
-        rows: list[dict] = []
+        report = stack.enter_context(_created(args.out, rows))
+        keep = stack.enter_context(_created(args.keep, rows)) if args.keep else None
 
         def record(row: dict) -> None:
-            # Flush each finished task so an interrupted screen retains its finished rows.
-            print(json.dumps({'type': 'task', **row}, allow_nan=False), file=report, flush=True)
+            # Flush each finished task so an interrupted screen retains its finished rows. A report
+            # with one of them stays, so it is noted first: Ctrl-C can come right after its line.
             rows.append(row)
+            print(json.dumps({'type': 'task', **row}, allow_nan=False), file=report, flush=True)
             if keep is not None and row['band'] == 'learnable':
                 print(row['task_id'], file=keep, flush=True)
             print(task_line(row, priced=priced))
@@ -260,7 +278,8 @@ def run(args: argparse.Namespace) -> None:
         def run_attempt(task: Task, model: str, number: int) -> ScreenAttempt:
             began = time.monotonic()
             attempt = runners[model](task, model, number)
-            if len(tasks) == 1:  # Of several, each gets a line of its own.
+            # Of several tasks each gets a line of its own. What Ctrl-C has ended is no news.
+            if len(tasks) == 1 and not runs_here.get().cut_off:
                 tell(attempt_line(attempt, model, number, attempts, time.monotonic() - began))
             return attempt
 

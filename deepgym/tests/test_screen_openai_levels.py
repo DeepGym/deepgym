@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from deepgym import DeepGym, load_environment
-from deepgym.screen_effort import NoEffortLevelsError, removed_without_levels
+from deepgym.screen_effort import NoEffortLevelsError
 from deepgym.screen_runner import make_runner
 from deepgym.traces import load_trace
 from tests.agents.test_openai_effort import NO_LEVELS
@@ -79,23 +79,6 @@ def test_each_model_of_a_screen_is_asked_in_its_own_way(asked: list[str | None])
 
     assert [attempt.effort for attempt in attempts] == [None, 'ultra', None, 'ultra']
     assert asked == ['ultra', None, 'ultra', None, 'ultra']
-
-
-@pytest.mark.parametrize('error', [ValueError('Something else'), KeyboardInterrupt()])
-def test_a_screen_that_ends_for_another_reason_keeps_its_report(
-    error: BaseException, tmp_path: Path
-) -> None:
-    (report := tmp_path / 'screen.jsonl').touch()
-
-    with pytest.raises(type(error)), removed_without_levels([report]):
-        raise error
-
-    assert report.exists()
-
-
-def test_the_advice_is_given_also_if_the_report_is_gone(tmp_path: Path) -> None:
-    with pytest.raises(NoEffortLevelsError), removed_without_levels([tmp_path / 'screen.jsonl']):
-        raise NoEffortLevelsError('gpt-x')
 
 
 def test_an_agent_of_a_session_does_the_same(asked: list[str | None], app: App) -> None:

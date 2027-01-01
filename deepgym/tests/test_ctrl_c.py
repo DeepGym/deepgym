@@ -133,6 +133,7 @@ def test_one_ctrl_c_ends_a_command_with_what_it_runs(
 
     judges = [int(path.name) for path in started.iterdir()]
     assert process.returncode == 130 and 'Traceback' not in said
+    assert not (tmp_path / 'screen.jsonl').exists()  # It would hold no attempt.
     assert not read or '\nInterrupted.\n' in said
     _until(lambda: not any(map(_runs, judges)))
     if command == 'run-batch':

@@ -213,8 +213,7 @@ def test_a_screen_that_stops_early_still_shows_what_it_cost(
         screen(monkeypatch, 'coin_change', '--attempts', '2', '--concurrency', '1', *PRICED)
 
     assert stopped.value.code == 130
-    report = Path('screen.jsonl').read_text().splitlines()
-    assert [json.loads(line)['type'] for line in report] == ['header']  # no row, no summary
+    assert not Path('screen.jsonl').exists()  # It would hold no attempt.
     # The request that was cut may have been billed: the total is not the first attempt's cost.
     assert capsys.readouterr().out == (
         'Total cost: unknown (attempts: 2, without a known cost: 1, the others: $0.000105)\n'

@@ -434,7 +434,8 @@ For example, rewards of 0.25 and 0.75 plus a provider failure yield two valid
 attempts, one no-verdict attempt, a full-credit rate of 0 and variance of 0.0625.
 With `--min-valid 2`, the task is learnable for this model. `--keep FILE` writes
 one such task ID per line. An interrupted screen retains the completed task rows
-and has no summary record.
+and has no summary record. If it ends before any task has all of its attempts, it leaves
+no file, and the same command can start again.
 
 If all wrong answers to a task failed the same check, and each of them passed most checks, a line
 below the difficulty names the one that they failed. It can be the hard part of the task, or a

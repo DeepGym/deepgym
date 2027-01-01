@@ -164,6 +164,32 @@ def asked_effort(attempt: dict, agent: str | None) -> str | None:
     return attempt['effort']
 
 
+def same_check_lines(rows: Sequence[dict]) -> list[str]:
+    """Name the check that all wrong answers to one of the finished tasks *rows* failed, if each of
+    them passed most checks. A sentence that can be read in two ways does that too, and makes no
+    task hard. An attempt that a limit cut off, or whose model refused, gave no answer."""
+    from deepgym.cli_cases import on_one_line  # Every command loads this module.
+
+    lines = []
+    for row in rows:
+        ended = [each for each in row['attempts'] if not (each['reason'] or each['truncated'])]
+        wrong = [each for each in ended if not each['passed']]
+        if len(wrong) < 2 or any(2 * each['checks_passed'] <= each['checks'] for each in wrong):
+            continue
+        by_all = set.intersection(*(set(each['failed_checks']) for each in wrong))
+        same = [check for check in wrong[0]['failed_checks'] if check in by_all]
+        if same and (word := _DIFFICULTY.get(row['band'])):
+            name, given = map(on_one_line, same[0])
+            first = f'{name} ({given})' if given else name
+            which = f'checks: {first} and {len(same) - 1:,} more' if same[1:] else f'check: {first}'
+            to = f' to {row["task_id"]}' if len(rows) > 1 else ''
+            lines.append(
+                f'Each of the {len(wrong)} wrong answers{to} failed the same {which}. Before you '
+                f'call the gym {word}, see whether the task says clearly what it asks for there.'
+            )
+    return lines
+
+
 def cut_off_line(rows: Sequence[dict]) -> str | None:
     """Say how many attempts at the finished tasks *rows* a limit cut off, None if it was none."""
     attempts = [attempt for row in rows for attempt in row['attempts']]

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Sequence
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from deepgym.agents.providers import SNAPSHOT_DATE
-from deepgym.models import CHARGED_PROVIDER_ERRORS, RunResult
-from deepgym.traces.redacted import redact_error
+from deepgym.models import CHARGED_PROVIDER_ERRORS, CaseResult, RunResult, of_harbor
+from deepgym.traces.redacted import redact_error, redact_outcome
 from deepgym.traces.schema import Usd
 
 _POLICY_FAILURES = frozenset({'output_limit', 'refusal', 'safety_check', 'error'})
@@ -41,6 +44,14 @@ def _model_identity(
     return 'unverified_alias'
 
 
+def _failed(checks: Sequence[CaseResult]) -> tuple[tuple[str, str], ...]:
+    """The id and the input of each of *checks* that failed, but for one without an id and one that
+    shares both with another: nobody could say whether another answer failed the same."""
+    names = Counter((check.id, check.input_summary) for check in checks)
+    failed = ((check.id, check.input_summary) for check in checks if not check.passed)
+    return tuple(name for name in failed if name[0] and names[name] == 1)
+
+
 class ScreenAttempt(BaseModel):
     """One traced episode. An absent reward always carries the reason it could not count."""
 
@@ -53,6 +64,13 @@ class ScreenAttempt(BaseModel):
     details: str | None = None
     """What the failure said that left it without a verdict or ended it with a score of 0, redacted
     as its trace's error is."""
+    checks: int = 0
+    """How many checks the verifier reported. It is 0 for a Harbor task, and for a zero that the
+    verifier did not give."""
+    checks_passed: int = 0
+    failed_checks: tuple[tuple[str, str], ...] = ()
+    """The id and the input of the others, as far as they can be told apart, redacted as in the
+    trace."""
     truncated: bool = False
     served_models: tuple[str | None, ...] = ()
     model_identity: str = 'unreported'
@@ -114,18 +132,24 @@ class ScreenAttempt(BaseModel):
         if identity in ('changed', 'mismatch'):
             reason = reason or f'model_{identity}'
         score = passed = None
+        checks: Sequence[CaseResult] = ()
         if result is not None and reason is None:
             if termination_reason in _POLICY_FAILURES:
                 score, passed, reason = 0.0, False, termination_reason
                 details = redact_error(error) if error else None
             else:
                 score, passed = result.score, result.passed
+                if not of_harbor(result):
+                    checks = redact_outcome(result)[0].cases or ()
         return cls(
             trace_id=trace_id,
             score=score,
             passed=passed,
             reason=reason,
             details=details,
+            checks=len(checks),
+            checks_passed=sum(check.passed for check in checks),
+            failed_checks=_failed(checks),
             truncated=termination_reason == 'output_limit' or bool(result and result.truncated),
             served_models=served_models,
             model_identity=identity,

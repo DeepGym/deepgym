@@ -20,7 +20,7 @@ def failed_cases(result: RunResult) -> str:
     """
     cases = result.cases or []
     failed = [
-        f'    {case_line(case, place, _line)}'
+        f'    {case_line(case, place, on_one_line)}'
         for place, case in enumerate(cases, 1)
         if not case.passed
     ]
@@ -31,7 +31,7 @@ def failed_cases(result: RunResult) -> str:
     return '\n'.join([head, *failed[:_SHOWN], *more])
 
 
-def _line(text: str) -> str:
+def on_one_line(text: str) -> str:
     """*text* on one line, and of a long one the start and the end."""
     line = written_out(text)
     if (left_out := len(line) - _START - _END) <= 0:

@@ -22,6 +22,7 @@ from deepgym.screen_table import (
     difficulty_line,
     ended_early_lines,
     no_verdict_lines,
+    same_check_lines,
     start_line,
     task_line,
 )
@@ -286,7 +287,7 @@ def run(args: argparse.Namespace) -> None:
                 rows, args.model, harbor=bool(harbor), effort=args.effort, agent=args.agent
             )
             if difficulty and not args.gate:  # What a gate shows is provisional.
-                print(difficulty)
+                print(difficulty, *same_check_lines(rows), sep='\n')
             if cut_off := cut_off_line(rows):
                 print(cut_off)
             sys.stdout.flush()

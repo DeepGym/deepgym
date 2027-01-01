@@ -354,6 +354,11 @@ attempt's `details` and its trace. A session trace can retain
 a verifier grade for the workspace the agent left behind. Use the screen row for
 the attempt's reward under the screening protocol.
 
+If the verdict is the verifier's own, `checks` and `checks_passed` say how many checks it reported
+and how many of them passed. `failed_checks` lists the others, each by its `id` and input. It leaves
+out a check without an `id` and one that shares both with another check. A Harbor task's tests are
+not listed.
+
 A setup, provider or verifier failure can leave the attempt without a verdict.
 So does a Claude Code session the model refused before its first output: the task itself
 set that off, and the attempt counts as a `provider_error` (see
@@ -430,6 +435,14 @@ attempts, one no-verdict attempt, a full-credit rate of 0 and variance of 0.0625
 With `--min-valid 2`, the task is learnable for this model. `--keep FILE` writes
 one such task ID per line. An interrupted screen retains the completed task rows
 and has no summary record.
+
+If all wrong answers to a task failed the same check, and each of them passed most checks, a line
+below the difficulty names the one that they failed. It can be the hard part of the task, or a
+sentence that can be read in two ways, so read the task again before you call the gym hard.
+
+```
+Each of the 8 wrong answers failed the same check: same_day (2027-03-01). Before you call the gym hard, see whether the task says clearly what it asks for there.
+```
 
 To see whether one model beats another, screen the same tasks with each and run
 [`deepgym compare`](compare.md#with-one-command) on the two reports.

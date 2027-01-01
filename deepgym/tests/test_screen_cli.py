@@ -203,6 +203,9 @@ def test_screen_gate_dispatches_second_model_with_its_harness(
             'cost_usd',
             'unknown_cost_reason',
             'details',
+            'checks',
+            'checks_passed',
+            'failed_checks',
             'truncated',
         }
     assert (first['model'], first['score'], first['passed'], first['truncated']) == (

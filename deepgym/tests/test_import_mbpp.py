@@ -10,7 +10,7 @@ import pytest
 from deepgym import DeepGym
 from deepgym.integrations.verl import extract_code
 from deepgym.models import Environment
-from deepgym.registry import left_out
+from deepgym.registry import left_out, load_environment_dir
 
 scripts_dir = Path(__file__).resolve().parent.parent / 'scripts'
 if str(scripts_dir) not in sys.path:
@@ -134,21 +134,33 @@ def test_the_import_reads_one_fixed_revision(
     assert len(MBPP_REVISION) == 40 and int(MBPP_REVISION, 16) >= 0  # a commit, not a branch
 
 
-def test_the_import_names_the_problem_that_it_leaves_out_and_says_why(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def _import_problems(monkeypatch: pytest.MonkeyPatch, home: Path, *numbers: int) -> Path:
+    """Import these problems of a dataset that has no others, and return their folder."""
     rows = [
         {'task_id': number, 'text': 't', 'code': _SIMILAR_REF, 'test_list': _SIMILAR_TESTS}
-        for number in (366, 367, 368)
+        for number in numbers
     ]
     datasets = types.SimpleNamespace(load_dataset=lambda *args, **options: rows)
     monkeypatch.setitem(sys.modules, 'datasets', datasets)
-    monkeypatch.setenv('HOME', str(tmp_path))
-
+    monkeypatch.setenv('HOME', str(home))
     main()
+    return home / '.deepgym/environments/mbpp'
 
-    folder, others = tmp_path / '.deepgym/environments/mbpp', ['MBPP_366', 'MBPP_368']
+
+def test_the_import_names_the_problem_that_it_leaves_out_and_says_why(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = _import_problems(monkeypatch, tmp_path, 366, 367, 368)
+
+    others = ['MBPP_366', 'MBPP_368']
     assert [entry['id'] for entry in json.loads((folder / 'registry.json').read_text())] == others
     assert sorted(gym.name for gym in folder.iterdir() if gym.is_dir()) == others
     said = [line for line in capsys.readouterr().out.splitlines() if 'MBPP_367' in line]
     assert said == [left_out('mbpp/MBPP_367')]
+
+
+def test_a_slow_problem_has_more_time(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    folder = _import_problems(monkeypatch, tmp_path, 122, 123)
+
+    envs = [load_environment_dir(folder / f'MBPP_{number}') for number in (122, 123)]
+    assert [(env.timeout, env.case_timeout) for env in envs] == [(30, 10), (30, 20)]

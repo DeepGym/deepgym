@@ -44,6 +44,15 @@ On the command line a benchmark name stands for
   takes a little more: a zero of a steep polynomial, where no float gives a value near 0. Those
   of Mbpp/737, 787 and 794 take each output that is false for "no match", such as `[]` or `0`,
   as the tasks' own tests do. EvalPlus takes only `None` and `False`.
+- Mbpp/255 has 107 of EvalPlus's 112 tests, so its score is not EvalPlus's own. A right answer to
+  the other five is a list of 79,079 to 1,663,740 tuples. An answer can hand back 64 MiB at most,
+  and a sandbox has to hold it.
+- The own answers of HumanEval/130, Mbpp/599 and MBPP_123 need about a third of the usual time or
+  more, so these gyms have a longer limit. An answer that never ends takes a minute at HumanEval/130
+  and two at Mbpp/599, and about 30 seconds elsewhere.
+- HumanEval/15 and HumanEval/130 of HumanEval+ need about 500 and 800 MB of memory. At E2B give them
+  a [bigger template](../sandboxes.md#e2b) than the default one, where no answer to them gets a
+  verdict.
 - BigCodeBench scores 1.0 only when every test passes (its pass@1), and 0 otherwise, with the
   fraction passed in the details.
 - BigCodeBench gives no verdict only for a test that a `skip`, `skipIf` or `skipUnless`

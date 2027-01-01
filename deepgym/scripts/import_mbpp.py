@@ -17,6 +17,8 @@ import json
 import re
 from pathlib import Path
 
+from heavy_problems import HEAVY_PROBLEMS
+
 from deepgym.registry import left_out, write_registry
 
 # The dataset's revision on HuggingFace, so every import writes the same environments.
@@ -224,6 +226,7 @@ def main():
             'domain': 'coding',
             'benchmark': 'mbpp',
             'tags': ['mbpp', 'function-completion'],
+            **HEAVY_PROBLEMS.get(f'mbpp/{dir_name}', {}),
         }
         (env_dir / 'metadata.json').write_text(
             json.dumps(metadata, indent=2) + '\n', encoding='utf-8'

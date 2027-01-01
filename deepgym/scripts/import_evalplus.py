@@ -17,6 +17,7 @@ import traceback
 from pathlib import Path
 
 from evalplus_rules import EQUAL, FOUND, RULES
+from heavy_problems import HEAVY_PROBLEMS
 
 from deepgym.registry import write_registry
 
@@ -269,6 +270,10 @@ def import_benchmark(name, data, output_dir):
             base_inputs = []
         if not isinstance(plus_inputs, list):
             plus_inputs = []
+        heavy = HEAVY_PROBLEMS.get(f"{name}/{safe_id}", {})
+        left_out = heavy.get("left_out_tests", ())
+        numbered = enumerate(plus_inputs, len(base_inputs))
+        plus_inputs = [case for number, case in numbered if number not in left_out]
         atol = problem.get("atol", 0)
 
         # Compute expected outputs by running the reference solution
@@ -320,6 +325,7 @@ def import_benchmark(name, data, output_dir):
             "num_plus_tests": len(plus_inputs),
             "total_tests": total_tests,
             "tags": ["evalplus", name, "augmented-tests"],
+            **heavy,
         }
         (env_dir / "metadata.json").write_text(
             json.dumps(metadata, indent=2) + "\n", encoding="utf-8"

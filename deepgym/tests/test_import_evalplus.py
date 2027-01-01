@@ -10,6 +10,7 @@ import pytest
 
 from deepgym import DeepGym
 from deepgym.models import Environment
+from deepgym.registry import load_environment_dir
 
 # Ensure scripts directory is importable
 scripts_dir = Path(__file__).resolve().parent.parent / 'scripts'
@@ -98,6 +99,38 @@ class TestEvalPlusScoring:
         assert registry == []
         assert not (out / 'T_0').exists()
         assert not (out / 'T_0').is_symlink()
+
+
+_ECHO = {'entry_point': 'f', 'prompt': '', 'canonical_solution': 'def f(x):\n    return x\n'}
+
+
+@pytest.mark.parametrize(
+    ('benchmark', 'task_id', 'limits'),
+    [
+        ('humaneval_plus', 'HumanEval/130', (60, 10)),
+        ('mbpp_plus', 'Mbpp/599', (120, 10)),
+        ('mbpp_plus', 'Mbpp/600', (30, 10)),
+    ],
+)
+def test_a_slow_problem_has_more_time(
+    tmp_path: Path, benchmark: str, task_id: str, limits: tuple[int, int]
+) -> None:
+    import_benchmark(benchmark, {task_id: {**_ECHO, 'base_input': [[0]]}}, tmp_path)
+
+    env = load_environment_dir(tmp_path / task_id.replace('/', '_'))
+    assert (env.timeout, env.case_timeout) == limits
+
+
+def test_what_is_too_large_for_a_sandbox_is_left_out(tmp_path: Path) -> None:
+    inputs = [[number] for number in range(112)]
+    problem = {**_ECHO, 'base_input': inputs[:3], 'plus_input': inputs[3:]}
+
+    registry = import_benchmark('mbpp_plus', {'Mbpp/255': problem, 'Mbpp/256': problem}, tmp_path)
+
+    left = [[number] for number in range(112) if number not in (88, 89, 93, 99, 103)]
+    assert [entry['total_tests'] for entry in registry] == [107, 112]
+    verifier = (tmp_path / 'Mbpp_255/verifier.py').read_text(encoding='utf-8')
+    assert f'TEST_INPUTS = {left}\n' in verifier
 
 
 class TestEvalPlusData:

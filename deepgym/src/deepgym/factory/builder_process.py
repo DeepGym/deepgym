@@ -18,6 +18,8 @@ from deepgym.worker_pool import like_ctrl_c
 # Once the CLI's group is dead, its output pipe closes at once. Only a process that left
 # the group can hold it open; the builder stops reading after this long and says so.
 _DRAIN_SECONDS = 10.0
+_CLAUDE_HEADLESS = '--output-format'
+"""An option that only a headless Claude Code starts with."""
 
 
 def _ignoring_ttou(action: Callable[[], None]) -> None:
@@ -57,7 +59,7 @@ def left_cli(home: Path) -> int | None:
     settings name a file in that home (see
     :func:`~deepgym.factory.builder_reads.unreadable_paths`)."""
     own = f'/{home.parent.name}/{home.name}/'
-    commands = (pid for pid, args in _running() if '--output-format' in args and own in args)
+    commands = (pid for pid, args in _running() if _CLAUDE_HEADLESS in args and own in args)
     return next(commands, None)
 
 
@@ -88,7 +90,10 @@ def run_cli(
 ) -> subprocess.CompletedProcess[str]:
     """Run *argv* as a new process group and kill that group once the CLI itself exits.
 
-    Each line a headless CLI prints on stdout goes to *on_line* as it arrives.
+    Each line a headless CLI prints on stdout goes to *on_line* as it arrives. Its stderr is the
+    builder's. A headless Claude Code gets a pipe for it, from which each line goes on as it
+    arrives: at a terminal it says ``ctrl+c to exit now`` while it waits for a command that it
+    left running, and here Ctrl-C ends the whole build.
     *while_running* is entered just before the CLI starts and left once its group is dead,
     while the stop signals below are taken: none of them ends the builder at once in between.
 
@@ -132,6 +137,7 @@ def run_cli(
                 env=env,
                 stdin=subprocess.DEVNULL if headless else None,
                 stdout=subprocess.PIPE if headless else None,
+                stderr=subprocess.PIPE if _CLAUDE_HEADLESS in argv else None,
                 encoding='utf-8',
                 errors='replace',
                 start_new_session=headless,
@@ -145,8 +151,15 @@ def run_cli(
                     if on_line is not None:
                         on_line(line)
 
+            def pass_on() -> None:
+                for line in process.stderr or ():
+                    with contextlib.suppress(OSError, ValueError):  # Nobody reads it any more.
+                        print(line, end='', file=sys.stderr, flush=True)
+
             reader = threading.Thread(target=read, daemon=True)
+            passer = threading.Thread(target=pass_on, daemon=True)
             reader.start()
+            passer.start()
             try:
                 # The system may give a signal to another thread, as it does if the builder stood
                 # still. Python handles it in this one, but not before this one goes on.
@@ -171,6 +184,7 @@ def run_cli(
             does(held[0], None)  # It raises the same, and a command then knows which one it was.
         raise KeyboardInterrupt
     # Killing the group closes every copy of stdout but one a process outside it holds.
+    passer.join(_DRAIN_SECONDS)
     reader.join(_DRAIN_SECONDS)
     if reader.is_alive():
         print(

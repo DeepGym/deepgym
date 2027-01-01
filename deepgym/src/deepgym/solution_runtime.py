@@ -940,12 +940,20 @@ MIN_FREE_INODES = 256
 _announced = False
 
 
+def _leads_to() -> str:
+    """What descriptor 1 leads to here and now, in the words in which the crash guard has noted
+    what the host reads (DEEPGYM_STDOUT). '' if nobody can tell."""
+    file = _ask(lambda: os.stat(1))
+    return f'{file.st_dev} {file.st_ino}' if file else ''
+
+
 def _announce() -> None:
     """Print DEEPGYM_CONSULTED once, when solution code may start: a timeout or a sandbox
-    death the host sees after it is the solution's doing (see JudgeJob.consulted_mark)."""
+    death the host sees after it is the solution's doing (see JudgeJob.consulted_mark). But not
+    where descriptor 1 leads elsewhere, as what the verifier reads of that has to be its own."""
     global _announced
     mark = _TOLD.get('DEEPGYM_CONSULTED')
-    if mark and not _announced:
+    if mark and not _announced and _leads_to() == _TOLD.get('DEEPGYM_STDOUT'):
         # Straight to the stdout file, past any capture of sys.stdout, after what was printed.
         _ask(lambda: sys.__stdout__.flush())
         os.write(1, f'\n{mark}\n'.encode())

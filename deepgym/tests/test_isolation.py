@@ -1368,7 +1368,12 @@ def test_reporting_a_crash_is_not_reading_the_policys_output(tmp_path: Path) -> 
     run = subprocess.run(
         [sys.executable, '-I', str(script)],
         cwd=policy,
-        env={**os.environ, 'DEEPGYM_POLICY_DIR': str(policy), 'DEEPGYM_CONSULTED': 'MARK'},
+        env={
+            **os.environ,
+            'DEEPGYM_POLICY_DIR': str(policy),
+            'DEEPGYM_CONSULTED': 'MARK',
+            'DEEPGYM_LIMIT': '60',
+        },
         capture_output=True,
         text=True,
         timeout=30,
@@ -1401,7 +1406,12 @@ def test_a_verifier_formatting_its_own_traceback_is_not_reading_the_policys_outp
     run = subprocess.run(
         [sys.executable, '-I', str(script)],
         cwd=policy,
-        env={**os.environ, 'DEEPGYM_POLICY_DIR': str(policy), 'DEEPGYM_CONSULTED': 'MARK'},
+        env={
+            **os.environ,
+            'DEEPGYM_POLICY_DIR': str(policy),
+            'DEEPGYM_CONSULTED': 'MARK',
+            'DEEPGYM_LIMIT': '60',
+        },
         capture_output=True,
         text=True,
         timeout=30,

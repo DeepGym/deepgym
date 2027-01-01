@@ -240,6 +240,16 @@ import sys as _dg_sys
 import time as _dg_time
 import traceback as _dg_traceback
 
+
+def _dg_leads_to():
+    """What descriptor 1 leads to, in this process and at this moment. "" if nobody can tell."""
+    try:
+        file = _dg_os.stat(1)
+        return f"{file.st_dev} {file.st_ino}"
+    except Exception:  # It is closed, or the verifier has put something in the place of os.stat.
+        return ""
+
+
 # The run's limit starts here. What a busy machine took to start this process is not its time. It
 # is taken out, as a child that multiprocessing spawns runs these lines again: it has what is left.
 _dg_first = "DEEPGYM_LIMIT" in _dg_os.environ and _dg_os.getpid()
@@ -248,6 +258,7 @@ if _dg_first:
     _dg_os.environ["DEEPGYM_BEGAN"] = str(_dg_began)
     _dg_os.environ["DEEPGYM_DEADLINE"] = str(_dg_began + _dg_limit)
     _dg_os.environ["DEEPGYM_FIRST"] = str(_dg_os.getpid())
+    _dg_os.environ["DEEPGYM_STDOUT"] = _dg_leads_to()  # What the host reads.
 
 # What this run is told, for deepgym_solution too: the verifier may clear its environment before it
 # loads that.
@@ -298,15 +309,17 @@ def _dg_announce():
     """Tell the host on stdout that the policy's output is in play (DEEPGYM_CONSULTED).
 
     Written to the stdout file itself, so a verifier that captures sys.stdout can't hide it,
-    on a line of its own after whatever the verifier printed before.
+    on a line of its own after whatever the verifier printed before. But not where descriptor 1
+    leads elsewhere, as in a process that is about to become the answer's: what the verifier reads
+    of that has to be the answer's alone.
     """
     mark = _dg_told.get("DEEPGYM_CONSULTED")
-    if mark:
+    if mark and _dg_leads_to() == _dg_told.get("DEEPGYM_STDOUT"):
         try:
             if _dg_sys.__stdout__ is not None:
                 _dg_sys.__stdout__.flush()
             _dg_os.write(1, ("\\n" + mark + "\\n").encode())
-        except (OSError, ValueError):
+        except Exception:
             pass  # an audit hook that raises would fail the verifier's own call
 
 

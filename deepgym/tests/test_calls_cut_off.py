@@ -319,6 +319,7 @@ def test_the_host_learns_that_the_answer_ran_after_an_alarm_just_before(
     stdout = SimpleNamespace(flush=lambda: rings.pop()() if rings else None)
     monkeypatch.setattr(sys, '__stdout__', stdout)
     monkeypatch.setenv('DEEPGYM_CONSULTED', 'the-mark')
+    monkeypatch.setenv('DEEPGYM_STDOUT', runtime._leads_to())
     with _its_own():
         runtime.run_solution(answer)
     runtime.run_solution(answer)

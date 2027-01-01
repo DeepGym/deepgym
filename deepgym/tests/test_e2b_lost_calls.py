@@ -56,6 +56,8 @@ _CALLS: dict[str, Callable[[object], object]] = {
     'upload': lambda box: box.upload(b'x', '/tmp/x'),
     'snapshot': _snapshot,
 }
+_FILES = [(b'x', '/tmp/x'), (b'', '/tmp/y')]
+_ALL = {**_CALLS, 'files': lambda box: box.upload_together(_FILES)}
 
 
 class _Loses:
@@ -75,7 +77,13 @@ class _Loses:
         self._run = client.commands.run
         client.commands.run = self.run
         client.files.write = lambda path, content, **options: self.give('upload', None)
+        client.files.write_files = self.files
         client.create_snapshot = self.snapshot
+
+    def files(self, files: list[dict[str, object]], **options: object) -> None:
+        assert [(file['data'], file['path']) for file in files] == _FILES  # all, each time
+        assert options == {'user': 'root', 'request_timeout': 60}
+        self.give('files', None)
 
     def snapshot(self, *, name: str, **options: object) -> object:
         self.name = name
@@ -96,14 +104,15 @@ class _Loses:
         return self._run(script, **options)
 
 
-@pytest.mark.parametrize('call', _CALLS)
+@pytest.mark.parametrize('call', _ALL)
 def test_one_that_is_lost_is_made_again(e2b: tuple[object, Client], call: str) -> None:
     box, client = e2b
     lost = _Loses(client, call, 1)
 
-    given = _CALLS[call](box)
+    given = _ALL[call](box)
 
-    assert given == {'boot': '326', 'upload': None, 'snapshot': 'saved'}[call] and lost.made == 2
+    expected = {'boot': '326', 'upload': None, 'snapshot': 'saved', 'files': True}
+    assert given == expected[call] and lost.made == 2
 
 
 @pytest.mark.parametrize('ran', [True, False], ids=['the policy ran', 'it did not'])
@@ -142,7 +151,7 @@ snapshot of it is taken, which goes on though E2B lost the answer."""
 
 
 @pytest.mark.parametrize('answer', _IN_PLACE.values(), ids=_IN_PLACE)
-@pytest.mark.parametrize('call', _CALLS)
+@pytest.mark.parametrize('call', _ALL)
 def test_one_that_e2bs_front_end_answered_is_made_again(
     e2b: tuple[object, Client], call: str, answer: Callable[[], Exception]
 ) -> None:
@@ -151,7 +160,7 @@ def test_one_that_e2bs_front_end_answered_is_made_again(
     lost = _Loses(client, call, 1, error=answer())
     client.answers = [answer() for _ in range(5)]
 
-    _CALLS[call](box)
+    _ALL[call](box)
 
     assert lost.made == 2
 
@@ -191,7 +200,7 @@ def test_only_a_snapshot_that_is_kept_counts(e2b: tuple[object, Client]) -> None
 @pytest.mark.parametrize('answer', _IN_PLACE.values(), ids=_IN_PLACE)
 @pytest.mark.parametrize('quiet', ['refused', 'left open'])
 @pytest.mark.parametrize('works', [True, False])
-@pytest.mark.parametrize('call', ['upload', 'snapshot'])
+@pytest.mark.parametrize('call', ['upload', 'files', 'snapshot'])
 def test_a_sandbox_that_never_answers_again_is_waited_for(
     e2b: tuple[object, Client],
     monkeypatch: pytest.MonkeyPatch,
@@ -207,8 +216,8 @@ def test_a_sandbox_that_never_answers_again_is_waited_for(
     _Loses(client, call, 100, error=answer())
     client.answers = [_NO_ANSWER if quiet == 'refused' else 0.2] * 100
 
-    with pytest.raises(SandboxError, match='is not reachable: E2B lost a ') as failed:
-        _CALLS[call](box)
+    with pytest.raises(SandboxError, match='is not reachable: E2B lost (a|some) ') as failed:
+        _ALL[call](box)
 
     assert isinstance(failed.value, SandboxUnresponsiveError) is works
     assert is_infrastructure_failure(failed.value) is not works
@@ -231,7 +240,7 @@ def test_a_bug_is_raised_at_once(e2b: tuple[object, Client], call: str) -> None:
     assert len(made) == 1
 
 
-@pytest.mark.parametrize('call', ['upload', 'snapshot'])
+@pytest.mark.parametrize('call', ['upload', 'files', 'snapshot'])
 def test_a_sandbox_that_stopped_died(e2b: tuple[object, Client], call: str) -> None:
     """Whether something of the policy has run in it or not."""
     box, client = e2b
@@ -240,7 +249,7 @@ def test_a_sandbox_that_stopped_died(e2b: tuple[object, Client], call: str) -> N
     client.answers, client.info = [_NO_ANSWER], 'paused'
 
     with pytest.raises(SandboxDiedError, match='stopped running') as failed:
-        _CALLS[call](box)
+        _ALL[call](box)
     assert not isinstance(failed.value, SandboxUnresponsiveError)
 
 

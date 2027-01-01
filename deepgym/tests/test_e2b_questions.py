@@ -65,6 +65,7 @@ def test_each_request_names_its_limit(e2b: tuple[object, Client]) -> None:
     client.files.read = noted('record', client.files.read)
     client.get_info = noted('state', client.get_info)
     client.files.write = noted('file', lambda *args, **options: None)
+    client.files.write_files = noted('files', lambda *args, **options: None)
     saved = types.SimpleNamespace(snapshot_id='saved')
     client.create_snapshot = noted('snapshot', lambda **options: saved)
     client.kill = noted('delete', lambda **options: None)
@@ -73,11 +74,13 @@ def test_each_request_names_its_limit(e2b: tuple[object, Client]) -> None:
     client.plan, client.answers = ['drop:0.1'], [UnreachableError(BAD_GATEWAY)]
     assert box.exec('sleep 0.3; echo out', timeout=30) == ExecResult(0, 'out\n')
     box.upload(b'x', '/tmp/x')
+    box.upload_together([(b'x', '/tmp/x'), (b'y', '/tmp/y')])
     with box.snapshot():
         pass
     box.delete()
 
     assert limits == {
-        'list': 15, 'state': 15, 'mark': 15, 'record': 60, 'file': 60, 'snapshot': 60, 'delete': 60
+        'list': 15, 'state': 15, 'mark': 15, 'record': 60, 'file': 60, 'files': 60,
+        'snapshot': 60, 'delete': 60,
     }  # fmt: skip
     assert sys.modules[CONTACT].QUESTION_S == 15

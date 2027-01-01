@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import io
 import logging
 import os
 import re
 import shutil
 import signal
 import subprocess
+import tarfile
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import ClassVar
 from uuid import uuid4
@@ -47,6 +49,7 @@ from deepgym.sandboxes.protocol import (
     SandboxTimeoutError,
 )
 from deepgym.sandboxes.registry import is_public
+from deepgym.sandboxes.uploads import File
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +58,7 @@ _TOO_MANY_CPUS = re.compile(r'range of CPUs is from [\d.]+ to ([\d.]+)', re.IGNO
 """How Docker refuses more CPUs than its machine has, up to 26 with a capital letter. The group is
 how many it has."""
 _START_TIMEOUT_S = 300
+_UPLOAD_TIMEOUT_S = 120
 _LATE_S = 0.5
 """How long after a start was cut off to look for its container again. The daemon goes on for a
 moment: with Docker, ten at once were there 0.06 s after their CLIs had ended."""
@@ -366,7 +370,7 @@ class CliContainer:
         try:
             done = self._cli(
                 'exec', *stdin, '--workdir', '/', *_env_flags(self.cleared), self.id,
-                '/bin/sh', '-c', script, 'upload', path, input=content, timeout=120,
+                '/bin/sh', '-c', script, 'upload', path, input=content, timeout=_UPLOAD_TIMEOUT_S,
             )  # fmt: skip
         except subprocess.TimeoutExpired as exc:
             if self._gone():
@@ -377,6 +381,39 @@ class CliContainer:
             if self._gone(done):
                 raise self._died(said)
             raise SandboxError(f'Failed to upload {path}: {said}')
+
+    def upload_together(self, files: Sequence[File]) -> bool:
+        """Write *files* with one ``tar`` in the container, which not every image has. Return
+        whether that worked. It does not if one of them is there already: tar would put a new file
+        in its place, and :meth:`upload` writes into the old one, or through it if it is a link.
+
+        Raises:
+            SandboxUnreachableError: If a stop of everything has ended the CLI.
+        """
+        packed = io.BytesIO()
+        # In GNU's format, which every tar reads.
+        with tarfile.open(fileobj=packed, mode='w', format=tarfile.GNU_FORMAT) as tar:
+            for content, path in files:
+                entry = tarfile.TarInfo(path.lstrip('/'))
+                entry.size = len(content)
+                tar.addfile(entry, io.BytesIO(content))
+        # -m: as new as any file that is written now. -o: with the group that its folder gives it.
+        # An image can have options of its own for tar, or a tar with some built in, and some leave
+        # files out without a word.
+        script = (
+            f'PATH={TRUSTED_PATH}; for path do [ ! -e "$path" ] && [ ! -L "$path" ] || exit; done; '
+            'TAR_OPTIONS= tar -xomf - -C / || exit; for path do [ -f "$path" ] || exit; done; '
+            'echo "$path"'
+        )
+        try:
+            done = self._cli(
+                'exec', '--interactive', '--workdir', '/', *_env_flags(self.cleared), self.id,
+                '/bin/sh', '-c', script, 'upload', *(path for _, path in files),
+                input=packed.getvalue(), timeout=_UPLOAD_TIMEOUT_S, last=path.encode(),
+            )  # fmt: skip
+        except (OSError, subprocess.TimeoutExpired):  # OSError: too many names for the host
+            return False
+        return path.encode() in done.stdout
 
     def delete(self) -> bool:
         """Stop and remove the container; never raises, and a failure is logged.

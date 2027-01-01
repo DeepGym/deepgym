@@ -106,6 +106,7 @@ def test_a_run_starts_live_tests_on_the_providers_it_names_and_on_no_other(
         'test_import_mimo_rl.py',
         'test_old_systems_live.py',
         'test_signals_live.py',
+        'test_upload_live.py',
     }
 
 

@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, TypeVar
 from uuid import uuid4
 
+import httpx
 from e2b import ALL_TRAFFIC, SandboxException, SandboxNotRunningException
 from e2b import Sandbox as E2BClient
 
@@ -42,8 +43,10 @@ from deepgym.sandboxes.protocol import (
     E2B_SNAPSHOT_MODE,
     ExecResult,
     SandboxImage,
+    SandboxTimeoutError,
     stopped_error,
 )
+from deepgym.sandboxes.uploads import File
 
 if TYPE_CHECKING:
     from e2b import SnapshotInfo
@@ -318,6 +321,30 @@ class E2BSandbox:
         self._twice(
             lambda: write(path, content, user='root', request_timeout=REQUEST_S), 'E2B lost a file'
         )
+
+    def upload_together(self, files: Sequence[File]) -> bool:
+        """Write *files* in one request, with the same care as :meth:`upload`. Return whether E2B
+        took them.
+
+        Raises:
+            SandboxError: As :meth:`upload`, if the sandbox is why E2B did not.
+        """
+        entries = [{'path': path, 'data': content} for content, path in files]
+
+        def write() -> None:
+            try:
+                self._sandbox.files.write_files(entries, user='root', request_timeout=REQUEST_S)
+            except httpx.TimeoutException as exc:  # not again: alone, each has as much time
+                raise SandboxTimeoutError(f'no answer in {REQUEST_S} s') from exc
+
+        try:
+            self._twice(write, 'E2B lost some files')
+        except SandboxError:
+            raise
+        except Exception as exc:
+            logger.warning('E2B did not take several files at once, so each goes alone: %s', exc)
+            return False
+        return True
 
     def _twice(self, call: Callable[[], _T], what: str) -> _T:
         """What *call* gives, which the sandbox may get twice. If E2B loses it, it is made once

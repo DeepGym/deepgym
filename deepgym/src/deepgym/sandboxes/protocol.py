@@ -18,11 +18,12 @@ refuses to run if the sandbox can't make one.
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, NamedTuple, Protocol
 
 from deepgym.exceptions import SandboxDiedError, SandboxError, SandboxExpiredError, TimeoutError
+from deepgym.sandboxes.uploads import File
 
 TRUSTED_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 """Root-owned system folders only; no agent work directory may hold or sit in them."""
@@ -171,6 +172,18 @@ class Sandbox(Protocol):
 
     def upload(self, content: bytes, path: str) -> None:
         """Write *content* to the absolute *path* as root, creating parent directories.
+
+        Raises:
+            SandboxDiedError: If the sandbox itself has stopped.
+        """
+        ...
+
+    def upload_together(self, files: Sequence[File]) -> bool:
+        """Write *files* as :meth:`upload` writes each of them, but in one go. A sandbox class can
+        leave the method out (see :func:`~deepgym.sandboxes.uploads.upload_all`).
+
+        Returns:
+            Whether all of them are there. If not, some may be.
 
         Raises:
             SandboxDiedError: If the sandbox itself has stopped.

@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
@@ -191,8 +192,19 @@ def test_what_ends_dockers_cli_too_is_no_doing_of_the_container(
 
 
 @pytest.mark.parametrize('hit', [True, False])
-def test_a_judge_without_its_last_line_was_cut_off_if_a_stop_came(
-    hit: bool, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ('work', 'given'),
+    [
+        (lambda box: box.exec(_JUDGE).output, 'the answer runs\n'),
+        (lambda box: box.upload_together([(b'', '/a'), (b'', '/b')]), False),
+    ],
+    ids=['judge', 'files'],
+)
+def test_what_does_not_say_its_last_line_was_cut_off_if_a_stop_came(
+    work: Callable[[DockerContainer], object],
+    given: object,
+    hit: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Docker's CLI says that it ended well, and the watcher ends a little later."""
 
@@ -205,9 +217,9 @@ def test_a_judge_without_its_last_line_was_cut_off_if_a_stop_came(
     monkeypatch.setattr(process_groups, 'STOP_SHOWS_S', _WAIT_S if hit else 0.1)
     if hit:
         with pytest.raises(SandboxUnreachableError, match='interrupted'):
-            DockerContainer('image').exec(_JUDGE)
+            work(DockerContainer('image'))
     else:
-        assert DockerContainer('image').exec(_JUDGE).output == 'the answer runs\n'
+        assert work(DockerContainer('image')) == given
 
 
 def test_what_sigint_cuts_off_is_not_done_twice(monkeypatch: pytest.MonkeyPatch) -> None:

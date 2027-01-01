@@ -234,6 +234,8 @@ or the template an environment's `image` names (below).
   [reward contract](training/reward-contract.md). Once the 10 minutes are over, and if
   something of the policy has run in the sandbox, DeepGym starts a plain one of its own to
   compare with, which lives two minutes at most.
+- A gym's files go to E2B together, up to 1 MB in one request. If E2B refuses them, or gives no
+  answer within a minute, as on a slow line, each goes alone.
 - A file or a snapshot that E2B lost is sent once more when the sandbox answers again. If
   the snapshot fails then too, DeepGym deletes what E2B may have made of it.
 - When E2B cannot start the grader of a Harbor run that boots from the agent's snapshot (its
@@ -325,7 +327,8 @@ one for anything shared or untrusted.
 Each provider is one folder in `src/deepgym/sandboxes/` implementing a small `Sandbox`
 protocol (run a command as root, upload a file, delete). Adding one also means
 registering it in `src/deepgym/sandboxes/__init__.py` and in `RunMode` in
-`src/deepgym/console/schemas.py`.
+`src/deepgym/console/schemas.py`. If the provider takes several files in one request, write
+`upload_together` too. Without it, a gym's files go there one by one.
 
 ## Per-environment images
 

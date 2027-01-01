@@ -50,7 +50,7 @@ class E2B:
         self._running: Iterator[types.SimpleNamespace] = iter(())
         client.commands.run, client.commands.connect = self._run, self._connect
         client.commands.list = lambda **options: [*self._running]
-        client.files.write = lambda *args, **options: self._step('upload')
+        client.files.write_files = lambda *args, **options: self._step('upload')
         monkeypatch.setattr(self._sdk.Sandbox, 'create', self._create)
 
     def _step(self, step: str) -> None:

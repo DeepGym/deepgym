@@ -54,6 +54,7 @@ from deepgym.process_output import Printed, as_text, async_output_of, output_of
 from deepgym.sandboxes import TRUSTED_PATH, Sandbox, SandboxDiedError, SandboxTimeoutError
 from deepgym.sandboxes.image_steps import setup_failure
 from deepgym.sandboxes.protocol import STDERR_MARK
+from deepgym.sandboxes.uploads import upload_all
 from deepgym.verifier_template import NO_VALID_VERDICT
 
 logger = logging.getLogger(__name__)
@@ -399,8 +400,8 @@ def run_judge_in_sandbox(sandbox: Sandbox, job: JudgeJob) -> ExecutionResult:
         setup = sandbox.exec(f'bash -c {shlex.quote(SANDBOX_SETUP)}', timeout=60)
         if setup.exit_code != 0:
             raise SandboxError(f'Judge setup failed: {setup_failure(setup.output)}')
-        for content, path in sandbox_uploads(job):
-            sandbox.upload(content, path)
+        together = getattr(sandbox, 'upload_together', None)
+        upload_all(sandbox_uploads(job), sandbox.upload, together)
     except SandboxError:
         raise
     except Exception as exc:

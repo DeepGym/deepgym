@@ -291,6 +291,10 @@ paths in `metadata.json`, for example `"support_files": ["../_shared/scoring.py"
 Two files can't take the same place, so list the folder when two files share a name.
 Support files are read as UTF-8 text, so keep other files out of a listed folder.
 
+In a sandbox the files of a gym come at almost the same time, as with `git clone`, so `make` can't
+tell which is newer. If a generated file has to be built anew, leave it out of the gym, or let the
+verifier delete it first. If it has to stay as it is, let the verifier `touch` it first.
+
 ## Output protocol
 
 Verifiers print JSON to stdout:

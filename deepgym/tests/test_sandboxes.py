@@ -768,7 +768,10 @@ def provider_box(
             kill=lambda **options: True,
             commands=e2b_commands(lambda script, **kwargs: ran(e2b_program(script))),
             files=types.SimpleNamespace(
-                write=lambda path, content, **options: fake.upload(content, path)
+                write=lambda path, content, **options: fake.upload(content, path),
+                write_files=lambda files, **options: [
+                    fake.upload(file['data'], file['path']) for file in files
+                ],
             ),
         )
         errors = (

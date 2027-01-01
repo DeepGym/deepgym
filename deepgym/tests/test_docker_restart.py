@@ -15,11 +15,13 @@ import pytest
 
 from deepgym.exceptions import SandboxDiedError, SandboxUnreachableError
 from deepgym.sandboxes.docker import DockerContainer
+from deepgym.sandboxes.uploads import upload_all
 from tests.live_providers import needs_live
 
 _LIVE = needs_live('docker')
 _LOOK_S = 5
 _HANGS = subprocess.TimeoutExpired('docker', _LOOK_S)
+_FILES = [(b'x', '/opt/x'), (b'y', '/opt/y')]
 
 
 def _docker(look: str, made: int) -> str:
@@ -83,7 +85,7 @@ def docker(monkeypatch: pytest.MonkeyPatch) -> _Docker:
 
 
 @pytest.mark.parametrize('ahead_s', [0, 5], ids=['one clock', 'its clock is ahead'])
-@pytest.mark.parametrize('job', ['command', 'upload'])
+@pytest.mark.parametrize('job', ['command', 'upload', 'uploads'])
 @pytest.mark.parametrize('fails', [None, _HANGS], ids=['ends', 'hangs'])
 def test_what_a_restart_cut_off_has_no_verdict(
     docker: _Docker, fails: Exception | None, job: str, ahead_s: int
@@ -93,7 +95,12 @@ def test_what_a_restart_cut_off_has_no_verdict(
     docker.says = lambda look, made: _docker(look, made + ahead_s * 10**9)
 
     with pytest.raises(SandboxUnreachableError) as stopped:
-        box.upload(b'x', '/opt/x') if job == 'upload' else box.exec('python3 answer.py')
+        if job == 'command':
+            box.exec('python3 answer.py')
+        elif job == 'upload':
+            box.upload(b'x', '/opt/x')
+        else:
+            upload_all(_FILES, box.upload, box.upload_together)
 
     assert str(stopped.value) == f'Docker was restarted, which stopped container {box.id}.'
 

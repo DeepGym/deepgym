@@ -135,6 +135,7 @@ from deepgym.sandboxes.image_variables import (
     usable,
 )
 from deepgym.sandboxes.setpriv import READ_CAPS, drop_to, must_start
+from deepgym.sandboxes.uploads import File, upload_all
 from deepgym.solution_runtime import MIN_FREE_BYTES, MIN_FREE_INODES
 from deepgym.tools import HttpTool, lost_response, redact, run_command
 from deepgym.verifier_template import guard_crashes
@@ -231,6 +232,23 @@ with os.fdopen(fd, 'wb') as out:
     out.write(sys.stdin.buffer.read())
 """
 
+# The same for several files: a line of JSON on stdin says how long each path's content is, and the
+# contents follow. What is in the way ends it, and the script above can then say what that is.
+# `make` and its like ask which file is newer, so each gets a later time than the one before, up to
+# now: a millisecond later if that much time has gone by since the file on stdin came.
+_WRITE_ALL_AS_AGENT = """
+import contextlib, json, os, sys, time
+places, now = json.loads(sys.stdin.buffer.readline()), time.time_ns()
+step = min(10**6, max(1, (now - os.fstat(0).st_mtime_ns) // len(places)))
+for n, (path, size) in enumerate(places, 1 - len(places)):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NONBLOCK, 0o666)
+    with os.fdopen(fd, 'wb') as out:
+        out.write(sys.stdin.buffer.read(size))
+    with contextlib.suppress(OSError):  # not the agent's own file
+        os.utime(path, ns=(now + n * step,) * 2)
+"""
+
 
 class VerifierUploadError(SandboxError):
     """Raise when the provider fails to take a session verifier's code, or its copy of the
@@ -321,6 +339,7 @@ class SessionBackend(Protocol):
         """Write a file relative to the work directory.
 
         ActionError means the agent's own files are in the way, not that the sandbox failed.
+        A backend class can also have a ``write_together``, as :class:`SandboxBackend` does.
         """
         ...
 
@@ -1531,15 +1550,36 @@ class SandboxBackend:
         """
         staged = f'{_STAGING_DIR}/{uuid4().hex}'
         self._sandbox.upload(content, staged)
-        target = shlex.quote(f'{self._workdir}/{path}')
-        write = f'{self.python} -I -c {shlex.quote(_WRITE_AS_AGENT)} {target}'
-        done = self.exec_trusted(
-            f'{self._as_agent} {write} < {staged}; status=$?; rm -f {staged}; exit $status', 60
-        )
+        done = self._feed_agent(staged, _WRITE_AS_AGENT, f'{self._workdir}/{path}')
         if done.exit_code == 3:
             raise ActionError(f'Failed to write {path}: {done.output}')
         if done.exit_code != 0:
             raise SandboxError(f'Failed to write {path}: {done.output}')
+
+    def write_together(self, files: Sequence[File]) -> bool:
+        """Write *files*, each with its path under the work directory, as :meth:`write_file` does,
+        but with one command. Return whether all of them are there, which they never are with a
+        provider whose sandboxes take no files together."""
+        if type(self).write_file is not SandboxBackend.write_file:
+            return False  # a caller's own class goes its own way
+        together = getattr(self._sandbox, 'upload_together', None)
+        staged = f'{_STAGING_DIR}/{uuid4().hex}'
+        places = [(f'{self._workdir}/{path}', len(content)) for content, path in files]
+        parts = [json.dumps(places).encode(), b'\n', *(content for content, _ in files)]
+        if not together or not together([(b''.join(parts), staged)]):
+            return False
+        try:
+            return self._feed_agent(staged, _WRITE_ALL_AS_AGENT).exit_code == 0
+        except TimeoutError:  # each has as long by itself
+            return False
+
+    def _feed_agent(self, staged: str, script: str, *args: str) -> ExecResult:
+        """Run the Python *script* as the session user, with the file that root *staged* as its
+        stdin, and remove that file."""
+        command = f'{self.python} -I -c {shlex.join([script, *args])}'
+        return self.exec_trusted(
+            f'{self._as_agent} {command} < {staged}; status=$?; rm -f {staged}; exit $status', 60
+        )
 
     def list_files(self) -> dict[str, FileStat]:
         """List the regular files under the work directory and the agent's home.
@@ -1955,9 +1995,14 @@ class Session:
                         env={'PATH': TRUSTED_PATH},
                     ),
                 )
-            for path, content in env.files.items():
-                data = content.encode('utf-8') if isinstance(content, str) else content
-                self._backend.write_file(path, data)
+            upload_all(
+                (
+                    (content.encode('utf-8') if isinstance(content, str) else content, path)
+                    for path, content in env.files.items()
+                ),
+                lambda content, path: self._backend.write_file(path, content),
+                getattr(self._backend, 'write_together', None),
+            )
             if env.desktop:
                 self._backend.start_desktop()
             output = ''

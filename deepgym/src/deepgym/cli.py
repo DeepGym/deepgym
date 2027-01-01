@@ -656,6 +656,7 @@ def _qa_target(name: str) -> str | Path:
         UnknownEnvironmentError,
         entry_label,
         environment_dir,
+        left_out,
         list_environments,
         refuse_no_gym,
     )
@@ -668,7 +669,8 @@ def _qa_target(name: str) -> str | Path:
             # Registered, but its folder is gone: the report says so.
             if target not in map(entry_label, list_environments()):
                 raise ValueError(
-                    f'{target} is neither a folder here nor a registered environment. '
+                    left_out(target)
+                    or f'{target} is neither a folder here nor a registered environment. '
                     'Run deepgym list to see the registered names.'
                 ) from exc
         except ValueError:  # registered but not loadable, or it fits several: the report says so

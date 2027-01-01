@@ -8,12 +8,15 @@ Each verifier is fully self-contained: expected outputs are computed at import
 time by running the reference solution, then embedded in the verifier file.
 """
 
+import builtins
 import copy
 import json
 import shutil
 import sys
 import traceback
 from pathlib import Path
+
+from evalplus_rules import EQUAL, FOUND, RULES
 
 from deepgym.registry import write_registry
 
@@ -75,6 +78,28 @@ def compute_expected_outputs(prompt, canonical_solution, entry_point, inputs):
     return outputs
 
 
+# What repr() writes and Python knows only after an import, with the module that has it.
+_IMPORTED = {'Counter': 'collections', 'inf': 'math', 'nan': 'math'}
+
+
+def _imports_for(data: str) -> str:
+    """Return the import lines that Python needs to read *data*, the repr of a problem's values.
+
+    Raises:
+        ValueError: If it can't read them, as with most objects. Such a verifier never starts.
+    """
+    try:
+        names = compile(data, '<data>', 'eval').co_names
+    except SyntaxError as exc:
+        raise ValueError(f'Python cannot read its data: {exc.msg}') from exc
+    unknown = [name for name in names if name not in _IMPORTED and not hasattr(builtins, name)]
+    if unknown:
+        raise ValueError(f'its data needs an import for {unknown}')
+    return ''.join(
+        f'from {module} import {name}\n' for name, module in _IMPORTED.items() if name in names
+    )
+
+
 def generate_evalplus_verifier(task_id, entry_point, base_inputs, plus_inputs,
                                 expected_outputs, atol):
     """Generate a self-contained verifier with embedded expected outputs.
@@ -92,6 +117,10 @@ def generate_evalplus_verifier(task_id, entry_point, base_inputs, plus_inputs,
     errors = sum(1 for e in expected_outputs if e == "__REFERENCE_ERROR__")
     if errors or not expected_outputs:
         raise ValueError(f"the reference failed on {errors}/{len(expected_outputs)} inputs")
+
+    rule = RULES.get(task_id, EQUAL)
+    if rule is FOUND:
+        expected_outputs = [output is not None for output in expected_outputs]
 
     import pickle as _pickle
     import zlib as _zlib
@@ -128,7 +157,8 @@ EXPECTED_OUTPUTS = _data[1]
 del _data, _COMPRESSED_DATA
 ATOL = {atol}"""
     else:
-        data_section = f"""TEST_INPUTS = {inputs_repr}
+        imports = _imports_for(f'{inputs_repr}, {outputs_repr}')
+        data_section = f"""{imports}TEST_INPUTS = {inputs_repr}
 EXPECTED_OUTPUTS = {outputs_repr}
 ATOL = {atol}"""
 
@@ -147,24 +177,7 @@ from deepgym_solution import load_solution
 NUM_BASE = {num_base}
 NUM_PLUS = {num_plus}
 ENTRY_POINT = {entry_point!r}
-
-
-def _compare(result, expected, atol):
-    """Compare result to expected, handling floats with tolerance."""
-    if isinstance(expected, float):
-        return isinstance(result, (int, float)) and math.isclose(
-            result, expected, abs_tol=atol if atol else 1e-6
-        )
-    if isinstance(expected, list) and isinstance(result, list):
-        if len(result) != len(expected):
-            return False
-        return all(_compare(r, e, atol) for r, e in zip(result, expected))
-    if isinstance(expected, tuple) and isinstance(result, tuple):
-        if len(result) != len(expected):
-            return False
-        return all(_compare(r, e, atol) for r, e in zip(result, expected))
-    return result == expected
-
+{rule.helper}
 
 def verify(solution_path):
     """Load solution and run all EvalPlus test cases against it."""
@@ -190,7 +203,7 @@ def verify(solution_path):
     for i, (inp, expected) in enumerate(zip(TEST_INPUTS, EXPECTED_OUTPUTS)):
         try:
             result = func(*inp)
-            if _compare(result, expected, ATOL):
+            if {rule.passes}:
                 passed += 1
                 if i < NUM_BASE:
                     base_passed += 1
@@ -321,7 +334,7 @@ def import_benchmark(name, data, output_dir):
     write_registry(output_dir / "registry.json", registry)
 
     if errors:
-        print(f"  Skipped {len(errors)} tasks with reference errors:")
+        print(f"  Skipped {len(errors)} tasks:")
         for e in errors[:10]:
             print(e)
         if len(errors) > 10:

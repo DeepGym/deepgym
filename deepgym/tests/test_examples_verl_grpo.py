@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 from deepgym.models import Environment
-from deepgym.registry import load_environment
+from deepgym.registry import left_out, load_environment
 from deepgym.session_env import SOLUTION_FILE, as_session_env
 from tests.test_integrations_verl_tool import verl  # noqa: F401 - the stand-in verl
 
@@ -259,9 +259,10 @@ def test_run_sh_trains_on_the_mbpp_split(tmp_path: Path) -> None:
     }
     # verl divides by the training rows' whole batches, so one batch at least.
     assert int(settings['data.train_batch_size']) <= len(make_data.MBPP_TRAIN)
-    assert make_data.MBPP_VALIDATION and not (
-        set(make_data.MBPP_TRAIN) & set(make_data.MBPP_VALIDATION)
-    )
+    names = {*make_data.MBPP_TRAIN, *make_data.MBPP_VALIDATION}
+    assert make_data.MBPP_VALIDATION
+    assert len(names) == len(make_data.MBPP_TRAIN) + len(make_data.MBPP_VALIDATION) == 499
+    assert not any(map(left_out, names))  # Each is there after the import.
 
 
 def test_run_sh_trains_the_model_at_a_fixed_revision(tmp_path: Path) -> None:

@@ -28,9 +28,9 @@ SYSTEM_PROMPT = (
     'then call `done`. Hidden tests grade `solution.py` after you call `done`.'
 )
 
-# scripts/import_mbpp.py imports MBPP's test split, task ids 11 to 510. The last 20 validate,
-# and the other 480 train: 60 steps of 8 tasks an epoch.
-MBPP_TRAIN = tuple(f'mbpp/MBPP_{task_id}' for task_id in range(11, 491))
+# scripts/import_mbpp.py imports MBPP's test split, task ids 11 to 510 but 367. The last 20
+# validate, and the other 479 train: 59 steps of 8 tasks an epoch.
+MBPP_TRAIN = tuple(f'mbpp/MBPP_{task_id}' for task_id in range(11, 491) if task_id != 367)
 MBPP_VALIDATION = tuple(f'mbpp/MBPP_{task_id}' for task_id in range(491, 511))
 
 

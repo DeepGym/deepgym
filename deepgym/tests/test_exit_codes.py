@@ -29,6 +29,7 @@ from tests.test_harbor_plain_numbers import READ_REWARD
 
 NO_GYM = 'is no gym: it has no task.md, nor the task.toml of a Harbor task. It holds '
 NEITHER = 'is neither a folder here nor a registered environment'
+LEFT_OUT = 'MBPP_367 is left out of the import of MBPP: '
 
 _NOT_AS_ROOT = pytest.mark.skipif(os.geteuid() == 0, reason='root reads any file')
 
@@ -78,6 +79,12 @@ CALLS = {
         'dataset build --spec nosuch --traces notes --out out --name n --version 1': 'nosuch',
         'dataset verify nosuch': 'nosuch is no dataset: it has no manifest.json',
         'build nosuch --agent claude --mode local --unsafe-local-qa': 'Invalid source',
+        # A problem that the import of its benchmark leaves out.
+        'check mbpp/MBPP_367': LEFT_OUT,
+        'qa mbpp/MBPP_367': LEFT_OUT,
+        'run mbpp/367 --solution right.py': LEFT_OUT,
+        'screen MBPP_367 --model m --mode docker': LEFT_OUT,
+        'harbor export mbpp/MBPP_367 --out out': LEFT_OUT,
         # An option, or a value for one, that cannot be.
         'qa': 'name at least one environment',
         'qa gym --reruns -1': '--reruns must be >= 0',

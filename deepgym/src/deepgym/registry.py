@@ -383,6 +383,19 @@ def _entry_tokens(entry: dict) -> set[str]:
     return tokens
 
 
+_LEFT_OUT = dict.fromkeys(
+    _entry_tokens({'path': 'environments/mbpp/MBPP_367'}),
+    "MBPP_367 is left out of the import of MBPP: its tests set attributes on the answer's objects, "
+    "which a verifier can't do, so a right answer would fail.",
+)
+"""What to say of a problem that an import script leaves out, by each token of its name."""
+
+
+def left_out(name: str) -> str | None:
+    """Why the import of its benchmark leaves environment *name* out; None if it does not."""
+    return next((_LEFT_OUT[token] for token in _name_tokens(name) if token in _LEFT_OUT), None)
+
+
 def entry_label(entry: dict) -> str:
     """Registry path without the 'environments/' prefix, e.g. 'humaneval_plus/HumanEval_0'."""
     return str(entry.get('path', '')).removeprefix('environments/')
@@ -1137,7 +1150,8 @@ def _resolve(name: str, registry: _Registry | None = None) -> tuple[Path, dict |
     # it is, and every imported benchmark makes that list longer. The hint names the command
     # because it works wherever this text shows; the API server has no route that lists them.
     raise UnknownEnvironmentError(
-        f"Environment '{name}' not found. Run deepgym list to see the registered names."
+        left_out(name)
+        or f"Environment '{name}' not found. Run deepgym list to see the registered names."
     )
 
 

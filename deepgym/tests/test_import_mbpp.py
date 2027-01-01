@@ -1,5 +1,6 @@
 """MBPP importer: tests take only the names they call from the solution, never a builtin."""
 
+import json
 import sys
 import types
 from pathlib import Path
@@ -9,6 +10,7 @@ import pytest
 from deepgym import DeepGym
 from deepgym.integrations.verl import extract_code
 from deepgym.models import Environment
+from deepgym.registry import left_out
 
 scripts_dir = Path(__file__).resolve().parent.parent / 'scripts'
 if str(scripts_dir) not in sys.path:
@@ -130,3 +132,23 @@ def test_the_import_reads_one_fixed_revision(
         (('google-research-datasets/mbpp', 'full'), {'split': 'test', 'revision': MBPP_REVISION})
     ]
     assert len(MBPP_REVISION) == 40 and int(MBPP_REVISION, 16) >= 0  # a commit, not a branch
+
+
+def test_the_import_names_the_problem_that_it_leaves_out_and_says_why(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = [
+        {'task_id': number, 'text': 't', 'code': _SIMILAR_REF, 'test_list': _SIMILAR_TESTS}
+        for number in (366, 367, 368)
+    ]
+    datasets = types.SimpleNamespace(load_dataset=lambda *args, **options: rows)
+    monkeypatch.setitem(sys.modules, 'datasets', datasets)
+    monkeypatch.setenv('HOME', str(tmp_path))
+
+    main()
+
+    folder, others = tmp_path / '.deepgym/environments/mbpp', ['MBPP_366', 'MBPP_368']
+    assert [entry['id'] for entry in json.loads((folder / 'registry.json').read_text())] == others
+    assert sorted(gym.name for gym in folder.iterdir() if gym.is_dir()) == others
+    said = [line for line in capsys.readouterr().out.splitlines() if 'MBPP_367' in line]
+    assert said == [left_out('mbpp/MBPP_367')]

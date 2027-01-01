@@ -1,6 +1,9 @@
 """Unit tests for EvalPlus importer verifier generator and large-integer handling."""
 
+import re
 import sys
+from collections import Counter, OrderedDict
+from math import inf
 from pathlib import Path
 
 import pytest
@@ -95,6 +98,37 @@ class TestEvalPlusScoring:
         assert registry == []
         assert not (out / 'T_0').exists()
         assert not (out / 'T_0').is_symlink()
+
+
+class TestEvalPlusData:
+    """Python reads some values back only with an import, and most objects not at all."""
+
+    def test_infinity_and_counters_are_read_back(self) -> None:
+        inputs = [[['a', inf, 'a']], [[-inf]]]
+        env = _verifier_env('count', inputs, [Counter(items) for (items,) in inputs])
+        ways = [
+            'collections.Counter(items)',
+            '{each: items.count(each) for each in items}',
+            '{each: 1 for each in items}',
+            'dict.fromkeys(items)',
+        ]
+
+        batch = DeepGym(mode='local').run_batch(
+            env, [f'import collections\n\ncount = lambda items: {way}\n' for way in ways]
+        )
+
+        assert [result.score for result in batch.results] == [1.0, 1.0, 0.5, 0.0]
+
+    def test_the_name_of_a_value_in_a_text_imports_nothing(self) -> None:
+        code = generate_evalplus_verifier('t', 'f', [['inf']], [], [{'nan': 'Counter'}], atol=0)
+
+        assert 'from math' not in code
+        assert 'from collections' not in code
+
+    @pytest.mark.parametrize('output', [re.match('a', 'a'), OrderedDict(a=1)], ids=type)
+    def test_data_that_python_cannot_read_back_is_rejected(self, output: object) -> None:
+        with pytest.raises(ValueError, match='its data'):
+            _verifier_env('f', [[1]], [output])
 
 
 class TestEvalPlusLargeIntHandling:

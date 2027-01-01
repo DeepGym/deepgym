@@ -61,7 +61,9 @@ Never import or run the solution yourself. Use the helpers in `deepgym_solution`
   your verifier loads the next one, unless it still keeps the module, or a function or an object
   of it. So if an answer has started a server that you still need, keep the module in a variable.
   A module works on one call at a time: calls from several threads take turns in the order in
-  which they came, and the time limit of each begins with its turn.
+  which they came, and the time limit of each begins with its turn. `dir(sol)` lists the names
+  that don't begin with an underscore. A function called `_sum` is there too if you ask for it,
+  as in `sol._sum([1, 2])`.
 - `run_solution(path, cwd=..., env=...)` runs it as a script and returns a
   `subprocess.CompletedProcess`; check its `returncode`. Locally it can write only inside
   `cwd`; in a sandbox it runs as the solver user, which can still write world-writable

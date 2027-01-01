@@ -19,8 +19,10 @@ python scripts/import_mbpp.py
 python scripts/import_bigcodebench.py
 ```
 
-HumanEval has 164 problems, MBPP 500 and BigCodeBench 1,140. The EvalPlus script imports
-HumanEval+ and MBPP+. The scripts write environments to `~/.deepgym/environments/`, which
+HumanEval has 164 problems, MBPP 499 and BigCodeBench 1,140. MBPP's own test set has one
+more, MBPP_367. It is left out: its tests set attributes on the answer's objects, which a
+verifier can't do, so a right answer would fail. The EvalPlus script imports HumanEval+ and
+MBPP+. The scripts write environments to `~/.deepgym/environments/`, which
 `load_environment()` then finds. A benchmark name loads its first problem, and a qualified
 name loads one problem (an ambiguous name raises instead of loading the wrong benchmark):
 
@@ -37,8 +39,13 @@ On the command line a benchmark name stands for
   tests call, so a solution that redefines `range`, `set` or a helper can't rig the
   asserts.
 - EvalPlus passes only when every scored test passes, and keeps partial credit as the
-  score. BigCodeBench scores 1.0 only when every test passes (its pass@1), and 0
-  otherwise, with the fraction passed in the details.
+  score. Some of its problems have more than one right output, such as the same elements in
+  another order. Their verifiers go by EvalPlus's own rule for each. The one of HumanEval/32
+  takes a little more: a zero of a steep polynomial, where no float gives a value near 0. Those
+  of Mbpp/737, 787 and 794 take each output that is false for "no match", such as `[]` or `0`,
+  as the tasks' own tests do. EvalPlus takes only `None` and `False`.
+- BigCodeBench scores 1.0 only when every test passes (its pass@1), and 0 otherwise, with the
+  fraction passed in the details.
 - BigCodeBench gives no verdict only for a test that a `skip`, `skipIf` or `skipUnless`
   decorator in the task's test source skips; any other skip is a failure, and an empty
   suite scores 0.

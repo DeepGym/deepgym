@@ -19,8 +19,8 @@ themselves::
 
 The solution process can't read the judge's files or memory, so it can't see
 expected answers, patch the verifier, or print a fake score. Only plain data
-crosses the boundary (None, bool, int, float, str, bytes, list, tuple, set,
-frozenset, dict). Any other object comes back as an opaque handle, so a value
+crosses the boundary (None, bool, int, float, complex, str, bytes, list, tuple,
+set, frozenset, dict). Any other object comes back as an opaque handle, so a value
 that claims to equal everything can't fake a pass.
 
 Each call is bounded by DEEPGYM_CASE_TIMEOUT (or the limit a ``with case_timeout(s):``
@@ -223,7 +223,8 @@ _PLAIN = (bool, int, float, str, bytes, list, tuple, set, frozenset, dict)
 
 def _plain(obj: Any) -> Any:
     """Turn builtin subclasses (Counter, IntEnum, np.float64...) and numpy scalars into
-    their plain base type, so overridden methods like __eq__ never reach the judge."""
+    their plain base type, so overridden methods like __eq__ never reach the judge. A subclass
+    of complex stays what it is, and so a handle whose methods the judge can call."""
     if type(obj) in _PLAIN or obj is None:
         return obj
     for base in _PLAIN:
@@ -245,6 +246,8 @@ def _encode(obj: Any, handles: dict[int, Any] | None, depth: int = 0) -> Any:
         return obj
     if kind is float:
         return obj if math.isfinite(obj) else {'$f': repr(obj)}
+    if kind is complex:
+        return {'$c': [_encode(part, handles) for part in (obj.real, obj.imag)]}
     if kind is list:
         return [_encode(item, handles, depth + 1) for item in obj]
     if kind in (tuple, set, frozenset):
@@ -276,6 +279,9 @@ def _decode(data: Any, resolve: Callable[[dict], Any]) -> Any:
         return data
     if '$f' in data:
         return float(data['$f'])
+    if '$c' in data:
+        real, imag = data['$c']
+        return complex(_decode(real, resolve), _decode(imag, resolve))
     if '$t' in data:
         return tuple(_decode(item, resolve) for item in data['$t'])
     if '$s' in data:
@@ -1068,6 +1074,19 @@ def _say(line: str) -> None:
     """Write *line* to the judge's stderr, which the run's result holds. It is left out if the
     verifier has closed that: a print would raise an error, or fail again as the verifier ends."""
     _ask(lambda: os.write(2, f'{line}\n'.encode()))
+
+
+_told_kept: set[str] = set()
+
+
+def _tell_kept(name: str) -> None:
+    """Say that the attribute *name*, which the verifier has set on an object of the solution, stays
+    on this side. Once for each name, and only where the host reads it: in a file or a pipe of the
+    verifier's own, the line could change the verdict."""
+    if name not in _told_kept and _leads_to(2) == _TOLD.get('DEEPGYM_STDERR'):
+        _told_kept.add(name)
+        said = f'Attribute {name!r} was set in the verifier only'
+        _say(f"{said}: the solution's own object does not get it.")
 
 
 def consulted() -> bool:
@@ -3938,16 +3957,20 @@ class _RemoteCallable:
 
 
 class _RemoteObject:
-    """An object living in the solution process; attribute access and calls run there."""
+    """An object living in the solution process; attribute access and calls run there. An attribute
+    that the verifier sets stays here."""
 
     def __init__(self, runner: _Runner, handle: int) -> None:
-        self._runner = runner
-        self._handle = handle
+        vars(self).update(_runner=runner, _handle=handle)
 
     def __getattr__(self, name: str) -> _RemoteCallable:
         if name.startswith('_'):
             raise AttributeError(name)
         return _RemoteCallable(self._runner, {'handle': self._handle, 'attr': name}, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        super().__setattr__(name, value)
+        _tell_kept(name)
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         return _RemoteCallable(self._runner, {'handle': self._handle}, 'object')(*args, **kwargs)
@@ -3957,13 +3980,14 @@ class _RemoteObject:
 
 
 class _RemoteModule:
-    """The solution module as the judge sees it: names known, everything runs remotely."""
+    """The solution module as the judge sees it: names known, everything runs remotely. One that
+    begins with an underscore is found by who asks for it, and listed nowhere."""
 
     def __init__(self, runner: _Runner) -> None:
         self._runner = runner
 
     def __getattr__(self, name: str) -> Any:
-        if name.startswith('_'):
+        if name.startswith('__'):  # Python itself asks for such names, as to copy the module.
             raise AttributeError(f'solution has no attribute {name!r}')
         kind = self._runner.exports.get(name)
         if kind is None:
@@ -3974,7 +3998,7 @@ class _RemoteModule:
         return self._runner.request({'op': 'get', 'target': target})
 
     def __dir__(self) -> list[str]:
-        return sorted(self._runner.exports)
+        return sorted(name for name in self._runner.exports if not name.startswith('_'))
 
 
 def solution_namespace(module: _RemoteModule) -> dict[str, Any]:
@@ -3982,6 +4006,8 @@ def solution_namespace(module: _RemoteModule) -> dict[str, Any]:
     values that can be sent cheaply (others are skipped instead of failing the run)."""
     namespace: dict[str, Any] = {}
     for name, kind in module._runner.exports.items():
+        if name.startswith('_'):
+            continue
         if kind == 'callable':
             namespace[name] = _RemoteCallable(module._runner, {'name': name}, name)
             continue
@@ -4128,7 +4154,7 @@ def _serve(solution_path: str, root: str | None = None) -> None:
                 exports = {
                     name: 'callable' if callable(obj) else 'value'
                     for name, obj in vars(module).items()
-                    if not name.startswith('_')
+                    if not name.startswith('__')
                 }
                 value = _encode(exports, None)
             else:

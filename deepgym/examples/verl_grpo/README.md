@@ -35,7 +35,7 @@ provider, change `mode` in `tools.yaml`. The sandbox image needs sudo, which Doc
 any image: the hidden tests run the model's code as a separate user, and without sudo every
 episode gets no verdict and is kept out of training.
 
-1. Install verl 0.9.1 from its lockfile, then deepgym 0.8.17 or later from PyPI in the same
+1. Install verl 0.9.1 from its lockfile, then deepgym 0.8.33 or later from PyPI in the same
    environment. The next steps run files from a checkout of this repository
    (`/path/to/deepgym` below is its `deepgym` folder):
 
@@ -44,7 +44,7 @@ episode gets no verdict and is kept out of training.
    cd verl
    uv sync --frozen --all-packages --extra vllm --extra fsdp
    source .venv/bin/activate
-   uv pip install 'deepgym[e2b]>=0.8.17'
+   uv pip install 'deepgym[e2b]>=0.8.33'
    ```
 
 2. Import the MBPP environments, then write the rows from the verl checkout:
@@ -54,9 +54,9 @@ episode gets no verdict and is kept out of training.
    python /path/to/deepgym/examples/verl_grpo/make_data.py
    ```
 
-   The importer takes MBPP's test split, task ids 11 to 510, at a fixed revision of the
-   dataset. `make_data.py` trains on 11 to 490 and validates on 491 to 510. For your own
-   split, pass `--train` and `--val` names: at least 8 training names (one batch), and
+   The importer takes MBPP's test split, task ids 11 to 510 but 367, at a fixed revision of
+   the dataset. `make_data.py` trains on those up to 490 and validates on 491 to 510. For your
+   own split, pass `--train` and `--val` names: at least 8 training names (one batch), and
    none in both, which it refuses.
 
 3. Train:

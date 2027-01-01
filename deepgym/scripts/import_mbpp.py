@@ -2,7 +2,8 @@
 """Import MBPP benchmark into DeepGym environment format.
 
 Downloads the 500 MBPP test problems from HuggingFace and generates
-a DeepGym-compatible environment directory for each one, including:
+a DeepGym-compatible environment directory for each one but MBPP_367
+(the script says why), including:
   - task.md (the problem description)
   - reference_solution.py (the canonical code)
   - verifier.py (runs the assert-based test cases)
@@ -16,7 +17,7 @@ import json
 import re
 from pathlib import Path
 
-from deepgym.registry import write_registry
+from deepgym.registry import left_out, write_registry
 
 # The dataset's revision on HuggingFace, so every import writes the same environments.
 MBPP_REVISION = '4bb6404fdc6cacfda99d4ac4205087b89d32030c'
@@ -194,6 +195,10 @@ def main():
 
         entry_point = extract_entry_point(code)
         dir_name = f'MBPP_{task_id}'
+
+        if why := left_out(f'mbpp/{dir_name}'):
+            print(why)
+            continue
 
         env_dir = output_dir / dir_name
         env_dir.mkdir(exist_ok=True)

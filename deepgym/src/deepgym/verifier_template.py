@@ -261,6 +261,7 @@ if _dg_first:
     _dg_os.environ["DEEPGYM_DEADLINE"] = str(_dg_began + _dg_limit)
     _dg_os.environ["DEEPGYM_FIRST"] = str(_dg_os.getpid())
     _dg_os.environ["DEEPGYM_STDOUT"] = _dg_leads_to()  # What the host reads.
+    _dg_os.environ["DEEPGYM_STDERR"] = _dg_leads_to(2)
     if _dg_os.environ["DEEPGYM_STDOUT"] and _dg_stat.S_ISREG(_dg_os.stat(1).st_mode):
         # Another process may write there too (_dg_tell_past), and neither over the other's text.
         _dg_flags = _dg_fcntl.fcntl(1, _dg_fcntl.F_GETFL) | _dg_os.O_APPEND

@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -102,6 +103,32 @@ def test_a_run_whose_judge_it_ends_has_no_verdict(
         os.kill(judge, stop)
         time.sleep(0.1)
         os.kill(watcher, stop)
+        with pytest.raises(SandboxUnreachableError, match='interrupted'):
+            graded.result(_LONG_S)
+
+
+@pytest.mark.usefixtures('long_wait')
+@pytest.mark.parametrize('run', [_alone, _with_asyncio])
+def test_nor_has_one_whose_stop_shows_late(
+    run: Callable[[Environment], RunResult], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The watcher ends during a look, and when that goes on, the time to wait is over."""
+    held_up = [0]
+    clock = SimpleNamespace(monotonic=lambda: time.monotonic() + sum(held_up), sleep=time.sleep)
+    for module in (process_groups, sandbox):
+        monkeypatch.setattr(module, 'time', clock)
+    with _graded(run, tmp_path) as graded:
+        judge, watcher = _judge(tmp_path), process_groups.watcher()
+
+        def look(real: Callable[[], int | None] = watcher.poll) -> int | None:
+            if (code := real()) is None:
+                os.kill(watcher.pid, signal.SIGTERM)
+                watcher.wait(_LONG_S)
+                held_up.append(2 * _LONG_S)
+            return code
+
+        monkeypatch.setattr(watcher, 'poll', look)
+        os.kill(judge, signal.SIGTERM)
         with pytest.raises(SandboxUnreachableError, match='interrupted'):
             graded.result(_LONG_S)
 
@@ -229,7 +256,8 @@ _CHECKS = """import os, time
 open('answer').close()
 with open('at work', 'w') as file:  # One that closes by itself swallows what a handler raises.
     file.write(str(os.getpid()))
-time.sleep(600)
+for _ in range(6000):  # A signal that comes just before a sleep is handled after it.
+    time.sleep(0.1)
 """
 _CATCHES_IT = """import signal
 def caught(*_):

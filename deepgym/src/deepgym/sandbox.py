@@ -669,6 +669,7 @@ class AsyncLocalExecutor:
             kill_group_of(proc)
         code = proc.returncode if proc.returncode is not None else -1
         until = time.monotonic() + STOP_SHOWS_S * looks_cut_off(code, stderr)
-        while not (stopped := was_stopped(held.watcher, wait=False)) and time.monotonic() < until:
+        while time.monotonic() < until and not was_stopped(held.watcher, wait=False):
             await asyncio.sleep(0.01)
+        stopped = was_stopped(held.watcher, wait=False)
         return _verdict_here(stdout, stderr, code, job.consulted_mark, stopped)

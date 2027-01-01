@@ -189,9 +189,10 @@ def was_stopped(witness: subprocess.Popen, *, wait: bool) -> bool:
     come."""
     until = time.monotonic() + (STOP_SHOWS_S if wait or _has_a_signal(witness) else 0)
     while True:
+        late = time.monotonic() >= until  # Not after the look: it may end while this is held up.
         with _lock:  # If two threads ask at once, Popen tells one that the watcher still runs.
             code = witness.poll()
-        if code is not None or time.monotonic() >= until:
+        if code is not None or late:
             return code in CUT_OFF_EXITS
         time.sleep(0.01)
 

@@ -106,11 +106,14 @@ def test_an_alarm_of_the_verifier_stays_its_own_while_the_judge_waits_for_the_re
         raise TimeoutError('by the verifier')
 
     def goes_off(process: int, thread: str = '') -> list[int]:
-        if not thread:  # The clock asks with one.
+        if killed:  # The clock asks before that.
             signal.raise_signal(signal.SIGALRM)
         return []
 
-    monkeypatch.setattr(solution_runtime, '_process_1', lambda launcher: launcher)
+    killed, kill = [], solution_runtime._kill
+    monkeypatch.setattr(solution_runtime, '_kill', lambda proc: killed.append(kill(proc)))
+    here = (os.getpid(), solution_runtime._since(os.getpid()))
+    monkeypatch.setattr(solution_runtime, '_process_1', lambda launcher: here)
     monkeypatch.setattr(solution_runtime, '_children', goes_off)
     before = signal.signal(signal.SIGALRM, rings)
     try:

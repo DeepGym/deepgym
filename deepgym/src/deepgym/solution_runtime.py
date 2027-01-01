@@ -1430,21 +1430,91 @@ def _kill(proc: subprocess.Popen, *, alone: bool = False) -> None:
     _ask(lambda: proc.wait(timeout=5))
 
 
-def _wait_for_the_rest(process_1: int | None) -> None:
+def _wait_for_the_rest(process_1: tuple[int, str] | None) -> None:
     """Wait until nothing runs any more in the sandbox whose first process is *process_1*, for 5
-    seconds at most. The system kills all in there only once bwrap has ended, and that may take a
-    while."""
-    end = time.monotonic() + 5
-    while process_1 and _ask(lambda: _children(process_1)) and time.monotonic() < end:
-        time.sleep(0.001)
+    seconds at most. The system ends all in there once bwrap has ended and that process gets a CPU.
+    If this takes longer than a glance, what is left is ended here."""
+    if process_1 is None:
+        return
+    (first, since), end = process_1, time.monotonic() + 5
+    with _pidfd(first) as fd:
+        if (fd is not None and _has_ended(fd, _GLANCE_S)) or not _is_there(first, since):
+            return
+        if fd is None or not since:  # Who comes from that process can't be told for sure.
+            while _ask(lambda: _children(first)) and time.monotonic() < end:
+                time.sleep(0.001)
+            return
+        told, wait = {first: since}, 0.0
+        ended: set[int] = set()
+        while not _has_ended(fd, wait) and time.monotonic() < end:
+            before = len(told) + len(ended)
+            if not _end_all_from(first, told, ended):
+                return
+            wait = 0.0 if len(told) + len(ended) > before else 0.001
 
 
-def _process_1(launcher: int) -> int | None:
-    """The first process of the sandbox that *launcher* has made, while both run. None if that is
-    not bwrap, or if the system does not tell."""
+def _end_all_from(first: int, told: dict[int, str], ended: set[int]) -> bool:
+    """End each process that comes from *first*, the first one of a sandbox, and say whether some
+    had not *ended* before. If all had, nobody runs in there: whoever loses its parent becomes a
+    child of the first process. *told* has those that were told to end, and when each began.
+
+    A number may be given to another process at any moment, a descriptor never is. So this takes a
+    descriptor and then looks whose child that is. It has to be one of those in *told*.
+    """
+    some, left = False, _all_children(first)
+    while left:
+        # The newest first: one that starts its next and ends goes on behind many that have ended.
+        if (pid := left.pop()) in ended:
+            continue
+        some = True
+        with _pidfd(pid) as fd:
+            if fd is None:
+                continue
+            if _has_ended(fd):
+                ended.add(pid)
+            elif stat := _ask(functools.partial(_stat, str(pid))):
+                parent, since = int(stat[1]), stat[19]
+                is_its = parent in told and told[parent] == _since(parent)
+                if is_its and told.get(pid) != since:
+                    left += _all_children(pid)  # before it ends, as they get another parent then
+                    _ask(functools.partial(signal.pidfd_send_signal, fd, signal.SIGKILL))
+                    told[pid] = since
+    return some
+
+
+def _all_children(process: int) -> list[int]:
+    """The processes that any thread of *process* has started."""
+    threads = _ask(lambda: os.listdir(f'/proc/{process}/task')) or ()
+    each = (_ask(functools.partial(_children, process, thread)) or () for thread in threads)
+    return [*itertools.chain.from_iterable(each)]
+
+
+@contextlib.contextmanager
+def _pidfd(pid: int) -> Iterator[int | None]:
+    """Yield a descriptor of process *pid*. None if that has ended, on macOS, before Python 3.9 or
+    Linux 5.3, or with too many files open."""
+    fd = _ask(lambda: os.pidfd_open(pid))
+    try:
+        yield fd
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def _has_ended(fd: int, wait: float = 0.0) -> bool:
+    """Whether the process of the descriptor *fd* has ended, or does within *wait* seconds."""
+    poll = select.poll()
+    poll.register(fd, select.POLLIN)
+    return bool(poll.poll(max(0.0, wait) * 1000))
+
+
+def _process_1(launcher: int) -> tuple[int, str] | None:
+    """The first process of the sandbox that *launcher* has made, while both run, and when it began
+    (:func:`_since`). None if that is not bwrap, or if the system does not tell."""
     if _isolation()['kind'] != 'bwrap':
         return None
-    return _ask(lambda: _children(launcher)[0])
+    first = _ask(lambda: _children(launcher)[0])
+    return (first, _since(first)) if first else None
 
 
 _watcher: subprocess.Popen | None = None
@@ -1877,7 +1947,7 @@ class _Meter:
         self.root = root
         self.works = False
         """Whether it has reported in, so its code may run."""
-        self.process_1: int | None = None
+        self.process_1: tuple[int, str] | None = None
         """What :func:`_process_1` told when it reported in. All that the solution leaves behind
         ends with that process."""
         self.wait = _Wait()
@@ -2774,14 +2844,10 @@ def _end_of(proc: subprocess.Popen) -> Iterator[Callable[[float], bool]]:
     Linux wakes the judge at that moment. ``Popen.wait`` looks for it, after pauses that get longer
     each time, so it learns of it late, and a busy machine has no CPU to spare for the looks.
     """
-    with contextlib.ExitStack() as stack:
+    with _pidfd(proc.pid) as fd:
         wait_for_it: Callable[[float], object] = proc.wait
-        # Not on macOS, on a Linux before 5.3, or with too many files open.
-        if (fd := _ask(lambda: os.pidfd_open(proc.pid))) is not None:
-            stack.callback(os.close, fd)
-            end = stack.enter_context(selectors.PollSelector())
-            end.register(fd, selectors.EVENT_READ)
-            wait_for_it = end.select
+        if fd is not None:
+            wait_for_it = functools.partial(_has_ended, fd)
 
         def ended(wait: float) -> bool:
             with contextlib.suppress(subprocess.TimeoutExpired):

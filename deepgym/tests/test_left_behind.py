@@ -11,6 +11,7 @@ import pytest
 from deepgym import DeepGym
 from deepgym.models import Environment
 from tests.test_isolation import needs_sandbox
+from tests.test_one_sandbox import needs_bwrap
 
 _LEAVES = """
 import os, sys, time
@@ -123,3 +124,92 @@ def test_nothing_of_an_answer_goes_on_when_it_has_ended(dg: DeepGym, way: str, d
     assert result.score == 1.0, result.output + result.stderr
     said = json.loads(result.output)
     assert (said['left behind'], said['goes on']) == (0 if none else 3, 0)
+
+
+_LEAVES_MORE = """
+import os, signal, threading, time
+
+def beat():
+    new = f'new{os.getpid()}'
+    with open(new, 'w') as file:
+        file.write(str(time.time()))
+    os.replace(new, 'beat')
+
+def work():
+    while True:
+        beat()
+
+def apart():
+    if os.fork():
+        return False
+    os.setsid()
+    os.closerange(0, 64)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    return True
+
+def a_hundred():
+    for _ in range(100):
+        if apart():
+            work()
+
+def one_after_the_other():
+    if apart():
+        while not os.fork():
+            beat()
+        os._exit(0)
+
+def one_that_stands_still_at_times():
+    if apart():
+        it = os.getpid()
+        if os.fork():
+            while True:
+                beat()
+                os.kill(it, signal.SIGSTOP)
+        while True:
+            os.kill(it, signal.SIGCONT)
+
+def one_without_its_first_thread():
+    if apart():
+        threading.Thread(target=work).start()
+        import ctypes
+        ctypes.CDLL(None).syscall({'x86_64': 60, 'aarch64': 93}[os.uname().machine], 0)
+"""
+"""An answer that leaves more than one process that works, or an odd one."""
+
+_ENDS_THEM = """
+import json, os, signal, tempfile, time
+from pathlib import Path
+import deepgym_solution as runtime
+
+def verify(path, test_cases_path=None):
+    module = runtime.load_solution(path)
+    module.LEAVES()
+    while not (beats := [*Path(tempfile.gettempdir()).glob('*/beat')]):
+        time.sleep(0.01)
+    [server] = runtime._modules
+    # Linux ends all in a sandbox by its first process, once bwrap has ended. Neither does a thing.
+    os.kill(server._meter.process_1[0], signal.SIGSTOP)
+    bwrap, kill, runtime._kill = server._proc, runtime._kill, lambda proc, alone=False: None
+    server._dead()
+    ended = time.time()
+    time.sleep(0.1)
+    goes_on = any(float(beat.read_text()) > ended for beat in beats)
+    kill(bwrap)
+    return {'score': float(not goes_on), 'details': json.dumps({'goes on': goes_on})}
+"""
+
+
+@needs_bwrap
+@pytest.mark.parametrize(
+    'leaves',
+    [
+        'a_hundred',
+        'one_after_the_other',
+        'one_that_stands_still_at_times',
+        'one_without_its_first_thread',
+    ],
+)
+def test_the_judge_ends_what_the_system_has_not(dg: DeepGym, leaves: str) -> None:
+    verifier = _ENDS_THEM.replace('LEAVES', leaves)
+    result = dg.run(Environment(task='t', verifier_code=verifier), _LEAVES_MORE)
+    assert result.score == 1.0, result.output + result.stderr

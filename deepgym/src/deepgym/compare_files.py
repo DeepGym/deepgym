@@ -13,6 +13,7 @@ from deepgym.compare import Attempt, attempts_from_traces, by_old_rule
 from deepgym.exceptions import DeepGymError
 from deepgym.json_reading import json_object
 from deepgym.models import DIFFICULTIES, Environment, MultiTurnEnvironment
+from deepgym.screen_table import asked_effort
 from deepgym.traces import Trace, is_trace_file, load_trace
 from deepgym.traces.schema import environment_sha256
 
@@ -101,11 +102,10 @@ def _from_screen(path: Path, lines: Sequence[str]) -> Side:
     model = header['primary_model']
     agent = header['models'][model]
     # The head only says "maximum", which is another level for another model. An attempt with a
-    # verdict names the one that it got, but for Claude Code with a login in a sandbox: that's max.
-    # Codex names none if it's one that DeepGym doesn't know.
-    unnamed = {'claude-code': 'max', 'codex': ''}.get(agent, NO_LEVELS)
+    # verdict tells the one that it got. Codex names none if it's one that DeepGym doesn't know.
+    unnamed = '' if agent == 'codex' else NO_LEVELS
     efforts = {
-        attempt['effort'] or unnamed
+        asked_effort(attempt, agent) or unnamed
         for row in tasks
         for attempt in row['attempts']
         if attempt['score'] is not None

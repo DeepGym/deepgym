@@ -49,11 +49,13 @@ def _screen(
     lacking: int = 0,
     cut: int = 0,
     effort: str | None = 'max',
+    login: str | None = None,
     **header: object,
 ) -> str:
     """Write the report of a screen of *name* as `<name>.jsonl`, each task with *lacking* more
     attempts that got no verdict. The model's output limit cut off the last *cut* of each task.
-    The attempts with a verdict asked for *effort*, or name none."""
+    The attempts with a verdict asked for *effort*, or name none. *login* is why a login has no
+    known cost."""
     start = {'type': 'header', 'protocol': 'reward-spread', 'primary_model': name,
              'models': {name: 'openai-completion'}, 'provider': 'docker',
              'deepgym_version': '0.8.22', 'sampling': {'effort': 'maximum'}}  # fmt: skip
@@ -64,7 +66,7 @@ def _screen(
             {'score': score, 'passed': None if score is None else score == 1,
              'reason': 'provider_error' if score is None else None,
              'truncated': number >= len(scores) - cut,
-             'effort': None if score is None else effort}
+             'effort': None if score is None else effort, 'unknown_cost_reason': login}
             for number, score in enumerate(scores)
         ]  # fmt: skip
         rows.append({'type': 'task', 'task_id': task, 'environment_sha256': f'hash of {task}',
@@ -290,10 +292,12 @@ def test_one_model_at_two_efforts_goes_by_both(said: Said) -> None:
 
 
 def test_an_effort_that_nothing_names(said: Said) -> None:
-    """Claude Code with a login in a sandbox gets `max` and doesn't say so, and another agent's
-    model has no levels then. Without a verdict, and of a trace, nothing is known."""
+    """Claude Code with a login in a sandbox gets `max` and doesn't say so. With a key, and as with
+    another agent, the model has no levels then. Without a verdict, and of a trace, nothing is
+    known."""
     high = {'effort': 'high', 'sampling': {'effort': 'high'}}
-    login = {'effort': None, 'models': {'opus': 'claude-code'}}
+    claude_code = {'models': {'opus': 'claude-code'}}
+    login = {'effort': None, 'login': 'a login has no price', **claude_code}
     Path(_screen('opus', _tasks((4, 4)), **login)).rename('login.jsonl')
     Path(_screen('opus', _tasks((0, 4)), **login | high)).rename('high.jsonl')
     _, out, _ = said('compare', 'high.jsonl', 'login.jsonl')
@@ -304,9 +308,13 @@ def test_an_effort_that_nothing_names(said: Said) -> None:
     assert out.startswith('large at effort high solved more than plain on this task')
     assert 'effort (no levels and high)\n' in out
     assert 'effort' not in said('compare', plain, 'login.jsonl')[1]  # Each at the most it has.
-    with_a_key = _screen('opus', _tasks((4, 4)), effort='xhigh', models=login['models'])
+    with_a_key = _screen('opus', _tasks((4, 4)), effort='xhigh', **claude_code)
     assert 'effort' not in said('compare', with_a_key, 'login.jsonl')[1]  # So is each here.
-    codex = _screen('astra', _tasks((4, 4)), effort=None, models={'astra': 'codex'})
+    haiku = _screen('haiku', _tasks((4, 4)), effort=None, models={'haiku': 'claude-code'})
+    _, out, _ = said('compare', 'high.jsonl', haiku)
+    assert out.startswith('haiku solved more than opus at effort high on this task')
+    assert 'effort (high and no levels)\n' in out
+    codex = _screen('astra', _tasks((4, 4)), **login | {'models': {'astra': 'codex'}})
     assert 'effort' not in said('compare', 'high.jsonl', codex)[1]
     write_trace(_traces('a', 1.0)[0], Path('trace.jsonl'))
     for other in (_screen('down', {'t0': (0, 0)}, lacking=2), 'trace.jsonl'):

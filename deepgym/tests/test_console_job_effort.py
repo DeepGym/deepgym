@@ -7,18 +7,15 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from deepgym import load_environment
 from deepgym.agents.providers import OpenAIMaximum
 from deepgym.console import job_runner
 from deepgym.console.job_agents import session_agent
-from tests.agents.test_api import _install, function_call, response
 from tests.agents.test_openai_effort import LEVELS, NO_LEVELS
 from tests.console_client import make_client
 from tests.console_jobs_support import serve_env, start_job, wait_job
-from tests.http_app import App, app_env
-from tests.sdk_stubs import openai_sse
+from tests.http_app import PASSES, App, app_env
+from tests.openai_solver import stand_in
 
-PASSES = 'print(\'{"score":1.0,"passed":true}\')'
 TAKES = {'up-to-high': ('high', 'medium', 'low', 'minimal'), 'without-levels': ()}
 
 
@@ -33,21 +30,13 @@ def client(tmp_path: Path, keys: None, monkeypatch: pytest.MonkeyPatch) -> Itera
 @pytest.fixture
 def asked(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
     """The effort of each request to a model of ``TAKES``, which else solves its task."""
-    levels: list[str | None] = []
-    solution = load_environment('fizzbuzz').reference_solution
 
-    def respond(httpx, index):
-        body = sent[index]['body']
-        levels.append(body.get('reasoning', {}).get('effort'))
-        if levels[-1] and levels[-1] not in TAKES[body['model']]:
-            return httpx.Response(400, json=NO_LEVELS['words-alone'])
-        if not body.get('stream'):
-            return httpx.Response(200, json=response(function_call('done', {})))
-        stream = {'content-type': 'text/event-stream'}
-        return httpx.Response(200, headers=stream, content=openai_sse(solution))
+    def refusal_of(body: dict) -> tuple[int, dict] | None:
+        level = body.get('reasoning', {}).get('effort')
+        lacks = level and level not in TAKES[body['model']]
+        return (400, NO_LEVELS['words-alone']) if lacks else None
 
-    sent = _install(monkeypatch, 'openai', respond)
-    return levels
+    return stand_in(monkeypatch, refusal_of)
 
 
 def _passed(client: TestClient, agent: str, model: str) -> int:
@@ -77,7 +66,7 @@ def test_computer_use_asks_the_same_way() -> None:
     effort = OpenAIMaximum()
 
     agent = session_agent(
-        'openai-computer', 'm', allow_model_credentials=False, openai_effort=effort
+        'openai-computer', 'm', allow_model_credentials=False, openai_effort=effort, anthropic={}
     )
 
     assert agent.effort is effort

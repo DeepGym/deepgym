@@ -44,7 +44,9 @@ def one_reply(monkeypatch: pytest.MonkeyPatch, status: int, **settings: object) 
 
 def one_session(monkeypatch: pytest.MonkeyPatch) -> ScreenAttempt:
     """Screen a session once with the Anthropic tool agent, whose replies are already stubbed."""
-    monkeypatch.setattr(screen_runner, '_anthropic_maximum', lambda _: ('test', 'max', 333333))
+    monkeypatch.setattr(
+        screen_runner, 'anthropic_limits', lambda _: ('test', ['max'], 333333, None)
+    )
     runner = screen_runner.make_runner(DeepGym(mode='local'), 'anthropic-tool', prices=PRICES)
     return runner(app_env('http://127.0.0.1:1', final_verifier_code=PASSES), 'test', 1)
 
@@ -107,6 +109,7 @@ def test_every_session_harness_costs_its_replies_at_the_screen_prices(kind: str)
         allow_model_credentials=False,
         prices=PRICES,
         openai_effort=OpenAIMaximum(),
+        anthropic={},
     )
 
     assert harness.prices == PRICES

@@ -9,10 +9,9 @@ from deepgym import DeepGym, load_environment
 from deepgym.screen_runner import make_runner
 from tests.agents.gateway_refusals import ADDRESS, REFUSED
 from tests.console_jobs_support import serve_env, start_job, wait_job
-from tests.http_app import App, app_env
+from tests.http_app import PASSES, App, app_env
 from tests.openai_solver import stand_in
 
-PASSES = 'print(\'{"score":1.0,"passed":true}\')'
 TAKE_MAX = {name: row[1:] for name, row in REFUSED.items() if row[0] == 'max'}
 
 

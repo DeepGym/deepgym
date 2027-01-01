@@ -151,10 +151,11 @@ def test_only_attempts_with_a_failed_verdict_count_as_cut_off() -> None:
     assert cut_off_line([{'attempts': attempts}]).endswith(': 1 of 4 attempts')
 
 
-def _row(name: str, effort: str | None = 'max', **stopped: int) -> dict:
-    """A task that was solved, or whose attempts the model *stopped* before an answer."""
+def _row(name: str, effort: str | None = 'max', login: str | None = None, **stopped: int) -> dict:
+    """A task that was solved, or whose attempts the model *stopped* before an answer. *login* is
+    why a login has no known cost."""
     band = 'out_of_reach' if stopped else 'solved'
-    attempts = [{'effort': effort}] * 3
+    attempts = [{'effort': effort, 'unknown_cost_reason': login}] * 3
     return {
         **{'task_id': name, 'band': band, 'valid': 3},
         **{'policy_failures': stopped, 'attempts': attempts},
@@ -163,6 +164,7 @@ def _row(name: str, effort: str | None = 'max', **stopped: int) -> dict:
 
 CUT_OFF, SOLVED = _row('cut', output_limit=3), _row('solved')
 NO_LEVEL = _row('cut', None, output_limit=3)
+ON_A_LOGIN = _row('cut', None, 'a login has no price', output_limit=3)
 REFUSED = _row('refused', refusal=3)
 
 
@@ -173,8 +175,12 @@ REFUSED = _row('refused', refusal=3)
         ([CUT_OFF], {'agent': 'codex'}, 'finished no answer.'),
         ([CUT_OFF], {'effort': 'high'}, 'finished no answer.'),
         ([_row('cut', 'high', output_limit=3)], {}, 'finished no answer.'),
+        ([_row('cut', 'medium', output_limit=3)], {}, 'finished no answer.'),
         ([NO_LEVEL], {'agent': 'openai-tool'}, 'finished no answer.'),
-        ([NO_LEVEL], {'agent': 'claude-code'}, 'finished no answer. Try --effort high.'),
+        ([NO_LEVEL], {'agent': 'anthropic-tool'}, 'finished no answer.'),
+        ([NO_LEVEL], {'agent': 'claude-code'}, 'finished no answer.'),
+        ([ON_A_LOGIN], {'agent': 'claude-code'}, 'finished no answer. Try --effort high.'),
+        ([ON_A_LOGIN], {'agent': 'codex'}, 'finished no answer.'),
         ([CUT_OFF], {'agent': 'openai-tool'}, 'finished no answer. Try --effort high.'),
         ([REFUSED], {}, 'finished no answer.'),
         ([REFUSED, CUT_OFF], {}, 'finished no answer. Try --effort high.'),
@@ -183,8 +189,10 @@ REFUSED = _row('refused', refusal=3)
         ([SOLVED, CUT_OFF], {}, 'finished no answer: cut. Try --effort high.'),
     ],
     ids=[
-        *('cut-off', 'codex', 'asked-already', 'its-highest', 'has-none', 'not-known', 'openai'),
-        *('refused', 'one-refused', 'refused-too', 'solved', 'one-of-two'),
+        *('cut-off', 'codex', 'asked-already', 'its-highest', 'below-it', 'has-none'),
+        *('has-none-either', 'claude-code-with-a-key', 'claude-code-on-a-login'),
+        *('codex-on-a-login', 'openai', 'refused', 'one-refused', 'refused-too', 'solved'),
+        'one-of-two',
     ],
 )
 def test_a_task_whose_answers_were_cut_off_gets_the_advice_to_ask_for_less(

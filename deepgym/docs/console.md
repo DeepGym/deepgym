@@ -188,9 +188,12 @@ as an unknown id does. A trace is listed once it is graded. Nothing is deleted:
   take, sends a rate that is not a number from 0 to 10,000 USD per million tokens, or has
   a key the server does not know, in `prices` too: a misspelled
   limit would otherwise be no limit. What counts as a turn differs by agent: see
-  [Agent harnesses](agent-harnesses.md). The agents on OpenAI's API ask for the highest
+  [Agent harnesses](agent-harnesses.md). The agents on a provider's API ask for the highest
   effort level that the model takes, and ask a model that has no levels without one, as
-  [`deepgym screen`](screen.md) does without `--effort`.
+  [`deepgym screen`](screen.md) does without `--effort`. For a Claude model the job asks
+  Anthropic once for its levels and its output limit. One without levels, such as Claude
+  Haiku 4.5, may think for as long as that limit lets it. If the answer doesn't tell, as
+  behind some gateways, the episodes ask for effort `max` and 128,000 output tokens.
   A job's totals (on its list row, on the job and
   for each environment) count `partial` beside `passed`: the judged episodes that did not
   pass and scored above 0. So `judged - passed - partial` failed with a score of 0.

@@ -1,17 +1,18 @@
 """The agent kinds a job can run: what each fits, whether it can run here, how to start it.
 
 Every harness runs at its defaults, which never cap the model: maximum output and effort,
-and no turn, time or spend limit but the ones the job sets. A model of OpenAI's is asked for the
-highest effort that it takes, which can be another one than the default. CLI agents alone get a
-deadline, the job's ``max_seconds``.
+and no turn, time or spend limit but the ones the job sets. A model behind an API is asked for the
+most that it takes itself, which can be another effort or output than the default
+(:class:`~deepgym.console.job_maximum.JobMaximum`). CLI agents alone get a deadline, the job's
+``max_seconds``.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import os
-from collections.abc import Iterable
-from typing import TypeGuard
+from collections.abc import Iterable, Mapping
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from pydantic import BaseModel, ConfigDict
 
@@ -42,6 +43,9 @@ from deepgym.exceptions import IncompatibleTaskError
 from deepgym.harbor import HarborEnvironment
 from deepgym.models import Environment, MultiTurnEnvironment
 from deepgym.sandboxes import PROVIDERS
+
+if TYPE_CHECKING:
+    from deepgym.console.job_maximum import JobMaximum
 
 
 class AgentSpec(BaseModel):
@@ -218,20 +222,22 @@ def unisolated(
     )
 
 
-def build_agent(spec: JobCreate, openai_effort: OpenAIMaximum) -> Agent:
-    """The harness that drives one session of a job running a session agent, at the job's
-    *openai_effort* if the model is one of OpenAI's.
+def build_agent(spec: JobCreate, maximum: JobMaximum) -> Agent:
+    """The harness that drives one session of a job running a session agent, for the *maximum* of
+    the job's model if DeepGym asks that one itself.
 
     Raises:
         ValueError: If the job's agent replies once instead of driving a session.
     """
+    asks = maximum.anthropic() if spec.agent in ('anthropic-tool', 'anthropic-computer') else {}
     return session_agent(
         spec.agent,
         spec.model,
         allow_model_credentials=spec.allow_model_credentials,
         host_relay=spec.host_relay,
         prices=spec.prices,
-        openai_effort=openai_effort,
+        openai_effort=maximum.openai,
+        anthropic=asks,
     )
 
 
@@ -243,6 +249,7 @@ def session_agent(
     host_relay: bool = False,
     prices: TokenPrices | None = None,
     openai_effort: OpenAIMaximum,
+    anthropic: Mapping[str, Any],
 ) -> Agent:
     """Construct a session harness for a console job or a screen.
 
@@ -254,6 +261,7 @@ def session_agent(
         prices: The model's token rates, which price the usage and measure a spend limit.
         openai_effort: How to ask a model of OpenAI's for its highest effort: one object for all
             sessions of the job or screen, which remembers the level that the model took.
+        anthropic: How DeepGym's own agents ask a model of Anthropic's: settings that they take.
 
     Returns:
         The harness.
@@ -263,11 +271,11 @@ def session_agent(
     """
     match kind:
         case 'anthropic-tool':
-            return AnthropicToolAgent(model, prices=prices)
+            return AnthropicToolAgent(model, prices=prices, **anthropic)
         case 'openai-tool':
             return OpenAIToolAgent(model, prices=prices, effort=openai_effort)
         case 'anthropic-computer':
-            return AnthropicComputerAgent(model, prices=prices)
+            return AnthropicComputerAgent(model, prices=prices, **anthropic)
         case 'openai-computer':
             return OpenAIComputerAgent(model, prices=prices, effort=openai_effort)
         case 'claude-code' | 'codex':
@@ -281,9 +289,9 @@ def session_agent(
     raise ValueError(f'{kind} replies once; it drives no session')
 
 
-def reply(spec: JobCreate, prompt: str, openai_effort: OpenAIMaximum) -> Reply:
-    """Ask the job's model for one reply to *prompt*, through its provider's SDK, and one of
-    OpenAI's at the job's *openai_effort*."""
+def reply(spec: JobCreate, prompt: str, maximum: JobMaximum) -> Reply:
+    """Ask the job's model for one reply to *prompt*, through its provider's SDK, for the
+    *maximum* that it takes."""
     if AGENTS[spec.agent].provider == 'anthropic':
-        return anthropic_reply(spec.model, prompt)
-    return openai_reply(spec.model, prompt, effort=openai_effort)
+        return anthropic_reply(spec.model, prompt, **maximum.anthropic())
+    return openai_reply(spec.model, prompt, effort=maximum.openai)

@@ -151,12 +151,17 @@ def difficulty_line(
 
 
 def _high_is_less(rows: Sequence[dict], agent: str | None) -> bool:
-    """Whether the effort high is less than *rows* were asked for. The agent codex takes no level,
-    and a model of OpenAI's has none if it was asked without one. Of the Claude Code on this machine
-    a None says only that its level is not known."""
-    asked = {attempt['effort'] for row in rows for attempt in row['attempts']}
-    without = agent == 'codex' or ((agent or '').startswith('openai') and asked == {None})
-    return not without and 'high' not in asked
+    """Whether the effort high is less than *rows* were asked for. Codex takes no level."""
+    asked = {asked_effort(attempt, agent) for row in rows for attempt in row['attempts']}
+    return agent != 'codex' and not asked <= {'high', 'medium', 'low', 'minimal', None}
+
+
+def asked_effort(attempt: dict, agent: str | None) -> str | None:
+    """The effort that *agent* asked for in an *attempt* of a report, None if it names none. Claude
+    Code with a login in a sandbox gets max: such an attempt only says why its cost is unknown."""
+    if agent == 'claude-code' and not attempt['effort'] and attempt['unknown_cost_reason']:
+        return 'max'
+    return attempt['effort']
 
 
 def cut_off_line(rows: Sequence[dict]) -> str | None:

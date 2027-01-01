@@ -267,8 +267,9 @@ sets another level and `effort=None` sends no setting. For a model that does not
 `max`, give the highest level it has, or for OpenAI `effort=OpenAIMaximum()` (in
 `deepgym.agents.providers`), which tries `ultra`, then `max`, then each lower level, and
 keeps the first the model accepts. It asks a model that has no effort levels without one, and
-without a summary of its reasoning if the model has none of these either. Claude Code is started
-with `--effort max`;
+without a summary of its reasoning if the model has none of these either. Claude Haiku 4.5 has no
+levels either: with `effort=None`, `max_tokens=64_000` and `thinking_tokens=63_999` it may think for
+as long as its output limit lets it. Claude Code is started with `--effort max`;
 `anthropic_effort` sets another level. Codex is started at the top level that its own
 bundled catalog lists for the model. The supervisor reads the catalog inside the sandbox
 and adds the level to the command line there, so the action's recorded command line does

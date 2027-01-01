@@ -141,7 +141,9 @@ def test_an_attempt_of_a_screen_is_graded_and_names_its_harness(
     model: Model, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path))
-    monkeypatch.setattr(screen_runner, '_anthropic_maximum', lambda _: ('test', 'max', 333333))
+    monkeypatch.setattr(
+        screen_runner, 'anthropic_limits', lambda _: ('test', ['max'], 333333, None)
+    )
     model.answers(
         ('', [('bash', {'command': 'mkdir out; echo hello > out/note.txt'})]), ('', [('done', {})])
     )

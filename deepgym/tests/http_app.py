@@ -15,6 +15,8 @@ from deepgym.session import LocalBackend, Session
 from deepgym.tools import HttpRoute, HttpTool
 
 API_KEY = 'local-app-key-not-a-secret'
+PASSES = 'print(\'{"score":1.0,"passed":true}\')'
+"""A final verifier that gives full marks."""
 BIG = 'x' * 300_000
 """A field long enough that any clipping of a response body would show."""
 

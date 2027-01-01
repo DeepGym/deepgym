@@ -17,6 +17,7 @@ from deepgym.agents.providers import OpenAIMaximum
 from deepgym.console import job_runner
 from deepgym.console.db import connect
 from deepgym.console.job_agents import build_agent, session_agent
+from deepgym.console.job_maximum import JobMaximum
 from deepgym.console.job_store import JobStore
 from deepgym.console.schemas import JobCreate
 from deepgym.traces import load_trace, traces_dir
@@ -132,9 +133,8 @@ def test_a_spend_limit_of_zero_asks_the_model_nothing(
 def test_every_session_harness_is_given_the_prices(kind: str) -> None:
     prices = TokenPrices(**PRICES)
 
-    harness = session_agent(
-        kind, 'm', allow_model_credentials=True, prices=prices, openai_effort=OpenAIMaximum()
-    )
+    how = {'openai_effort': OpenAIMaximum(), 'anthropic': {}}
+    harness = session_agent(kind, 'm', allow_model_credentials=True, prices=prices, **how)
 
     assert harness.prices == prices
 
@@ -142,7 +142,7 @@ def test_every_session_harness_is_given_the_prices(kind: str) -> None:
 def test_codex_takes_prices_without_a_spend_limit() -> None:
     spec = JobCreate(environments=['x'], **{**CLI_JOB, 'agent': 'codex'}, prices=PRICES)
 
-    assert build_agent(spec, OpenAIMaximum()).prices == TokenPrices(**PRICES)
+    assert build_agent(spec, JobMaximum('m')).prices == TokenPrices(**PRICES)
 
 
 @pytest.mark.parametrize('prices', [PRICES, None], ids=['priced', 'no prices'])

@@ -130,7 +130,9 @@ Without `--effort`, OpenAI API harnesses start at the effort level `ultra` and a
 lower one when the provider, or vLLM, SGLang, LiteLLM or Ollama in its place, says that the model
 lacks it. Few models have `ultra`, so `max` is tried too if the refusal doesn't say what is wrong. A
 model that has no effort levels is asked without one. Its attempts then have `effort` `null` in the
-report and in their traces, though the trace of a session can say `maximum`.
+report and in their traces, though the trace of a session can say `maximum`. A Claude model without
+effort levels, such as Claude Haiku 4.5, may think for as long as its output limit lets it, as in
+Claude Code.
 
 Screening requests maximum model effort unless `--effort` names a level: `low`, `medium`,
 `high`, `xhigh` or `max`. At its highest effort a model can think until it reaches its output
@@ -140,10 +142,10 @@ both ran without `--effort`. If the reports show that two are neither, `deepgym 
 `--gate` and `codex` always use the highest.
 
 What happens if the model lacks the level depends on who is asked. With an Anthropic API key and the
-model's full name, it is an error before the first attempt. With a login, or an alias such as `opus`,
-Claude Code takes the next lower one. OpenAI refuses the request, and no attempt gets a verdict. If
-an OpenAI model has no effort levels at all, the screen ends at the first refusal and leaves no
-report: start it again without `--effort`.
+model's full name, it is an error before the first attempt, also if the model has no levels at all.
+With a login, or an alias such as `opus`, Claude Code takes the next lower one. OpenAI refuses the
+request, and no attempt gets a verdict. If an OpenAI model has no effort levels at all, the screen
+ends at the first refusal and leaves no report: start it again without `--effort`.
 
 Screening gives the agent no turn, time, cost or session step budget. Provider output
 ceilings, task grading deadlines and sandbox lifetimes still apply. The SDKs retain their

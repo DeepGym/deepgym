@@ -82,10 +82,12 @@ def anthropic_reply(
     model: str,
     prompt: str,
     *,
-    effort: AnthropicEffort = 'max',
+    effort: AnthropicEffort | None = 'max',
     max_tokens: int = ANTHROPIC_MAX_TOKENS,
+    thinking_tokens: int | None = None,
 ) -> Reply:
-    """Stream one Anthropic reply to *prompt* at the maximum output and effort.
+    """Stream one Anthropic reply to *prompt* at the maximum output and effort. The settings are
+    those of :class:`~deepgym.agents.api.AnthropicToolAgent`.
 
     Raises:
         ImportError: If the optional anthropic extra is absent.
@@ -100,7 +102,7 @@ def anthropic_reply(
             None,
             model=model,
             max_tokens=max_tokens,
-            **anthropic_thinking(effort),
+            **anthropic_thinking(effort, thinking_tokens),
             messages=[{'role': 'user', 'content': prompt}],
             timeout=None,
         )

@@ -215,14 +215,14 @@ def summary_refused(exc: BaseException) -> bool:
     )
 
 
-def anthropic_thinking(effort: AnthropicEffort | None) -> dict[str, Any]:
-    """Request settings for adaptive thinking at *effort*; none at all when it is None."""
-    if effort is None:
+def anthropic_thinking(effort: AnthropicEffort | None, tokens: int | None) -> dict[str, Any]:
+    """Request settings for thinking at *effort*: adaptive, or with *tokens* for up to so many; none
+    at all when both are None."""
+    if effort is None and tokens is None:
         return {}
-    return {
-        'thinking': {'type': 'adaptive', 'display': 'summarized'},
-        'output_config': {'effort': effort},
-    }
+    kind = {'type': 'adaptive'} if tokens is None else {'type': 'enabled', 'budget_tokens': tokens}
+    level = {'output_config': {'effort': effort}} if effort else {}
+    return {'thinking': {**kind, 'display': 'summarized'}, **level}
 
 
 def _snapshot(stream: Any) -> Any:

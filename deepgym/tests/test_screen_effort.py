@@ -69,7 +69,9 @@ def test_a_provider_is_asked_once_and_at_that_level(
     provider: str, reply, sent_as: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path))
-    monkeypatch.setattr(screen_runner, '_anthropic_maximum', lambda _: ('test', 'max', 333333))
+    monkeypatch.setattr(
+        screen_runner, 'anthropic_limits', lambda _: ('test', ['max'], 333333, None)
+    )
     env = load_environment('coin_change')
     sent = install(monkeypatch, provider, 200, reply(env.reference_solution))
     dg = DeepGym(mode='local')
@@ -90,7 +92,9 @@ def test_an_agent_of_a_session_works_at_that_level(
     kind: str, effort: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path))
-    monkeypatch.setattr(screen_runner, '_anthropic_maximum', lambda _: ('test', 'max', 333333))
+    monkeypatch.setattr(
+        screen_runner, 'anthropic_limits', lambda _: ('test', ['max'], 333333, None)
+    )
     levels = []
     make = screen_runner.session_agent
 
@@ -122,17 +126,17 @@ def test_an_agent_of_a_session_works_at_that_level(
         assert [asked, *recorded] == [effort or 'max'] * 3
 
 
-@pytest.mark.parametrize('looked_up', [None, ('claude-opus-5-5', 'max', 128000)])
+@pytest.mark.parametrize('looked_up', [None, ('claude-opus-5-5', ['max'], 128000, None)])
 @pytest.mark.parametrize(('effort', 'asked'), [('high', 'high'), (None, 'max')])
 def test_claude_code_in_a_sandbox_works_at_that_level_on_a_login_too(
     effort: str | None,
     asked: str,
-    looked_up: tuple[str, str, int] | None,
+    looked_up: tuple[str, list[str], int, None] | None,
     relayed_host: SimpleNamespace,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """To a key, Anthropic says which levels its model has."""
-    monkeypatch.setattr(screen_runner, '_anthropic_maximum', lambda *_, **__: looked_up)
+    monkeypatch.setattr(screen_runner, 'anthropic_limits', lambda *_, **__: looked_up)
     monkeypatch.setattr('deepgym.cli_runtime._poll', _finished(CLAUDE))
     runner = screen_runner.make_runner(
         relayed_host.dg, 'claude-code', host_relay=True, effort=effort
@@ -201,17 +205,15 @@ def test_what_anthropic_does_not_tell_is_left_to_the_attempts(
 
 
 def test_any_level_that_the_model_has_will_do(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without the option it is the highest, and nobody is asked beforehand."""
-    lookup = Mock(return_value=('claude-x', ['max', 'high', 'low'], 128000))
-    for module in (screen_effort, screen_runner):
-        monkeypatch.setattr(module, 'anthropic_limits', lookup)
+    """Without the option nobody is asked beforehand."""
+    lookup = Mock(return_value=('claude-x', ['max', 'high', 'low'], 128000, None))
+    monkeypatch.setattr(screen_effort, 'anthropic_limits', lookup)
 
     for effort in ('low', None):
         args = Namespace(effort=effort, host_relay=False, allow_model_credentials=False)
         screen_effort.check_effort(args, {'t': ENV}, {'claude-x': 'anthropic-tool'})
 
     lookup.assert_called_once()
-    assert screen_runner._anthropic_maximum('claude-x') == ('claude-x', 'max', 128000)
 
 
 @pytest.mark.parametrize('kind', ['anthropic-tool', 'claude-code'])
@@ -227,7 +229,7 @@ def test_a_screen_goes_on_without_an_answer_that_takes_long(
     models = serve(lambda _: waited.append(over.wait(20)))
     monkeypatch.setenv('ANTHROPIC_API_KEY', 'k-123')
     monkeypatch.setenv('ANTHROPIC_BASE_URL', models.url)
-    monkeypatch.setattr(screen_effort, '_LOOK_S', 0.2)
+    monkeypatch.setattr(screen_effort, 'LOOK_S', 0.2)
     args = Namespace(effort='high', host_relay=False, allow_model_credentials=False)
 
     screen_effort.check_effort(args, {'t': ENV}, {'claude-x': kind})

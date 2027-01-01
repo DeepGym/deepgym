@@ -59,6 +59,10 @@ from deepgym.session import Session
 
 _NO_CALL = 'No tool was called. Continue with the tools, or call done when the task is finished.'
 
+_BETWEEN_CALLS = {'anthropic-beta': 'interleaved-thinking-2025-05-14'}
+"""The header with which a model that may think for a number of tokens also does so between its tool
+calls. Adaptive thinking needs none."""
+
 
 class AnthropicToolAgent:
     """Drive Session through its API tools, or its shell, with Anthropic; import the SDK on run.
@@ -66,9 +70,11 @@ class AnthropicToolAgent:
     Args:
         model: Provider model with client tool use.
         prices: Explicit model-specific rates, required for a USD budget.
-        effort: Adaptive-thinking effort; None sends no thinking or effort settings.
+        effort: Effort level, sent with adaptive thinking; None sends neither.
         max_tokens: Output limit per response; defaults to Opus 5.5's maximum so the
             harness never caps the model below what it can produce.
+        thinking_tokens: Takes the place of adaptive thinking for a model without it, such as
+            Claude Haiku 4.5: it may think for so many tokens, from 1,024 to *max_tokens* - 1.
     """
 
     def __init__(
@@ -77,11 +83,13 @@ class AnthropicToolAgent:
         prices: TokenPrices | None = None,
         effort: AnthropicEffort | None = 'max',
         max_tokens: int = ANTHROPIC_MAX_TOKENS,
+        thinking_tokens: int | None = None,
     ) -> None:
         self.model = model
         self.prices = prices
         self.effort = effort
         self.max_tokens = max_tokens
+        self.thinking_tokens = thinking_tokens
 
     def run(
         self, session: Session, initial: Observation, *, task: str, budget: Budget
@@ -115,7 +123,8 @@ class AnthropicToolAgent:
                     model=self.model,
                     max_tokens=self.max_tokens,
                     cache_control={'type': 'ephemeral'},
-                    **anthropic_thinking(self.effort),
+                    **anthropic_thinking(self.effort, self.thinking_tokens),
+                    extra_headers=_BETWEEN_CALLS if self.thinking_tokens else None,
                     system=episode.system,
                     tools=tools,
                     messages=messages,

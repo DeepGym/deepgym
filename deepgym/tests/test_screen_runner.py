@@ -135,7 +135,7 @@ def test_provider_metadata_sets_anthropic_real_ceiling(monkeypatch: pytest.Monke
     constructor = Mock(return_value=client)
     monkeypatch.setattr(anthropic, 'Anthropic', constructor)
     monkeypatch.setenv('ANTHROPIC_WORKSPACE_ID', 'screen-workspace')
-    assert screen_runner._anthropic_maximum('m') == ('resolved-m', 'xhigh', 333333)
+    assert screen_runner.anthropic_limits('m') == ('resolved-m', ['xhigh'], 333333, None)
     assert constructor.call_args.kwargs['default_headers']['anthropic-workspace-id'] == (
         'screen-workspace'
     )
@@ -150,15 +150,15 @@ def test_attempts_that_start_together_look_the_model_up_once(
     together = threading.Barrier(4)
     lookups: list[str] = []
 
-    def look_up(model: str) -> tuple[str, str, int]:
+    def look_up(model: str) -> tuple[str, list[str], int, None]:
         lookups.append(model)
         try:
             together.wait(timeout=0.5)  # returns at once if every attempt looks it up itself
         except threading.BrokenBarrierError:
             together.reset()
-        return 'test', 'max', 333333
+        return 'test', ['max'], 333333, None
 
-    monkeypatch.setattr(screen_runner, '_anthropic_maximum', look_up)
+    monkeypatch.setattr(screen_runner, 'anthropic_limits', look_up)
     runner = screen_runner.make_runner(DeepGym(mode='local'), 'anthropic-completion')
 
     with ThreadPoolExecutor(4) as pool:
@@ -178,7 +178,9 @@ def test_screen_stops_at_the_first_cut_off_api_turn(
     from tests.http_app import app_env
 
     monkeypatch.setenv('DEEPGYM_TRACES_DIR', str(tmp_path))
-    monkeypatch.setattr(screen_runner, '_anthropic_maximum', lambda _: ('test', 'max', 333333))
+    monkeypatch.setattr(
+        screen_runner, 'anthropic_limits', lambda _: ('test', ['max'], 333333, None)
+    )
     sent = anthropic(monkeypatch, stream(text('partial'), stop=stop), stream(use('done', {})))
     runner = screen_runner.make_runner(DeepGym(mode='local'), 'anthropic-tool')
     outcome = runner(

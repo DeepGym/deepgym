@@ -11,9 +11,9 @@ On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there.
 - **A repository with fixed bugs:** `deepgym build ./repo --agent claude --headless`\
   It writes a gym from one real fix, on its own: the bug as the task, the code as it was before, a
   grader, and wrong answers that must fail. That mostly takes 10 to 40 minutes; one build took us 76.
-  Needs Docker running, and Claude Code with an API key or signed in (on Linux its sandbox needs
-  `bubblewrap` and `socat`). Read next: [packages that your code needs][packages], and how to
-  [choose the bug][request].
+  Needs Docker running, or E2B as in "Without Docker" below, and Claude Code with an API key or signed
+  in (on Linux its sandbox needs `bubblewrap` and `socat`). Read next: [packages that your code
+  needs][packages], and how to [choose the bug][request].
 - **Records, rules and past decisions:** `deepgym build ./records --agent claude --headless`\
   Put into the folder the records, such as CSV files, the rules as text, and what people decided, with
   dates. One build makes one task, not one for each decision: usually a function that applies the rules
@@ -38,7 +38,7 @@ On Windows, use [WSL][wsl] with Ubuntu, and follow the steps for Linux there.
 `./my_gym` stands for the folder that the build names at its end.
 
 1. **Build it:** `deepgym build ./repo --agent claude --headless`\
-   Needs Claude Code or Codex, and Docker.
+   Needs Claude Code or Codex, and Docker, or E2B as in "Without Docker" below.
 2. **Write wrong answers into `./mine`, before you open `verifier.py` or `controls/`.**\
    Needs only the gym's `task.md` and `repo/`. The next paragraph says how. Or let Claude Code write
    them in ten minutes to an hour, and QA does step 3 with them:
@@ -62,10 +62,12 @@ longer see what it misses, and the checks of a build do not find every hole. If 
 marks, repair `verifier.py` and repeat step 3 ([more on such answers][answers]), or
 [let an agent repair it][repair].
 
-**Without Docker,** step 1 takes `--mode local --unsafe-local-qa`, step 4 `--mode local --allow-local-exec`,
-and each `qa` goes without `--mode docker`. The grader then runs on your own machine as you, so read
-`verifier.py` once your answers are written, and before your first `qa`. A gym whose solver works in a
-shell needs a sandbox for step 4, such as `--mode e2b`.
+**Without Docker,** let the gym run in E2B's sandboxes: `pip install 'deepgym[e2b]'`, set `E2B_API_KEY`,
+and give each of these commands `--mode e2b` in place of `--mode docker`, the build too. E2B then gets
+the gym's files. Or run it on your own machine: step 1 takes `--mode local --unsafe-local-qa`, step 4
+`--mode local --allow-local-exec`, and each `qa` goes without `--mode`. The grader then runs as you, and
+already during the build, before you have read it. So do that only with a repository or records that you
+trust. A gym whose solver works in a shell still needs a sandbox for step 4.
 
 **You build with the Claude Code or Codex that you already have** (`--agent codex`), and step 4 measures
 with that Claude Code too: it gives its one answer without tools, or works in the gym's sandbox

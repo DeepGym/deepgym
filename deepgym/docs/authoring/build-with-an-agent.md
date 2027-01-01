@@ -14,7 +14,8 @@ deepgym build ./repo --agent claude
 deepgym build ./workflow-export --agent codex --headless --out ./workflow-build
 ```
 
-Without Docker, the grader that the agent writes runs on your own machine, as you:
+Without Docker, let the gym run at [E2B](../sandboxes.md) with `--mode e2b`, or on your own machine. There
+the grader that the agent writes runs as you:
 
 ```sh
 deepgym build ./repo --agent claude --mode local --unsafe-local-qa

@@ -147,9 +147,10 @@ With a login, or an alias such as `opus`, Claude Code takes the next lower one. 
 request, and no attempt gets a verdict. If an OpenAI model has no effort levels at all, the screen
 ends at the first refusal and leaves no report: start it again without `--effort`.
 
-Screening gives the agent no turn, time, cost or session step budget. Provider output
-ceilings, task grading deadlines and sandbox lifetimes still apply. The SDKs retain their
-existing four transport retries.
+Screening gives the agent no turn, time, cost or session step budget. If a gym sets `max_steps`, a
+screen ignores it: an attempt can take more steps than the gym allows. Provider output ceilings, task
+grading deadlines, the time limit that a Harbor task sets for its agent and sandbox lifetimes still
+apply. The SDKs retain their existing four transport retries.
 The CLI supervisor's 256 MiB transcript limit ends an oversized capture with
 `output_limit`. The attempt earns zero and records `truncated: true`.
 Each attempt has its own trace. The task fingerprint covers the effective environment

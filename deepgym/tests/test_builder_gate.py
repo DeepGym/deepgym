@@ -1,12 +1,18 @@
 """Exercise evidence specific to the agent authoring gate using local QA controls."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
 
 from deepgym.core import DeepGym
-from deepgym.factory.builder_gate import _persist, gate_build, open_directory
+from deepgym.factory.builder_gate import (
+    _persist,
+    gate_build,
+    open_directory,
+    open_regular_file,
+)
 from deepgym.factory.scaffold import scaffold
 from deepgym.qa import QACheck, run_qa
 from deepgym.qa.agents import do_everything
@@ -188,6 +194,18 @@ def test_baseline_install_refuses_linked_parent(tmp_path: Path) -> None:
     with open_directory(gym) as folder, pytest.raises(OSError):
         _persist(folder, 'baseline\n')
     assert list(destination.iterdir()) == []
+
+
+def test_a_folder_in_place_of_a_file_is_refused_and_stays_not_open(tmp_path: Path) -> None:
+    (tmp_path / 'answer.json').mkdir()
+    with open_directory(tmp_path) as parent:
+        files = len(os.listdir('/dev/fd'))
+        with (
+            pytest.raises(IsADirectoryError, match='answer.json'),
+            open_regular_file('answer.json', parent),
+        ):
+            pytest.fail('It was opened')
+        assert len(os.listdir('/dev/fd')) == files
 
 
 def test_builder_requires_independent_python_mutations(

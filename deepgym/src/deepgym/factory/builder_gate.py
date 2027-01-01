@@ -157,7 +157,7 @@ def open_regular_file(name: str, parent: int, *, writable: bool = False) -> Iter
     """
     access, mode = (os.O_RDWR, 'r+b') if writable else (os.O_RDONLY, 'rb')
     flags = access | os.O_NOFOLLOW | os.O_NONBLOCK
-    with os.fdopen(os.open(name, flags, dir_fd=parent), mode) as file:
+    with open(name, mode, opener=lambda path, _: os.open(path, flags, dir_fd=parent)) as file:
         if not is_single_regular_file(os.fstat(file.fileno())):
             raise ValueError(f'{name} must be a regular file without links to other files')
         yield file

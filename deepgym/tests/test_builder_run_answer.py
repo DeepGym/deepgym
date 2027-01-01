@@ -11,16 +11,17 @@ from unittest.mock import Mock
 
 import pytest
 
-from deepgym.exceptions import TimeoutError
+from deepgym.exceptions import SandboxError, TimeoutError, VerifierError
 from deepgym.factory.builder_preview import preview_channel, request_run
 from deepgym.factory.builder_run import run_answer
 from deepgym.factory.scaffold import Kind, scaffold
 from deepgym.models import RunResult
+from tests.provider_outages import DOWN, SAID, Provider, provider_fixture
 from tests.test_builder_preview import gym
 from tests.test_factory import _cli
 from tests.test_qa_mutants import needs_sandbox
 
-__all__ = ['gym']  # Bound here so pytest finds it.
+__all__ = ['gym', 'provider_fixture']  # Bound here so pytest finds them.
 
 
 @needs_sandbox
@@ -91,6 +92,48 @@ def test_a_verifier_that_hangs_says_so(
         result = request_run(Path(channel), gym, 'x = 1\n')
     assert (result.output, result.error_type) == ('Verifier exceeded 6s', 'timeout')
     assert result.execution_time_ms > 49
+
+
+def test_a_verifier_that_broke_says_so_also_if_the_provider_is_down_then(
+    provider: Provider, tmp_path: Path
+) -> None:
+    provider.gyms['cents'] = [VerifierError('It printed no JSON')]
+    provider.fails, provider.after = DOWN, 1
+
+    result = run_answer(scaffold('cents', 'function', tmp_path), 'x', 'local')
+
+    assert (result.output, result.error_type) == ('It printed no JSON', 'verifier_error')
+
+
+@pytest.mark.parametrize(
+    ('ends', 'outage', 'told'),
+    [
+        (SandboxError('no such image: cents:1'), None, 'no such image: cents:1'),
+        (SandboxError('no such image: cents:1'), DOWN, 'Error: Preview QA could not run ('),
+        (TypeError(SAID), None, 'Error: Preview QA could not run (TypeError)'),
+    ],
+    ids=['no image', 'an outage', 'a bug'],
+)
+def test_what_ends_it_is_told_as_a_check_tells_it(
+    ends: Exception,
+    outage: Exception | None,
+    told: str,
+    provider: Provider,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """What an outage or a bug says stays with the host."""
+    gym = scaffold('cents', 'function', tmp_path / 'envs')
+    provider.gyms['cents'] = [ends] * 99
+    provider.fails = outage
+
+    with preview_channel(tmp_path, 'local', unsafe_local_qa=True) as channel:
+        monkeypatch.setenv('DEEPGYM_BUILD_CHANNEL', channel)
+        for asked in (['run', '--solution', 'x'], ['qa', '--mode', 'local']):
+            assert _cli(*asked, str(gym)) == 2
+            said = ''.join(capsys.readouterr())
+            assert told in said and SAID not in said
 
 
 @pytest.mark.parametrize('how', [[], ['--json']])

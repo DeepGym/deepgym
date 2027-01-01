@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import io
 import os
 import re
 import sys
@@ -18,6 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from deepgym.cli_output import goes_on_unread
 from deepgym.factory import builder_told
 from deepgym.factory.builder_told import Told
 from deepgym.process_groups import runs_here
@@ -303,11 +303,13 @@ def test_who_reads_a_pipe_has_each_line_at_once_and_may_leave(
         sys.stdout.close()
 
 
+@pytest.mark.parametrize('later', [True, False], ids=['later', 'from the start'])
 def test_a_closed_output_costs_no_report_either(
-    clock: Clock, monkeypatch: pytest.MonkeyPatch
+    later: bool, clock: Clock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(sys, 'stdout', io.StringIO())
-    sys.stdout.close()
+    with (tmp_path / 'said').open('w') as closed:
+        pass
+    monkeypatch.setattr(sys, 'stdout', closed if later else None)
 
     _tells(clock, (10, a_report('pass')))
 
@@ -324,15 +326,17 @@ def test_a_terminal_that_somebody_has_stopped_does_not_hold_the_report(
         while os.write(writer, b'\n' * 512):
             pass
     os.set_blocking(writer, True)
+    os.set_blocking(reader, False)
     told = Told(lambda: [clock.lasts(10), a_report('pass')][1], 'e2b')
     asking = threading.Thread(target=told, daemon=True)
-    asking.start()
-    asking.join(WAIT_SECONDS)
-    held = asking.is_alive()
-    os.read(reader, 1 << 20)  # The terminal goes on.
-    asking.join()
+    with goes_on_unread():  # As in the whole command.
+        asking.start()
+        asking.join(WAIT_SECONDS)
+        held = asking.is_alive()
+        os.read(reader, 1 << 20)  # The terminal goes on.
+        asking.join()
 
-    told()
+        told()
 
     lines = re.findall(r'Check (\d) .*(begun|passed)', os.read(reader, 1 << 20).decode())
     assert not held

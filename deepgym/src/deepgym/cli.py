@@ -30,6 +30,7 @@ from deepgym import (
     cli_settle,
 )
 from deepgym.bwrap_help import way_out
+from deepgym.cli_output import say
 from deepgym.error_text import error_text
 from deepgym.exceptions import DeepGymError
 from deepgym.judge import ALLOW_UNSANDBOXED_ENV, local_isolation_kind, unsandboxed_allowed
@@ -1918,7 +1919,7 @@ def _run(handler: Callable[[argparse.Namespace], None], args: argparse.Namespace
         except Exception as exc:
             if cli_interrupt.caused(exc):
                 raise KeyboardInterrupt from exc
-            print(f'Error: {error_text(exc)}', file=sys.stderr)
+            say(f'Error: {error_text(exc)}')
             # Nothing was judged. A 1 says that the gym is bad, but of a server only that it ended.
             sys.exit(1 if handler in (_cmd_console, _cmd_serve) else 2)
     except KeyboardInterrupt:

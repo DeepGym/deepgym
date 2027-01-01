@@ -16,6 +16,7 @@ from contextlib import contextmanager, suppress
 from types import FrameType
 from typing import NoReturn
 
+from deepgym.cli_output import say, write_the_rest
 from deepgym.process_groups import kill_running
 from deepgym.sandboxes import open_now
 from deepgym.worker_pool import WorkerPool, ctrl_c_does, like_ctrl_c, nothing, result_of
@@ -116,7 +117,7 @@ def end() -> NoReturn:
             if not by_python:
                 # It would wait for these threads. What it does at its end is done here instead.
                 atexit._run_exitfuncs()
-            _write_the_rest()
+            write_the_rest()
             if by_python:
                 sys.exit(exit_code())
         except KeyboardInterrupt:
@@ -132,14 +133,9 @@ def say_while(text: str, work: Callable[[], object]) -> None:
     """Do *work* and print *text* on stderr meanwhile, whether anybody reads that or not."""
     with WorkerPool(1) as pool:
         working = pool.submit(work)
-        _say(text)
-        _write_the_rest()
+        say(text)
+        write_the_rest()
         result_of(working)
-
-
-def _say(text: str) -> None:
-    with suppress(OSError, ValueError):  # The same Ctrl-C may have ended who read it.
-        print(text, file=sys.stderr, flush=True)
 
 
 @contextmanager
@@ -172,20 +168,10 @@ def _is_waited_for(thread: threading.Thread) -> bool:
 
 
 def _last_words() -> None:
-    _say('\nEnded at once.')
+    say('\nEnded at once.')
     _name_the_rest()
 
 
 def _name_the_rest() -> None:
     if boxes := open_now.names():
-        _say(f'These sandboxes may still run: {", ".join(boxes)}')
-
-
-def _write_the_rest() -> None:
-    """Write what is printed and still held back. If that fails, it goes nowhere: Python tries again
-    at its end, and then exits with a code of its own."""
-    for stream in filter(None, (sys.stdout, sys.stderr)):
-        try:
-            stream.flush()
-        except OSError:
-            os.dup2(os.open(os.devnull, os.O_WRONLY), stream.fileno())
+        say(f'These sandboxes may still run: {", ".join(boxes)}')

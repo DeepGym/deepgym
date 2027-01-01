@@ -7,12 +7,13 @@ import time
 from pathlib import Path
 
 from deepgym.cli_next_steps import only_controls
-from deepgym.exceptions import IncompatibleTaskError, TimeoutError, VerifierError
+from deepgym.exceptions import IncompatibleTaskError
 from deepgym.factory.builder_gate import name_image, qa_client
 from deepgym.models import REFERENCE_ACTIONS, MultiTurnEnvironment, RunResult
+from deepgym.qa.evidence import SANDBOX_ERRORS, lost_run
+from deepgym.qa.outage import QAClient
 from deepgym.qa.patch_reference import stderr_without_receipts
 from deepgym.registry import load_environment_dir
-from deepgym.sandbox import error_result
 
 
 def run_answer(gym: Path, answer: str, mode: str, image: str | None = None) -> RunResult:
@@ -35,10 +36,13 @@ def run_answer(gym: Path, answer: str, mode: str, image: str | None = None) -> R
         if env.reference_actions is None:  # No control runs without it.
             how = f'First write {own / REFERENCE_ACTIONS}, the episode that must score 1.0. {how}'
         raise IncompatibleTaskError(how)
-    began = time.perf_counter()
+    client, began = QAClient(qa_client(mode)), time.perf_counter()
     try:
-        result = qa_client(mode).run(env, answer)
-    except (VerifierError, TimeoutError) as exc:  # The agent has to see how its verifier broke.
+        result = client.run(env, answer)
+    except Exception as exc:  # The agent has to see what broke, as far as QA tells it.
+        lost = lost_run(exc)
+        if client.stopped and lost.error_type in SANDBOX_ERRORS:
+            raise  # The provider is down. That is not the gym's doing.
         took = (time.perf_counter() - began) * 1000
-        return error_result(exc).model_copy(update={'execution_time_ms': took})
+        return lost.model_copy(update={'execution_time_ms': took})
     return result.model_copy(update={'stderr': stderr_without_receipts(result)})

@@ -90,10 +90,10 @@ def run_cli(
 ) -> subprocess.CompletedProcess[str]:
     """Run *argv* as a new process group and kill that group once the CLI itself exits.
 
-    Each line a headless CLI prints on stdout goes to *on_line* as it arrives. Its stderr is the
-    builder's. A headless Claude Code gets a pipe for it, from which each line goes on as it
-    arrives: at a terminal it says ``ctrl+c to exit now`` while it waits for a command that it
-    left running, and here Ctrl-C ends the whole build.
+    Each line a headless CLI prints on stdout goes to *on_line* as it arrives, and each on stderr
+    to the builder's. It gets a pipe for that one too. With a stderr that nobody reads any more
+    Codex 0.180.0 ends, and at a terminal Claude Code says ``ctrl+c to exit now`` while it waits for
+    a command that it left running: here Ctrl-C ends the whole build.
     *while_running* is entered just before the CLI starts and left once its group is dead,
     while the stop signals below are taken: none of them ends the builder at once in between.
 
@@ -137,7 +137,7 @@ def run_cli(
                 env=env,
                 stdin=subprocess.DEVNULL if headless else None,
                 stdout=subprocess.PIPE if headless else None,
-                stderr=subprocess.PIPE if _CLAUDE_HEADLESS in argv else None,
+                stderr=subprocess.PIPE if headless else None,
                 encoding='utf-8',
                 errors='replace',
                 start_new_session=headless,

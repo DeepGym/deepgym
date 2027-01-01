@@ -216,7 +216,9 @@ after failure.
 Stopping a `--headless` build stops its agent. Ctrl-C, SIGTERM, SIGHUP (a closed terminal) and
 SIGQUIT each kill the CLI's process group and end the command. In a shell, the exit code is 143
 after SIGTERM, 129 after SIGHUP and 130 after the other two. A signal the command was started to
-ignore stays ignored: a build under `nohup` goes on when its terminal closes. SIGKILL gives
+ignore stays ignored: a build under `nohup` goes on when its terminal closes. A headless one also
+goes on when nobody reads its output any more, as after `| head -3`. Then only the lines are lost,
+and [its record](#the-build-record) has the verdict. SIGKILL gives
 the command no chance to stop its CLI, which then works on alone until it is done or you end
 it. An interactive CLI holds the terminal, so Ctrl-C and a quit reach it directly. When you
 close its terminal, or send SIGTERM to the command, the build stops the CLI and removes its

@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from deepgym.cli_output import goes_on_unread
 from deepgym.sandboxes import PROVIDERS
 
 if TYPE_CHECKING:
@@ -69,6 +70,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+@goes_on_unread()
 def run(args: argparse.Namespace) -> None:
     """Run the build, then say its verdict, why, and what to do next.
 

@@ -940,16 +940,21 @@ def test_daytona_sweep_deletes_a_sandbox_daytona_finishes_after_a_failed_create(
     assert sweep_labelled(Empty(), {'deepgym_sandbox': 'y'}, seconds=0, every=0) is None
 
 
+def started(command: str) -> str:
+    """What a session's *command* starts once root's shell is in the work directory."""
+    return command.partition(' && unset OLDPWD || exit\n')[2]
+
+
 def test_session_runs_as_agent_and_joins_netns_only_when_needed() -> None:
     blocked = FakeSandbox(network_blocked=True, answers=[_USERS])
     SandboxBackend(blocked).exec('ls', timeout=5)
-    assert blocked.commands[-1].startswith('/usr/bin/setpriv --reuid=997 --regid=997')
+    assert started(blocked.commands[-1]).startswith('/usr/bin/setpriv --reuid=997 --regid=997')
     assert '--no-new-privs' in blocked.commands[-1]
 
     open_ = FakeSandbox(network_blocked=False, answers=[_USERS])
     SandboxBackend(open_).exec('ls', timeout=5)
     assert any('mount --bind /proc/$pid/ns/net /opt/deepgym-netns' in c for c in open_.commands)
-    assert open_.commands[-1].startswith(_CONTAINED_AGENT_PREFIX)
+    assert started(open_.commands[-1]).startswith(_CONTAINED_AGENT_PREFIX)
 
 
 def test_contained_agent_commands_enter_the_work_directory_as_the_agent() -> None:
@@ -960,7 +965,7 @@ def test_contained_agent_commands_enter_the_work_directory_as_the_agent() -> Non
     backend = SandboxBackend(box)
     backend.exec('ls', timeout=5)
     backend.exec_input('cat', 'data', timeout=5)
-    for command in box.commands[-2:]:
+    for command in (started(box.commands[-2]), box.commands[-1]):
         drop = command.index('/usr/bin/setpriv --reuid=997')
         enter = command.index(' -- /usr/bin/env --chdir=/tmp/deepgym ')
         assert command.index('--mount=/opt/deepgym-staging/agent-processes/mnt') < drop < enter
@@ -1345,7 +1350,8 @@ def test_so_has_the_verifier_of_a_session(tmp_path: Path) -> None:
     box = FakeSandbox(network_blocked=True, answers=[_USERS])
     (mine := tmp_path / 'verifier.py').write_text(guard_crashes(_SAYS_WHAT_IT_HAS))
     SandboxBackend(box).verify(mine.read_text(), timeout=3)
-    command = _verifier_run(box).replace(box.uploads[-1], str(mine))
+    command = _verifier_run(box).replace('/tmp/deepgym', str(tmp_path))
+    command = command.replace(box.uploads[-1], str(mine))
     # Only root can start it as the verifier's own user.
     command, dropped = re.subn(r'/usr/bin/setpriv [^;]*? -- python3', sys.executable, command)
 

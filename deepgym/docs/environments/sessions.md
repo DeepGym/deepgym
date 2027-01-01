@@ -36,7 +36,8 @@ print(result.score, result.has_verdict)
   observation to the next action.
 - Shell actions are `code` (Python), `bash` and `write_file` (`path` relative to the work
   directory), plus `done`. Commands run under bash and report `exit_code` in the
-  observation's metadata.
+  observation's metadata. They start in the work directory. If that is no longer there, a
+  `bash` command runs in an empty one, and its output says so first.
 - The episode ends on `done`, or when an action's output has a line `DONE` (or a JSON
   line with `"done": true`). With `step(action, only_done_ends=True)`, as DeepGym's own agents
   call it, no output ends it. An environment that sets `max_steps` also ends it after that
@@ -192,9 +193,10 @@ so a JSON line on stderr can't replace the verdict; stderr is kept in `RunResult
 
 The final verifier starts in the agent's work directory, so it finds the agent's files by their
 relative paths, as in `Path('notes.txt')`. Let the task ask for files there, not in the home
-folder. In a sandbox, `~` is a folder of the verifier's own, and `DEEPGYM_AGENT_HOME` holds the path
-of the agent's home folder. In local mode that isn't set: `~` is your own home folder there, for the
-agent and for the verifier, and what the agent writes into it stays.
+folder. If the directory is no longer there, the verifier starts in an empty one. In a sandbox, `~`
+is a folder of the verifier's own, and `DEEPGYM_AGENT_HOME` holds the path of the agent's home
+folder. In local mode that isn't set: `~` is your own home folder there, for the agent and for the
+verifier, and what the agent writes into it stays.
 
 Session verifiers that grade the agent's code load it with `load_solution` too, so it runs
 isolated from the verifier: locally in the same sandbox as single runs, and in sandbox

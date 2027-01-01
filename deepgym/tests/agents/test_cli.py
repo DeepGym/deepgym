@@ -985,6 +985,9 @@ class SetupWriterBackend(SandboxBackend):
         self.writer_alive = True
         return ExecResult(0, 'setup writer started')
 
+    def note_folder(self) -> None:
+        """Stand in for a setup that left the work directory there."""
+
     def check_cli(self, request: CliRequest) -> None:
         """Stand in for a sandbox that hosts every CLI run."""
 

@@ -35,7 +35,7 @@ from deepgym.sandboxes import TRUSTED_PATH, ExecResult, SandboxTimeoutError, bui
 from deepgym.sandboxes.docker import DockerContainer
 from deepgym.session import _FREE, SandboxBackend
 from tests.test_harbor import BUILT, HELLO
-from tests.test_sandboxes import _SEALED_NEEDLE, FakeSandbox
+from tests.test_sandboxes import _SEALED_NEEDLE, FakeSandbox, started
 
 _IDS = '997 997 996 996 0 - - /usr/bin/setpriv /usr/bin/nsenter - -cap_0,-cap_1'
 _WORKSPACE = pack_files({'hello.txt': b'hello\n'})
@@ -84,7 +84,7 @@ def test_agent_runs_unprivileged_and_hands_over_only_its_work_directory() -> Non
 
     assert run.workspace == _WORKSPACE and run.workdir == '/app' and not run.timed_out
     script = _index(box, 'bash /opt/deepgym-harbor/agent.sh')
-    assert box.commands[script].startswith(_AS_AGENT)
+    assert started(box.commands[script]).startswith(_AS_AGENT)
     packed = _index(box, '-C /app -czf')
     assert packed > script
     assert box.commands[packed].startswith('/usr/bin/env -i ')
@@ -370,7 +370,7 @@ def test_backend_clears_the_whole_image_env_for_root_commands() -> None:
     assert privileged and all(env == cleared for env in privileged)
     # The agent gets them all, once it is its own user.
     assert box.envs[-1] == cleared
-    as_agent, _, own = box.commands[-1].partition(' -- /usr/bin/env -- ')
+    as_agent, _, own = started(box.commands[-1]).partition(' -- /usr/bin/env -- ')
     assert as_agent.startswith('/usr/bin/setpriv --reuid=')
     assert shlex.split(own) == [
         'LD_PRELOAD=/app/x.so', 'HOME=/home/dgagent', 'PATH=/app/bin:/usr/bin', 'LANG=C',

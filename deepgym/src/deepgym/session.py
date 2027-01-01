@@ -26,7 +26,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol
 from uuid import uuid4
@@ -164,6 +164,10 @@ _STAGING_DIR = '/opt/deepgym-staging'
 _MAX_COMMAND_LINE = 32 << 10
 # Runs the bash command on its stdin as if it were on the command line, with no input of its own.
 _COMMAND_ON_STDIN = '_command=$(/bin/cat) || exit; exec < /dev/null; eval "$_command"'
+# What the agent is told of its work directory, in front of what its next command prints.
+_MADE_AGAIN = '[The working directory %s was no longer there. An empty one is in its place now.]\\n'
+_OPENED_AGAIN = '[The working directory %s was closed. It is open again now.]\\n'
+_NO_FOLDER = 'the working directory is gone, and no empty one can be put in its place'
 # The exit code of a command that was killed.
 _KILLED = 137
 # The most characters that a step gives of what a stopped command had printed: half from its start,
@@ -255,7 +259,8 @@ for n, (path, size) in enumerate(places, 1 - len(places)):
 
 class VerifierUploadError(SandboxError):
     """Raise when the provider fails to take a session verifier's code, or its copy of the
-    agent's final reply, or the sandbox has too little room left to start the verifier.
+    agent's final reply, or the sandbox has no folder or too little room left to start the
+    verifier.
 
     It goes to the verifier's own folder, but on the disk the agent shares, so once the
     agent has acted it may be why (it filled the disk or its inodes): as for any write
@@ -426,6 +431,7 @@ class LocalBackend:
         # By their real paths, wherever TMPDIR leads: the verifier finds itself in the real one,
         # and the local sandbox on Linux has a folder only at the path that it is given.
         self._dir = Path(tempfile.mkdtemp(prefix='deepgym_session_')).resolve()
+        self._remakes_folder = True  # see note_folder
         self._commands: set[subprocess.Popen] = set()  # each with a process that may still run
         # deepgym_solution for verifiers, outside the work directory the agent writes to.
         runtime = Path(tempfile.mkdtemp(prefix='deepgym_runtime_')).resolve()
@@ -436,14 +442,20 @@ class LocalBackend:
         _open_here.add(self)
 
     def exec(self, command: str, timeout: int, env: dict[str, str] | None = None) -> ExecResult:
-        """Run *command* with bash in the temp directory; output is stdout, then stderr.
+        """Run *command* with bash in the temp directory; output is stdout, then stderr. If it can't
+        start there, it fails with exit code 126.
 
         Raises:
             TimeoutError: If the command exceeds *timeout* seconds.
         """
-        if _fits_command_line(command):
-            return _joined(self._run(command, timeout, env))
-        return _joined(self._run(_COMMAND_ON_STDIN, timeout, env, command))
+        try:
+            if note := self._ready_dir():
+                command = f'{_tells(note, self._dir)}\n{command}'
+            if _fits_command_line(command):
+                return _joined(self._run(command, timeout, env))
+            return _joined(self._run(_COMMAND_ON_STDIN, timeout, env, command))
+        except VerifierUploadError as exc:
+            return ExecResult(126, f'Not run: {exc}')
 
     def exec_input(self, command: str, data: str, timeout: float) -> ExecResult:
         """Run *command* as :meth:`exec` does, with *data* on its stdin.
@@ -452,6 +464,30 @@ class LocalBackend:
             TimeoutError: If the command exceeds *timeout* seconds.
         """
         return _joined(self._run(command, timeout, None, data))
+
+    def _ready_dir(self) -> str:
+        """See to it that a process can start in the temp directory, whatever the agent left there,
+        and return the note for the agent on that. What is in a closed folder still counts.
+
+        Raises:
+            VerifierUploadError: If that can't be.
+        """
+        folder = self._dir
+        if not self._remakes_folder:
+            return ''
+        with _entering(folder):
+            if folder.is_dir() and os.access(folder, os.X_OK):
+                return ''
+            if folder.is_dir() and not folder.is_symlink():
+                folder.chmod(0o700)
+                return _OPENED_AGAIN
+            folder.unlink(missing_ok=True)
+            folder.mkdir(0o700)
+        return _MADE_AGAIN
+
+    def note_folder(self) -> None:
+        """Note what the setup left, as :meth:`SandboxBackend.note_folder` does."""
+        self._remakes_folder = os.path.exists(f'{self._dir}/.')  # one that can be entered
 
     def _run(
         self,
@@ -468,12 +504,14 @@ class LocalBackend:
             SandboxTimeoutError: If the command exceeds *timeout* seconds, with what it printed.
             SandboxUnreachableError: If a stop of everything came meanwhile, and it failed or is a
                 verifier.
+            VerifierUploadError: If the temp directory can't be entered.
         """
         proc_env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin', **(env or {})}
         self._forget_ended()  # What was stopped just before, say: this one may run for long.
+        entering = _entering(self._dir) if self._remakes_folder else nullcontext()
         # Own process group, so background children die with the command, the session or
         # this process.
-        with Held(['bash', '-c', command]) as held:
+        with entering, Held(['bash', '-c', command]) as held:
             proc = subprocess.Popen(
                 held.argv,
                 stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
@@ -541,6 +579,7 @@ class LocalBackend:
         Code it loads through ``deepgym_solution`` runs in the local judge's sandbox, which
         reads the runtime and the agent's working directory: the files the agent wrote.
         """
+        self._ready_dir()
         isolation = local_isolation([str(self._runtime.parent), str(self._dir)])
         runtime = {
             'DEEPGYM_ISOLATION': json.dumps(isolation),
@@ -812,6 +851,7 @@ class SandboxBackend:
         self.cli_internet = False
         self.cli_web_search = False
         self.agent_tasks: int | None = None
+        self._remakes_folder = True  # see note_folder
         self.vm_context = vm_user is not None
         self._reserved = reserved
         self._desktop = desktop
@@ -1214,6 +1254,32 @@ class SandboxBackend:
                 f'(unshare, nsenter, mount): {made.output}'
             )
 
+    def _to_workdir(self, joint: str, *, tells: bool) -> tuple[str, str]:
+        """Return the folder that a command of root's starts in, and what goes in front of it, up to
+        the *joint*, to take it to the work directory or end with exit code 126. If the agent left
+        no folder there, its user puts an empty one in the place, and the output *tells* of that
+        first.
+
+        Root itself changes nothing there, as a link of the agent's could lead it elsewhere. Nor
+        does Linux let it enter a folder by such a link in /tmp. That is replaced as a file is: a
+        verifier can't start behind every link.
+        """
+        if not self._remakes_folder:
+            return self._workdir, ''
+        folder, agent = shlex.quote(self._workdir), self._agent_drop
+        told = f' && {_tells(_MADE_AGAIN, self._workdir)}' if tells else ''
+        again = f'{agent} /bin/rm -f {folder}; {agent} /bin/mkdir -p {folder} && cd {folder}{told}'
+        fails = f'echo {shlex.quote(f"Not run: {_NO_FOLDER}")}; (exit 126)'
+        enters = f'{{ cd {folder} || {{ {again}; }}; }} 2>/dev/null || {{ {fails}; }}'
+        return '/', f'{{ {enters}; }} && unset OLDPWD{joint}'
+
+    def note_folder(self) -> None:
+        """Note whether the environment's setup left a work directory that root can enter. If not,
+        that is not the agent's doing. So no empty one is ever put there, and a command or a
+        verifier fails as long as it can't start there."""
+        entered = self.exec_trusted(f'cd {shlex.quote(self._workdir)}', 30)
+        self._remakes_folder = entered.exit_code == 0
+
     def exec(
         self, command: str, timeout: int, env: dict[str, str] | None = None, *, offline: bool = True
     ) -> ExecResult:
@@ -1224,13 +1290,18 @@ class SandboxBackend:
 
         One that can't go on a command line, such as a long one, comes on stdin, from a file that
         only root can read and that is deleted before the command starts. If the sandbox doesn't
-        take that file, as on a full disk, the command fails with exit code 126, as one that can't
-        be started; only a failure of the provider is raised.
+        take that file, as on a full disk, or has no work directory to start in, the command fails
+        with exit code 126, as one that can't be started; only a failure of the provider is raised.
 
         Raises:
             TimeoutError: If the command exceeds *timeout* seconds.
         """
-        prefix = self._offline if offline else ''
+        # If /bin/sh is bash, a command on a line of its own takes the place of root's shell. That
+        # shell would end at the SIGTERM of the time limit, and a command that ignores it would go
+        # on without a SIGKILL.
+        cwd, prefix = self._to_workdir(' || exit\n', tells=True)
+        if offline:
+            prefix += self._offline
         if self.agent_tasks is not None:  # a cap that can't be set runs nothing
             command = f'ulimit -u {self.agent_tasks} || exit 125\n{command}'
         if not _fits_command_line(command):
@@ -1250,7 +1321,7 @@ class SandboxBackend:
         return self._sandbox.exec(
             f'{prefix}{self._as_agent_in_workdir} /usr/bin/env -- {variables} '
             f'bash -c {shlex.quote(command)}',
-            cwd=self._workdir,
+            cwd=cwd,
             env=self._clear,
             timeout=timeout,
         )
@@ -1632,9 +1703,10 @@ class SandboxBackend:
             f'{self._offline}{self._as_verifier} {self.python} -I {script}'
         )
         self._upload_for_verifier('the verifier', code.encode('utf-8'), script)
+        cwd, start = self._to_workdir(' && ', tells=False)
         done = self._sandbox.exec(
             trusted(
-                f'{command}; status=$?; rm -f {script}; exit $status',
+                f'{start}{command}; status=$?; rm -f {script}; exit $status',
                 {
                     'HOME': _VERIFIER_DIR,
                     'DEEPGYM_LIMIT': str(timeout),
@@ -1644,14 +1716,17 @@ class SandboxBackend:
                     **(env or {}),
                 },
             ),
-            cwd=self._workdir,
+            cwd=cwd,
             env=self._clear,
             timeout=timeout + DEADLINE_GRACE_S,
         )
         # No marker: the wrapper stopped before the verifier ran, as when it can't make its
         # temporary file (a root mktemp, see wrap_stderr) on a full disk.
-        if marker not in done.output and (short := self._out_of_room()):
-            raise VerifierUploadError(f'Could not start the verifier: {short}: {done.output}')
+        if marker not in done.output:
+            if _NO_FOLDER in done.output:
+                raise VerifierUploadError(f'Could not start the verifier: {_NO_FOLDER}')
+            if short := self._out_of_room():
+                raise VerifierUploadError(f'Could not start the verifier: {short}: {done.output}')
         return VerifierOutput(done.exit_code, *split_wrapped_output(done.output, marker))
 
     def write_reply(self, content: bytes) -> str:
@@ -2010,6 +2085,10 @@ class Session:
                 lambda content, path: self._backend.write_file(path, content),
                 getattr(self._backend, 'write_together', None),
             )
+            # Windows, and a backend class of the caller's own, may have no such method.
+            note_folder = getattr(self._backend, 'note_folder', lambda: None)
+            if env.root_service_start:
+                note_folder()
             if env.desktop:
                 self._backend.start_desktop()
             output = ''
@@ -2021,6 +2100,8 @@ class Session:
                 output = _checked(
                     'Setup code', self._run_python('_setup.py', env.setup_code, env.setup_timeout)
                 )
+            if env.setup_script or env.setup_code:
+                note_folder()
             self._obs = self._observe(output, done=False)
             return self._obs
 
@@ -3006,6 +3087,11 @@ def _fits_command_line(command: str) -> bool:
     return len(command.encode()) + 52 * command.count("'") <= _MAX_COMMAND_LINE
 
 
+def _tells(note: str, folder: object) -> str:
+    """Shell that prints the *note* for the agent on its work directory, *folder*."""
+    return f'printf {shlex.quote(note)} {shlex.quote(str(folder))}'
+
+
 def _joined(output: VerifierOutput) -> ExecResult:
     """Return a command's *output* as one text: stdout, then stderr."""
     exit_code, stdout, stderr = output
@@ -3148,6 +3234,17 @@ def _never_sent(output: str) -> bool:
 def _reported(executed: ExecutionResult) -> VerifierOutput:
     """Return *executed*, a judged 0, as the verifier would have printed it."""
     return VerifierOutput(executed.exit_code, executed.verifier_result.model_dump_json(), '')
+
+
+@contextmanager
+def _entering(folder: Path) -> Iterator[None]:
+    """Raise a :class:`VerifierUploadError` if *folder* can't be made or entered."""
+    try:
+        yield
+    except OSError as exc:
+        if str(exc.filename) != str(folder):  # bash does not start, say
+            raise
+        raise VerifierUploadError(f'{_NO_FOLDER}: {exc}') from exc
 
 
 @contextmanager

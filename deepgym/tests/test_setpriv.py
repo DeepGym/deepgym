@@ -24,7 +24,7 @@ from deepgym.sandboxes.setpriv import READ_CAPS, drop_to, must_start
 from deepgym.session import _ENTERS, SandboxBackend
 from tests.harbor_folder_support import FOLDER, graded
 from tests.test_harbor_collect import WORKS, hooks, left
-from tests.test_sandboxes import _DAYTONA_USERS, _USERS, FakeSandbox, _verifier_run
+from tests.test_sandboxes import _DAYTONA_USERS, _USERS, FakeSandbox, _verifier_run, started
 
 KERNEL = '/proc/sys/kernel/cap_last_cap'
 STARTS = ImagePython().start('agent')
@@ -147,7 +147,7 @@ def test_the_setup_starts_a_program_as_agent_and_verifier_before_the_agent_does(
     assert (first, second) == ('agent', 'verifier')
     agent, verifier = agent.removesuffix(STARTS), verifier.removesuffix(STARTS)
     commands = agent
-    if blocked:  # The provider starts the agent in its folder.
+    if blocked:  # It starts in its folder, where the shell of root is.
         assert enters == []
     else:  # Each of its commands enters the folder by the path, and can find another python3.
         [(user, command)], (last, inside) = enters, found[-1]
@@ -157,7 +157,7 @@ def test_the_setup_starts_a_program_as_agent_and_verifier_before_the_agent_does(
         assert commands == f'{agent}/usr/bin/env --chdir=/tmp/deepgym '
     # All that a run starts is started in a way that was tried.
     backend.exec('true', 5)
-    assert box.commands[-1].startswith(f'{commands}/usr/bin/env -- ')
+    assert started(box.commands[-1]).startswith(f'{commands}/usr/bin/env -- ')
     backend.exec_input('python3 -I runner.py', '{}', 5)
     assert shlex.split(box.commands[-1])[-1].startswith(f'{commands}python3 -I runner.py ')
     backend.write_file('answer.txt', b'yes')

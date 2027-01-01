@@ -78,6 +78,15 @@ def exit_code() -> int:
     return 128 + (_stopped[0] if _stopped else signal.SIGINT)
 
 
+def _exit() -> NoReturn:
+    """End this process at once, after SIGTERM or a hangup by that signal, as if nothing had taken
+    it. systemd would take the exit code of a server that it stops for a failure."""
+    if exit_code() != 130:
+        signal.signal(_stopped[0], signal.SIG_DFL)
+        os.kill(os.getpid(), _stopped[0])  # Not on the first process of a container.
+    os._exit(exit_code())
+
+
 def caused(error: BaseException) -> bool:
     """Whether *error* is a Ctrl-C or came after one, as that of a print whose reader it ended."""
     cause: BaseException | None = error
@@ -103,11 +112,12 @@ def end() -> NoReturn:
                 say_while(f'\nInterrupted.{deletes}', open_now.delete_all)
                 alone = _threads_end()
             _name_the_rest()
-            if not alone:
-                # Python would wait for these threads. What it does at its end is done here instead.
+            by_python = alone and exit_code() == 130
+            if not by_python:
+                # It would wait for these threads. What it does at its end is done here instead.
                 atexit._run_exitfuncs()
             _write_the_rest()
-            if alone:
+            if by_python:
                 sys.exit(exit_code())
         except KeyboardInterrupt:
             # In a thread, since they wait if nobody reads on. This process does not.
@@ -115,7 +125,7 @@ def end() -> NoReturn:
             with suppress(KeyboardInterrupt):
                 words.start()
                 words.join(_OWN_S)
-        os._exit(exit_code())
+        _exit()
 
 
 def say_while(text: str, work: Callable[[], object]) -> None:

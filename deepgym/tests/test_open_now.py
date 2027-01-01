@@ -189,10 +189,11 @@ def docker(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
 
     def run(argv: list[str], **_: object) -> subprocess.CompletedProcess:
         says['asked'].append(argv[1])
+        assert len(says['asked']) < 50  # It ends in the same way however often it is run again.
         ends = says.get(argv[1], 0)
         if isinstance(ends, type):
             raise ends
-        return subprocess.CompletedProcess(argv, ends, b'', b'context canceled')
+        return subprocess.CompletedProcess(argv, ends, b'', b'No such image')
 
     monkeypatch.setattr(subprocess, 'run', run)
     return says
@@ -222,7 +223,7 @@ def test_a_start_that_ctrl_c_ends_leaves_no_container(
 
 def test_a_start_that_fails_by_itself_has_none_to_remove(docker: dict[str, object]) -> None:
     docker['run'] = 125
-    with pytest.raises(SandboxError, match='context canceled'):
+    with pytest.raises(SandboxError, match='No such image'):
         DockerContainer('image')
     assert docker['asked'] == ['run']
 

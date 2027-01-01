@@ -30,9 +30,16 @@ from deepgym.exceptions import (
     SandboxError,
     SandboxUnreachableError,
 )
-from deepgym.process_groups import CUT_OFF_EXITS
+from deepgym.process_groups import (
+    CUT_OFF_EXITS,
+    INTERRUPTED,
+    looks_cut_off,
+    was_stopped,
+    watcher_if_any,
+)
 from deepgym.sandboxes import open_now
 from deepgym.sandboxes.protocol import (
+    STDERR_MARK,
     TIMEOUT_EXIT_CODES,
     TRUSTED_PATH,
     ExecResult,
@@ -163,7 +170,7 @@ class CliContainer:
         except KeyboardInterrupt:
             self._delete_cut_off()
             raise
-        if started.returncode in CUT_OFF_EXITS:
+        if looks_cut_off(started.returncode, started.stderr.decode('utf-8', 'replace')):
             self._delete_cut_off()
         return started
 
@@ -239,7 +246,7 @@ class CliContainer:
             SandboxTimeoutError: If the command outruns *timeout* seconds.
             SandboxDiedError: If the container stopped during the command.
             SandboxUnreachableError: If the CLI gave no answer or the exec failed, and the
-                daemon can't list containers.
+                daemon can't list containers. Or if a stop of everything has ended the CLI.
         """
         argv = ['exec']
         if cwd:
@@ -248,9 +255,11 @@ class CliContainer:
         if timeout:
             argv += ['/usr/bin/timeout', '--kill-after=2', str(timeout)]
         argv += ['/bin/sh', '-c', command]
+        mark = re.search(rf'{STDERR_MARK}\w+', command)
+        last = mark[0].encode() if mark else b''
         start = time.monotonic()
         try:
-            done = self._cli(*argv, timeout=(timeout or 3600) + 15)
+            done = self._cli(*argv, timeout=(timeout or 3600) + 15, last=last)
         except subprocess.TimeoutExpired as exc:
             printed = ((exc.stdout or b'') + (exc.stderr or b'')).decode('utf-8', 'replace')
             if self._gone():
@@ -344,6 +353,7 @@ class CliContainer:
 
         Raises:
             SandboxDiedError: If the container has stopped.
+            SandboxUnreachableError: If a stop of everything has ended the CLI.
             SandboxError: If the write fails any other way.
         """
         # Empty content goes without stdin: an exec --interactive handed no input at all can
@@ -378,6 +388,7 @@ class CliContainer:
             self.remove(self.id)
         except SandboxError as exc:
             if _BEING_REMOVED in str(exc):  # After Ctrl-C its run and the pool both ask for it.
+                open_now.discard(self)
                 return True
             with contextlib.suppress(SandboxError):
                 if all(box.id != self.id for box in self.running()):
@@ -431,11 +442,26 @@ class CliContainer:
         input: bytes | None = None,
         timeout: float,
         interruptible: bool = False,
+        last: bytes = b'',
     ) -> subprocess.CompletedProcess:
         """Run the CLI. A terminal's Ctrl-C goes to every program of a command, but to this one only
         if it is *interruptible*: one that may pull an image for minutes is. What grades an answer
-        is not, or its end would count as the answer's doing."""
+        is not, or its end would count as the answer's doing.
+
+        A stop of everything ends it all the same, and Docker's can exit with 0 then and say
+        nothing. So *last* is what a command in the container prints at its end: one that did was
+        not cut off. One that was may have done something already, so that is an error. Anything
+        else is run again, and so is a command in the container if a Ctrl-C came before the CLI had
+        a session of its own.
+
+        Raises:
+            SandboxUnreachableError: If a stop of everything has cut off a command in the container.
+            SandboxError: If the CLI is missing.
+        """
+        in_box = args[0] == 'exec'
+        ends = (-signal.SIGINT,) if in_box else CUT_OFF_EXITS
         while True:
+            witness = None if interruptible else watcher_if_any()
             try:
                 done = subprocess.run(
                     [cls.cli, *args],
@@ -447,6 +473,15 @@ class CliContainer:
                 )
             except FileNotFoundError as exc:
                 raise SandboxError(f'{cls.cli} CLI not found') from exc
-            if interruptible or done.returncode != -signal.SIGINT:
+            if done.returncode in ends and not interruptible:
+                continue
+            if done.returncode:
+                cut_off = looks_cut_off(done.returncode, done.stderr.decode('utf-8', 'replace'))
+            elif last and last in done.stdout:
                 return done
-            # The Ctrl-C came before it had a session of its own, so it has not done anything yet.
+            else:
+                cut_off = bool(last)
+            if not witness or not was_stopped(witness, wait=cut_off):
+                return done
+            if in_box:
+                raise SandboxUnreachableError(INTERRUPTED)

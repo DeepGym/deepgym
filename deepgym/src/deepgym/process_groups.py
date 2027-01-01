@@ -13,6 +13,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from contextvars import ContextVar
 from pathlib import Path
@@ -26,6 +27,14 @@ INTERRUPTED_EXITS = (-signal.SIGINT, EXIT_INTERRUPTED)
 CUT_OFF_EXITS = tuple(code for stop in (1, 2, 15) for code in (-stop, 128 + stop))
 """The same for each of SIGHUP, SIGINT and SIGTERM. A terminal that closes, or whoever ends a
 command, can send its signal to every program of it, as Ctrl-C does."""
+
+INTERRUPTED = 'The command was interrupted'
+"""Why a run that such a stop has cut off has no verdict."""
+_CUT_OFF_WORDS = ('KeyboardInterrupt', 'context canceled')
+"""What Python and Docker's CLI print if a signal ends them. Their exit code can then be 1."""
+STOP_SHOWS_S = 1
+"""How long after the first program that a stop of everything ends the watcher may still run. The
+signals go out one by one, and a script that sends them takes its time."""
 
 _RUNTIME = Path(__file__).with_name('solution_runtime.py')
 _lock = lock_over_forks()
@@ -122,6 +131,21 @@ def watch_group(group: int) -> None:
     Raises:
         OSError: If the watcher can't be started or told.
     """
+    told = f'{group}\n'.encode()
+    with _lock:
+        try:
+            watcher().stdin.write(told)
+        except BrokenPipeError:  # A stop has ended it just now.
+            _watcher.wait()
+            watcher().stdin.write(told)
+
+
+def watcher() -> subprocess.Popen:
+    """The watcher of this process (see :func:`watch_group`), started if none runs.
+
+    Raises:
+        OSError: If it can't be started.
+    """
     global _watcher
     with _lock:
         # A watcher that died is started again. In a forked child poll() reads the parent's
@@ -129,6 +153,7 @@ def watch_group(group: int) -> None:
         if _watcher is None or _watcher.poll() is not None:
             _watcher = subprocess.Popen(
                 [sys.executable, '-I', '-B', str(_RUNTIME), '--watch'],
+                bufsize=0,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -137,8 +162,48 @@ def watch_group(group: int) -> None:
                 env={'DEEPGYM_ISOLATION': '{"kind": "none"}'},
                 start_new_session=True,
             )
-        _watcher.stdin.write(f'{group}\n'.encode())
-        _watcher.stdin.flush()
+        return _watcher
+
+
+def watcher_if_any() -> subprocess.Popen | None:
+    """The :func:`watcher`, or None where none can run. A container works there all the same."""
+    # A frozen program is its own sys.executable, and would do all its work once more.
+    if sys.platform == 'win32' or getattr(sys, 'frozen', False) or not sys.executable:
+        return None
+    with contextlib.suppress(OSError):
+        return watcher()
+    return None
+
+
+def looks_cut_off(code: int, stderr: str) -> bool:
+    """Whether a signal may have ended the program that exited with *code* and printed *stderr*."""
+    return code in CUT_OFF_EXITS or any(words in stderr for words in _CUT_OFF_WORDS)
+
+
+def was_stopped(witness: subprocess.Popen, *, wait: bool) -> bool:
+    """Whether a stop of everything came since *witness* was this process's :func:`watcher`, as
+    ``systemctl stop`` sends its signal to each process of a service. What such a stop ends looks
+    as if an answer had ended it, but no answer in a sandbox reaches the watcher.
+
+    With *wait*, which is for a program that :func:`looks_cut_off`, the watcher's end may still
+    come."""
+    until = time.monotonic() + (STOP_SHOWS_S if wait or _has_a_signal(witness) else 0)
+    while True:
+        with _lock:  # If two threads ask at once, Popen tells one that the watcher still runs.
+            code = witness.poll()
+        if code is not None or time.monotonic() >= until:
+            return code in CUT_OFF_EXITS
+        time.sleep(0.01)
+
+
+def _has_a_signal(process: subprocess.Popen) -> bool:
+    """Whether a signal is on its way to *process*, or has just ended it. Linux says so, and takes
+    longer over the end of a Python than over that of Docker's CLI."""
+    with contextlib.suppress(OSError):
+        for line in Path(f'/proc/{process.pid}/status').read_text().splitlines():
+            if line.startswith('ShdPnd:'):
+                return int(line.split()[1], 16) != 0
+    return False
 
 
 class Held:
@@ -148,9 +213,15 @@ class Held:
     call :meth:`release` with the pid. A host killed in between, or one that leaves the
     ``with`` block without releasing it, leaves nothing running: the held process reads end
     of file and exits before the command starts.
+
+    :attr:`watcher` is the :func:`watcher` of before the start, for :func:`was_stopped`.
+
+    Raises:
+        OSError: If no watcher runs and none can be started.
     """
 
     def __init__(self, argv: Sequence[str]) -> None:
+        self.watcher = watcher()
         self._go, self._release = os.pipe()
         self._ends = [self._go, self._release]
         self.pass_fds = (self._go,)

@@ -89,6 +89,8 @@ agent's work directory.
   printed before crashing is never kept. One case is left out, but not in a session: if the
   source of a [verifier](../authoring/verifiers.md#verifier-shapes) shows that it can't give
   a result, the run has no verdict (`verifier_error`).
+- If DeepGym itself is stopped, a run that this cuts off has no verdict at any point. `systemctl
+  stop` sends its signal to the judges on this machine too, and that is not the policy's doing.
 - A provider or network failure has no verdict at any point, except some on a desktop
   once the agent's first action is sent and under a Windows capture once it has acted
   (see below), one while a session's final verifier or the agent's reply is uploaded to a

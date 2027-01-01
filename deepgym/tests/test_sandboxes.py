@@ -8,6 +8,7 @@ import base64
 import contextlib
 import gc
 import importlib
+import itertools
 import json
 import os
 import re
@@ -213,7 +214,7 @@ def test_cli_timeout_exit_becomes_timeout_error(monkeypatch: pytest.MonkeyPatch)
 
     monkeypatch.setattr(subprocess, 'run', fake_run)
     box = DockerContainer(image='img')
-    clock = iter([0.0, 10.0])
+    clock = itertools.chain([0.0], itertools.repeat(10.0))
     monkeypatch.setattr('deepgym.sandboxes.cli.time.monotonic', lambda: next(clock))
     with pytest.raises(SandboxTimeoutError):
         box.exec('sleep 99', timeout=5)

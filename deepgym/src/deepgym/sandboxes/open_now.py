@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, suppress
 
 from deepgym.exceptions import SandboxError
-from deepgym.process_groups import Runs, runs_here
+from deepgym.process_groups import INTERRUPTED, Runs, runs_here
 from deepgym.sandboxes.protocol import Sandbox
 from deepgym.solution_runtime import lock_over_forks
 from deepgym.worker_pool import LOOKS_UP_S
@@ -126,7 +126,7 @@ def check_not_interrupted() -> None:
     """
     runs = runs_here.get()
     if _refused or (runs is not None and runs.cut_off):
-        raise SandboxError('The command was interrupted')
+        raise SandboxError(INTERRUPTED)
 
 
 def end(runs: Runs) -> None:

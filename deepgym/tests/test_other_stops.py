@@ -20,7 +20,8 @@ import pytest
 from deepgym.factory.scaffold import scaffold
 from tests.test_ctrl_c import _LONG_S, _running, _runs, _until
 
-_EXITS = {'SIGHUP': 129, 'SIGINT': 130, 'SIGTERM': 143}
+_EXITS = {'SIGHUP': -1, 'SIGINT': 130, 'SIGTERM': -15}
+"""A shell shows the first and the last as 129 and 143."""
 # A command whose sandboxes take argv[1] seconds to delete, and whose judges never end.
 _COMMAND = f"""
 import os, sys
@@ -126,7 +127,7 @@ def test_a_terminal_that_closes_leaves_none_either(tmp_path: Path) -> None:
         os.close(terminal)
         process.wait(_LONG_S)
 
-    assert process.returncode == 129 and not [*tmp_path.glob('has/*')]
+    assert process.returncode == _EXITS['SIGHUP'] and not [*tmp_path.glob('has/*')]
 
 
 def test_a_terminal_works_as_before_once_the_agent_in_it_is_ended(tmp_path: Path) -> None:
@@ -145,7 +146,8 @@ def test_a_terminal_works_as_before_once_the_agent_in_it_is_ended(tmp_path: Path
         process.send_signal(signal.SIGTERM)
         _until(ends)
 
-    assert process.returncode == 143 and not _runs(int((tmp_path / 'agent').read_text()))
+    assert process.returncode == _EXITS['SIGTERM']
+    assert not _runs(int((tmp_path / 'agent').read_text()))
     assert termios.tcgetattr(terminal) == before
     os.close(terminal)
     os.close(its_end)
@@ -211,4 +213,4 @@ with cli_interrupt.stops_are_ctrl_c():
     with _running(tmp_path, program) as process:
         said = process.communicate(timeout=_LONG_S)[0]
 
-    assert (process.returncode, said) == (129, 'all is deleted True\n')
+    assert (process.returncode, said) == (_EXITS['SIGHUP'], 'all is deleted True\n')

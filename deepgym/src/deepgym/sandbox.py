@@ -15,6 +15,7 @@ import logging
 import re
 import shlex
 import subprocess
+import time
 from uuid import uuid4
 
 from deepgym.answer_clock import answer_graded, answer_next
@@ -24,6 +25,7 @@ from deepgym.exceptions import (
     PolicyProviderError,
     ProviderUnavailableError,
     SandboxError,
+    SandboxUnreachableError,
     SandboxUnresponsiveError,
     TimeoutError,
     VerifierError,
@@ -40,10 +42,18 @@ from deepgym.judge import (
     sandbox_uploads,
 )
 from deepgym.models import RunResult, VerifierResult, checked_score
-from deepgym.process_groups import Held, kill_group_of
+from deepgym.process_groups import (
+    INTERRUPTED,
+    STOP_SHOWS_S,
+    Held,
+    kill_group_of,
+    looks_cut_off,
+    was_stopped,
+)
 from deepgym.process_output import Printed, as_text, async_output_of, output_of
 from deepgym.sandboxes import TRUSTED_PATH, Sandbox, SandboxDiedError, SandboxTimeoutError
 from deepgym.sandboxes.image_steps import setup_failure
+from deepgym.sandboxes.protocol import STDERR_MARK
 from deepgym.verifier_template import NO_VALID_VERDICT
 
 logger = logging.getLogger(__name__)
@@ -214,7 +224,7 @@ def wrap_stderr(command: str) -> tuple[str, str]:
     Returns:
         The wrapped command and its marker, for :func:`split_wrapped_output`.
     """
-    marker = f'deepgym-stderr-{uuid4().hex}'
+    marker = f'{STDERR_MARK}{uuid4().hex}'
     path = f'PATH={TRUSTED_PATH}'
     wrapped = (
         f'err=$({path}; mktemp) && {{ {command} 2>"$err"; rc=$?; printf "\\n%s " {marker}; '
@@ -529,6 +539,28 @@ def own_verdict(stdout: str, mark: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _verdict_here(
+    stdout: str, stderr: str, exit_code: int, mark: str, stopped: bool
+) -> ExecutionResult:
+    """:func:`judge_verdict` for a judge on this machine. If a stop of everything came before it had
+    ended (*stopped*, see :func:`~deepgym.process_groups.was_stopped`), that may have ended what it
+    ran. So only full marks count then.
+
+    Raises:
+        SandboxUnreachableError: If it was *stopped* and gave less.
+        VerifierError: As :func:`judge_verdict` does, if it was not.
+    """
+    try:
+        judged = judge_verdict(stdout, stderr.strip(), exit_code, mark)
+    except VerifierError:
+        if not stopped:
+            raise
+    else:
+        if not stopped or judged.verifier_result.score == 1:
+            return judged
+    raise SandboxUnreachableError(INTERRUPTED)
+
+
 class LocalExecutor:
     """Run verifiers locally, with the solution in a sandboxed subprocess where available.
 
@@ -549,6 +581,7 @@ class LocalExecutor:
         judge announced the solution's start is a judged 0 (see :func:`solution_timeout`).
 
         Raises:
+            SandboxUnreachableError: If a stop of everything has ended the verifier.
             TimeoutError: If the verifier outruns its time budget before the solution starts.
             VerifierError: If the verifier prints no protocol JSON.
         """
@@ -579,14 +612,9 @@ class LocalExecutor:
                     return answer_graded(solution_timeout(job.timeout))
                 raise TimeoutError(f'Local verifier exceeded {job.timeout}s') from exc
             kill_group_of(proc)
-            return answer_graded(
-                judge_verdict(
-                    stdout,
-                    stderr.strip(),
-                    proc.returncode,
-                    job.consulted_mark,
-                )
-            )
+            code = proc.returncode
+            stopped = was_stopped(held.watcher, wait=looks_cut_off(code, stderr))
+            return answer_graded(_verdict_here(stdout, stderr, code, job.consulted_mark, stopped))
 
 
 class AsyncLocalExecutor:
@@ -602,6 +630,7 @@ class AsyncLocalExecutor:
         judge announced the solution's start is a judged 0 (see :func:`solution_timeout`).
 
         Raises:
+            SandboxUnreachableError: If a stop of everything has ended the verifier.
             TimeoutError: If the verifier outruns its time budget before the solution starts.
             VerifierError: If the verifier prints no protocol JSON.
         """
@@ -638,9 +667,8 @@ class AsyncLocalExecutor:
                     return solution_timeout(job.timeout)
                 raise TimeoutError(f'Async local verifier exceeded {job.timeout}s') from exc
             kill_group_of(proc)
-        return judge_verdict(
-            stdout,
-            stderr.strip(),
-            proc.returncode if proc.returncode is not None else -1,
-            job.consulted_mark,
-        )
+        code = proc.returncode if proc.returncode is not None else -1
+        until = time.monotonic() + STOP_SHOWS_S * looks_cut_off(code, stderr)
+        while not (stopped := was_stopped(held.watcher, wait=False)) and time.monotonic() < until:
+            await asyncio.sleep(0.01)
+        return _verdict_here(stdout, stderr, code, job.consulted_mark, stopped)

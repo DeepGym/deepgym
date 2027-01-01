@@ -170,10 +170,10 @@ commands that are running, and `docker rm -f -v ID` ends one. The page Sandboxes
 [DeepGym UI](console.md) does the same for containers that run. A cloud sandbox can run on for up to
 a day and cost money: end it in your provider's own list.
 
-**SIGTERM and closing the terminal end a command in the same way**, with exit code 143 and 129. `kill`
-and `timeout` send SIGTERM, and a second one ends the command at once too. A signal that is ignored
-when the command starts stays ignored, so under `nohup` it goes on after you close the terminal.
-`kill -9` leaves it no time to delete its sandboxes.
+**SIGTERM and closing the terminal end a command in the same way**, with exit code 143 and 129 in a
+shell. `kill` and `timeout` send SIGTERM, and a second one ends the command at once too. A signal that
+is ignored when the command starts stays ignored, so under `nohup` it goes on after you close the
+terminal. `kill -9` leaves it no time to delete its sandboxes.
 
 While Claude Code has your terminal, in a `build` without `--headless`,
 [it gets the Ctrl-C](authoring/build-with-an-agent.md).
@@ -182,6 +182,10 @@ The two servers, `serve` and `console`, run until you stop them. Each of these s
 the runs that are going on, with the same exit codes. Only a request that one of them is working on
 is still answered first, unless you press Ctrl-C again. A server that could not start, for example
 because its port is taken, exits with another number.
+
+`systemctl stop` sends SIGTERM to every process of a service, so also to the judges at work. Their runs
+get no score: `serve` answers 502, and the UI stores them as failed. How to let `serve` finish them
+first is on the page [API server](api-server.md#start-it).
 
 The exit codes hold from DeepGym 0.8.24 on. Before that, a wrong name was a 1 in most commands, and
 `build` had two more codes, 3 and 64. The part on Ctrl-C holds from 0.8.26 on. Before that, some

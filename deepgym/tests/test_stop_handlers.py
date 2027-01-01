@@ -90,11 +90,18 @@ def test_ctrl_c_stays_off_where_it_is_off() -> None:
 
 
 @pytest.mark.parametrize('stop', ['SIGTERM', 'SIGINT'])
-def test_while_the_sandboxes_are_counted_no_other_ends_it(stop: str, tmp_path: Path) -> None:
-    """Nobody has read yet that there are any."""
+@pytest.mark.parametrize('first', [False, True], ids=['', 'as the first process of a container'])
+def test_while_the_sandboxes_are_counted_no_other_ends_it(
+    first: bool, stop: str, tmp_path: Path
+) -> None:
+    """Nobody has read yet that there are any. The first process of a container can't end itself by
+    a signal."""
     program = f"""
-import signal, time
+import os, signal, time
 from deepgym import cli_interrupt
+
+if {first}:
+    os.kill = print
 
 def slowly():
     time.sleep(0.1)
@@ -110,7 +117,7 @@ with cli_interrupt.stops_are_ctrl_c():
     with _running(tmp_path, program) as process:
         said = process.communicate(timeout=_LONG_S)[1]
 
-    assert (process.returncode, said) == (143, '\nInterrupted.\n')
+    assert (process.returncode, said) == (143 if first else -15, '\nInterrupted.\n')
 
 
 def test_a_daemon_holds_the_end_up_no_longer_than_python_does(tmp_path: Path) -> None:

@@ -4116,6 +4116,7 @@ def _watch() -> None:
     groups that are gone; killing an unrelated group would take the system reusing one's
     id within that second.
     """
+    signal.signal(signal.SIGINT, signal.SIG_DFL)  # At once, as other stops end it.
     groups: set[int] = set()
     seen = False
     pending = b''

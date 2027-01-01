@@ -30,6 +30,10 @@ DEEPGYM_API_KEY=your-key DAYTONA_API_KEY=your-key deepgym serve --host 0.0.0.0 -
   fatal rather than a silent fall back. Without a key it runs code on the host, so it needs
   `--allow-local-exec` (or `DEEPGYM_ALLOW_LOCAL_EXEC=true`).
 - `--host` defaults to `127.0.0.1`; bind `0.0.0.0` to serve other machines.
+- **As a systemd service, set `KillMode=mixed` in its unit.** `systemctl stop` then sends SIGTERM to
+  the server alone, and it still answers the requests at work, with their true scores, if
+  `TimeoutStopSec` gives it the time. By default the signal goes to every process of the unit, so
+  also to the judges at work: their runs get no score, and the server answers them with 502.
 - `GET /health` needs no key. Interactive docs are at `/docs` and the OpenAPI schema at
   `/openapi.json`.
 
@@ -90,7 +94,7 @@ answer with one of these:
 |---|---|---|---|
 | 200 with `has_verdict` false | The verifier ended with an error of its own | `error_type` and `output` | No, repair the verifier |
 | 422 with a text in `detail` | The verifier gave no result, or a score outside 0 to 1 | `detail` | No, repair the verifier |
-| 502 | The sandbox failed | `detail` | Yes |
+| 502 | The sandbox failed, or somebody stopped the server | `detail` | Yes |
 | 504 | The verifier did not end in time | `detail` | Once, as the machine may have been busy |
 | 500 | The server itself failed | The server's log. The body can be plain text | Once you have seen the log |
 

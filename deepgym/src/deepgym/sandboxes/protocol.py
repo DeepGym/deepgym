@@ -44,6 +44,10 @@ LIFETIMES_S: Mapping[str, int] = {'e2b': E2B_LIFETIME_S, 'modal': MODAL_LIFETIME
 """The lifetime each provider that sets one asks for, readable without the provider's SDK.
 Apple container, Docker and Daytona set none."""
 
+STDERR_MARK = 'deepgym-stderr-'
+"""How the last line begins of what a command prints whose stderr is told apart (see
+:func:`deepgym.sandbox.wrap_stderr`)."""
+
 TIMEOUT_EXIT_CODES = frozenset({124, 137})
 """Exit codes of coreutils ``timeout``: 124 after SIGTERM, 137 after the follow-up SIGKILL."""
 

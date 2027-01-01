@@ -52,6 +52,7 @@ from deepgym.exceptions import (
     SandboxDiedError,
     SandboxError,
     SandboxExpiredError,
+    SandboxUnreachableError,
     SessionClosedError,
     TimeoutError,
     VerifierError,
@@ -86,7 +87,15 @@ from deepgym.models import (
     checked_score,
     is_verdict,
 )
-from deepgym.process_groups import Held, kill_group, kill_group_of, still_ours
+from deepgym.process_groups import (
+    INTERRUPTED,
+    Held,
+    kill_group,
+    kill_group_of,
+    looks_cut_off,
+    still_ours,
+    was_stopped,
+)
 from deepgym.process_output import output_of
 from deepgym.sandbox import (
     FAILED_AFTER_READING,
@@ -435,6 +444,8 @@ class LocalBackend:
 
         Raises:
             SandboxTimeoutError: If the command exceeds *timeout* seconds, with what it printed.
+            SandboxUnreachableError: If a stop of everything came meanwhile, and it failed or is a
+                verifier.
         """
         proc_env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin', **(env or {})}
         self._forget_ended()  # What was stopped just before, say: this one may run for long.
@@ -468,7 +479,11 @@ class LocalBackend:
                 ) from exc
             finally:
                 self._forget_ended()
-        return VerifierOutput(proc.returncode, stdout, stderr)
+        code = proc.returncode
+        # A verifier can catch the signal, give a 0 and end well.
+        if (code or fds) and was_stopped(held.watcher, wait=looks_cut_off(code, stderr)):
+            raise SandboxUnreachableError(INTERRUPTED)
+        return VerifierOutput(code, stdout, stderr)
 
     def _forget_ended(self) -> None:
         """Drop each command with no process left, since the system can give its number to another

@@ -905,6 +905,9 @@ class MultiTurnEnvironment(WarnsOfUnknownFields):
     """A scripted episode that should score 1.0 (the folder's reference_actions.json), for
     QA. Never serialized, so it reaches neither the agent nor a stored env."""
 
+    _watched: bool = PrivateAttr(default=False)
+    """Whether the final verifier's runtime reports which of the agent's files ran, for QA."""
+
     @model_validator(mode='after')
     def check_desktop_actions(self) -> MultiTurnEnvironment:
         """Reject GUI actions without a desktop, CLI egress without shell actions, and web

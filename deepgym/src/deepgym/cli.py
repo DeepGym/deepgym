@@ -1726,7 +1726,6 @@ def _cause(result) -> str:
 
 def _print_run_result(result, elapsed: float) -> None:
     from deepgym.cli_cases import failed_cases
-    from deepgym.qa.patch_reference import stderr_without_receipts
 
     print(f'\n{"=" * 50}')
     print(f'  Result:  {_verdict(result)}')
@@ -1737,8 +1736,7 @@ def _print_run_result(result, elapsed: float) -> None:
         print(f'\n  Output:\n{_indent(result.output)}')
     if failed := failed_cases(result):
         print(f'\n{failed}')
-    # The hashes there are QA's record of the code that ran.
-    if stderr := stderr_without_receipts(result).strip():
+    if stderr := result.stderr.strip():
         print(f'\n  Stderr:\n{_indent(stderr)}')
 
 

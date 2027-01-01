@@ -18,7 +18,7 @@ import sys
 
 _PER_RUN = {
     f'DEEPGYM_{name}'
-    for name in ('CONSULTED', 'BEGAN', 'DEADLINE', 'FIRST', 'STDOUT', 'STDERR')
+    for name in ('CONSULTED', 'BEGAN', 'DEADLINE', 'FIRST', 'STDOUT', 'STDERR', 'WITNESS')
 }
 _root = Path(__file__).parent.parent
 def relative(value):

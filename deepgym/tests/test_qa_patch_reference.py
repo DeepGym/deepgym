@@ -13,6 +13,7 @@ from deepgym.qa.patch_reference import (
     patch_execution_problem,
     patch_targets,
     reference_execution,
+    watching,
 )
 from deepgym.qa.single_turn import single_turn_checks
 from deepgym.registry import load_environment_dir
@@ -132,7 +133,7 @@ def test_native_script_witness_with_external_patch_application(
     )
     env = load_environment_dir(gym)
     assert isinstance(env, Environment) and env.reference_solution
-    result = local_dg.run(env, env.reference_solution)
+    result = local_dg.run(watching(env), env.reference_solution)
     assert result.has_verdict and result.passed
     assert patch_execution_problem(result, patch_targets(env, env.reference_solution)) is None
 
@@ -181,12 +182,12 @@ def test_direct_fixed_script_and_reverted_mutant_use_their_observed_exit(local_d
         ),
     )
     target = patch_targets(env, fix, target='check.py')
-    positive = local_dg.run(env, fix)
+    positive = local_dg.run(watching(env), fix)
     assert positive.has_verdict and positive.score == 1
     assert not positive.cases and patch_execution_problem(positive, target) is None
     revert = unchanged_patch(fix)
     mutant_target = patch_targets(env, revert, target='check.py')
-    negative = local_dg.run(env, revert)
+    negative = local_dg.run(watching(env), revert)
     assert negative.has_verdict and negative.score == 0 and not negative.cases
     assert negative.metrics == {'tests_exit_code': 1}
     assert patch_execution_problem(negative, mutant_target, mutant=True) is None
@@ -215,7 +216,7 @@ def test_executing_another_fixed_file_cannot_kill_a_targeted_mutant(local_dg: De
     )
     for name in files:
         target = patch_targets(env, patch, target=name)
-        result = local_dg.run(env, patch)
+        result = local_dg.run(watching(env), patch)
         assert result.has_verdict and result.score == 0.5
         reason = patch_execution_problem(result, target, mutant=True)
         assert (reason is None) == (name == 'b.py'), reason
@@ -250,5 +251,5 @@ def test_lazily_imported_patch_is_witnessed_when_the_main_thread_calls_it(
             "return {'score': float(ok), 'passed': ok, 'cases': [{'passed': ok}]}\n"
         ),
     )
-    result = local_dg.run(env, patch)
+    result = local_dg.run(watching(env), patch)
     assert result.passed and patch_execution_problem(result, patch_targets(env, patch)) is None

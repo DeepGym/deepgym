@@ -2708,11 +2708,16 @@ def file_witness_id(name: str, source: bytes) -> str:
     return digest.hexdigest()
 
 
+def _watched() -> bool:
+    """Whether QA has asked which files of the solution run. An ordinary run watches nothing."""
+    return _TOLD.get('DEEPGYM_WITNESS', '0') != '0'
+
+
 def _witness_id(path: str) -> str | None:
     """In a QA run, identify the file at *path* the way QA knows a plain answer.
 
     That is its bytes under the name ``solution.py``, wherever the verifier put it, read
-    before the file runs. QA asks with DEEPGYM_WITNESS: an ordinary run reads nothing here
+    before the file runs. QA asks with DEEPGYM_WITNESS=1: an ordinary run reads nothing here
     and gets None. Nothing watches inside the process of an answer that runs directly, so
     the judge's side reports this identity as a ``call`` once it has seen the file run: a
     script that started, or a loaded module that answered a call or a read.
@@ -2727,6 +2732,16 @@ def _witness_id(path: str) -> str | None:
     return _ask(look)
 
 
+_TOOL = 5
+"""The number by which :class:`_FileCalls` asks ``sys.monitoring``. Python means it for optimizers:
+debuggers, profilers and coverage tools have others, and whoever takes any takes 3 or 4."""
+
+
+def _inner(code: CodeType) -> list[CodeType]:
+    """The functions, classes and comprehensions right in *code*."""
+    return [part for part in code.co_consts if isinstance(part, CodeType)]
+
+
 class _FileCalls:
     """Bind calls to the bytes the isolated Python process actually compiled."""
 
@@ -2734,6 +2749,12 @@ class _FileCalls:
         from importlib.machinery import SourceFileLoader
 
         self._code: dict[int, tuple[CodeType, str]] = {}
+        self._files: set[str] = set()
+        """Those with something in them to call."""
+        self._look: Callable[[], None] | None = None
+        """What :meth:`_hooked` does about a new one."""
+        self._anew = True
+        """Whether :meth:`_monitored` has to look again at each function that it was shown."""
         roots = (root, os.path.realpath(root))
         original = SourceFileLoader.get_code
 
@@ -2750,40 +2771,114 @@ class _FileCalls:
             if name is None:
                 return code
             identity = file_witness_id(name, source)
-            pending = [code]
+            # Only the main script counts as called when its file runs.
+            pending = [code] if path == main_script else _inner(code)
             while pending:
                 obj = pending.pop()
                 # Distinct sources can compile to equal code. Keep the object alive for its ID.
                 self._code[id(obj)] = (obj, identity)
-                pending.extend(c for c in obj.co_consts if isinstance(c, CodeType))
+                self._files.add(identity)
+                pending.extend(_inner(obj))
+            if self._look:
+                self._look()
             return code
 
         # This process only serves one solution. Lazy imports must use the same loader as entry.
         SourceFileLoader.get_code = get_code
 
+    def observe(
+        self, until: Collection[str] = (), known: Collection[str] = ()
+    ) -> contextlib.AbstractContextManager[set[str]]:
+        """Give a set that gets each file of which a function is called meanwhile.
+
+        From Python 3.12 on that costs next to nothing. Before, it only sees this thread, and each
+        call takes longer until every one of *until* (without any, every file that is loaded) is in
+        the set or in *known*. A solution that needs for itself what this looks with gets it, and
+        each of its files that is loaded then counts as called.
+        """
+        monitoring = getattr(sys, 'monitoring', None)
+        if monitoring and monitoring.get_tool(_TOOL) is None:
+            return self._monitored()
+        return self._hooked(until, known)
+
     @contextlib.contextmanager
-    def observe(self, main_script: str | None = None) -> Iterator[set[str]]:
+    def _monitored(self) -> Iterator[set[str]]:
+        """Look at the first call of each function."""
         seen: set[str] = set()
+        monitoring, use_tool_id = sys.monitoring, sys.monitoring.use_tool_id
+        on = monitoring.events
+        events = on.PY_START, on.PY_RESUME, on.PY_THROW
 
-        def observe(frame: FrameType, event: str, arg: Any) -> None:
-            code = frame.f_code
-            if event != 'call' or (record := self._code.get(id(code))) is None:
-                return
-            if code.co_name != '<module>' or (
-                code.co_filename == main_script and frame.f_globals.get('__name__') == '__main__'
-            ):
+        def look(code: CodeType, offset: int, *thrown: BaseException) -> Any:
+            if record := self._code.get(id(code)):
                 seen.add(record[1])
+            return None if thrown else monitoring.DISABLE  # Python refuses that for PY_THROW.
 
-        previous = sys.getprofile()
-        sys.setprofile(observe)
+        def end() -> None:
+            monitoring.use_tool_id = use_tool_id
+            if monitoring.get_tool(_TOOL) == 'deepgym':
+                monitoring.set_events(_TOOL, 0)
+                monitoring.free_tool_id(_TOOL)
+            else:  # The solution has taken it, and may have freed it since.
+                seen.update(self._files)
+
+        def give_way(number: int, name: str) -> None:
+            if number == _TOOL:
+                end()
+                monitoring.restart_events()  # It is shown what was shown here, too.
+            use_tool_id(number, name)
+
+        use_tool_id(_TOOL, 'deepgym')
+        for event in events:
+            monitoring.register_callback(_TOOL, event, look)
+        if self._anew:  # What a call that raised has shown is lost, say.
+            monitoring.restart_events()
+        self._anew = True
+        monitoring.set_events(_TOOL, sum(events))
+        monitoring.use_tool_id = give_way
+        try:
+            yield seen
+            self._anew = False
+        finally:
+            end()
+
+    @contextlib.contextmanager
+    def _hooked(self, until: Collection[str], known: Collection[str]) -> Iterator[set[str]]:
+        """Look at every call of this thread, as long as one may show another file."""
+        seen: set[str] = set()
+        thread, looks = threading.get_ident(), False
+
+        def calls(frame: FrameType, event: str, arg: Any) -> None:
+            record = self._code.get(id(frame.f_code)) if event == 'call' else None
+            if record and record[1] not in seen:
+                seen.add(record[1])
+                look()
+
+        def look() -> None:
+            nonlocal looks
+            here = threading.get_ident() == thread
+            if here and sys.getprofile() in (None, calls):
+                looks = not set(until or self._files).issubset(seen.union(known))
+                sys.setprofile(calls if looks else None)
+            elif here or not looks:
+                # The solution profiles itself, or this thread would call unseen what another loads.
+                seen.update(self._files)
+
+        self._look = look
+        look()
         try:
             yield seen
         finally:
-            sys.setprofile(previous)
+            self._look = None
+            if sys.getprofile() is calls:
+                sys.setprofile(None)
+            elif looks:  # The solution has profiled itself.
+                seen.update(self._files)
 
 
 def _witness_script(root: str, mark: str, argv: list[str]) -> None:
-    """Run the ordinary script entry and report only tracked source code that executed."""
+    """Run the ordinary script entry, and with a *mark* report only tracked source code that
+    executed."""
     import runpy
     from importlib.machinery import SourceFileLoader
     from types import ModuleType
@@ -2795,8 +2890,9 @@ def _witness_script(root: str, mark: str, argv: list[str]) -> None:
     calls = _FileCalls(root, main_script=path)
     sys.argv = argv
     sys.path[0] = os.path.dirname(path)
-    with calls.observe(main_script=path) as seen:
-        try:
+    seen: Collection[str] = ()
+    try:
+        with calls.observe() if mark else contextlib.nullcontext(()) as seen:
             if path.endswith('.py'):
                 loader = SourceFileLoader('__main__', path)
                 main = ModuleType('__main__')
@@ -2806,9 +2902,9 @@ def _witness_script(root: str, mark: str, argv: list[str]) -> None:
                 loader.exec_module(main)
             else:
                 runpy.run_path(path, run_name='__main__')
-        finally:
-            for identity in sorted(seen):
-                os.write(2, f'\n{mark} {identity}\n'.encode())
+    finally:
+        for identity in sorted(seen):
+            os.write(2, f'\n{mark} {identity}\n'.encode())
 
 
 def run_solution(
@@ -2877,7 +2973,7 @@ def _run_solution(
     script = command
     mark = ''
     if nonce and root:
-        mark = os.urandom(16).hex()
+        mark = os.urandom(16).hex() if _watched() else ''
         script = [
             _python(),
             '-B',
@@ -3834,7 +3930,7 @@ class _Runner:
         _clock.started(self._meter)
         _consulted = True
         _announce()
-        load: dict[str, Any] = {'op': 'load', 'first': next(_starts) << 32}
+        load: dict[str, Any] = {'op': 'load', 'first': next(_starts) << 32, 'watch': _watched()}
         if self._nonce:
             # Outside a session QA knows the entry file by its bytes as they are loaded.
             self._vouches = None if _session_workspace() else _witness_id(path)
@@ -4252,7 +4348,8 @@ def _serve(solution_path: str, root: str | None = None) -> None:
             if op == 'load':
                 # -I leaves the module's own directory off the path.
                 if workspace := message.get('workspace'):
-                    calls = _FileCalls(workspace)
+                    compiled = _FileCalls(workspace)  # from the source, never from a .pyc
+                    calls = compiled if message.get('watch') else None
                     patch_targets = set(message.get('patch_targets', ()))
                 if root is None:
                     sys.path.insert(0, os.path.dirname(os.path.abspath(solution_path)))
@@ -4287,7 +4384,7 @@ def _serve(solution_path: str, root: str | None = None) -> None:
                     args, kwargs = decode(message['args']), decode(message['kwargs'])
                     # After all materialized patch files ran, the receipt is complete.
                     if calls is not None and not (patch_targets and patch_targets <= reported):
-                        with calls.observe() as seen:
+                        with calls.observe(patch_targets, reported) as seen:
                             target = target(*args, **kwargs)
                         called_files = sorted(seen - reported)
                         reported.update(seen)

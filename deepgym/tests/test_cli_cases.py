@@ -1,9 +1,8 @@
-"""``deepgym run`` says why an answer failed, and leaves out what only QA reads."""
+"""``deepgym run`` says why an answer failed."""
 
 import contextlib
 import io
 import json
-import re
 import sys
 from pathlib import Path
 from unittest.mock import Mock
@@ -19,7 +18,6 @@ from deepgym.registry import load_environment_dir
 from tests.test_harbor_task_config import task_folder
 from tests.test_qa_mutants import needs_sandbox
 
-_HASHES = re.compile('[0-9a-f]{64}')
 _CUT_IN_QUOTES = f"{'x' * 299} [... 23 characters ...] {'y' * 99}'"
 _CRASH = 'exited 1: Traceback' + 'x' * 479 + '\nKeyError: 3'
 
@@ -139,13 +137,10 @@ def test_a_case_that_did_not_fail_the_run_is_not_named(fields: dict) -> None:
     [('', ''), ('a warning\n', '\n  Stderr:\n    a warning\n')],
     ids=['none', 'some'],
 )
-def test_what_the_grader_printed_is_shown_without_the_record_of_the_code_that_ran(
+def test_what_the_grader_printed_is_shown(
     words: str, shown: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    record = f'\n{"c" * 32} {"d" * 64} call\n'
-    result = _result(stderr=words + 3 * record)
-    result._execution_nonce = 'c' * 32
-    _print_run_result(result, 1.0)
+    _print_run_result(_result(stderr=words), 1.0)
     assert capsys.readouterr().out.endswith('=' * 50 + '\n' + shown)
 
 
@@ -231,9 +226,8 @@ def test_run_tells_a_person_why_and_a_program_everything(
     failed = sum(not case['passed'] for case in result['cases'])
     assert "\n    case_1 ('0.29'): expected 29, got 4\n" in person.out
     assert person.out.endswith(f'\n    ... and {failed - 20} more\n')
-    assert not _HASHES.search(person.out) and 'Stderr' not in person.out
+    assert 'Stderr' not in person.out and result['stderr'] == ''
     assert program.out.startswith('{\n  "score": 0.0,\n')  # For a person who asks for it all.
-    assert _HASHES.search(result['stderr'])  # QA's record stays in the result.
     assert 'Using the folder' in person.out and 'Using the folder' in program.err
 
 

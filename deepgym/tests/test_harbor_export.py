@@ -165,6 +165,7 @@ def test_exported_scripts_are_valid_bash_and_quote_the_judge_environment(
     test_sh = (folder / 'tests' / 'test.sh').read_text()
     given = (folder / 'tests' / 'judge.sh').read_text()
     assert "'SEED=1'\"'\"'; touch /tmp/pwned; echo '\"'\"'$(id)'" in given
+    assert 'DEEPGYM_WITNESS' not in given  # QA never grades an export.
     # A command line is no place for it: all in the container can read that.
     assert 'SEED' not in test_sh and 'bash /tests/judge.sh > ' in test_sh
     assert test_sh.index('chmod -R go-rwx /tests') < test_sh.index('/tests/judge')

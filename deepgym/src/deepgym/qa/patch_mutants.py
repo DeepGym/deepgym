@@ -19,7 +19,7 @@ from deepgym.qa.mutants import (
     run_mutants,
 )
 from deepgym.qa.patch_format import edit_patch, patch_sections
-from deepgym.qa.patch_reference import patch_execution_problem, patch_targets
+from deepgym.qa.patch_reference import patch_execution_problem, patch_targets, watching
 from deepgym.qa.report import MUTANTS_CHECK, QACheck
 from deepgym.solution_runtime import _LINE, apply_patch
 
@@ -44,7 +44,7 @@ def _replay(
 ) -> tuple[list[RunResult], list[set[str]]]:
     targets = [patch_targets(env, answer, path) for path, answer in patches]
     outputs = [answer for _, answer in patches]
-    return run_mutants(env, outputs, runner), targets
+    return run_mutants(watching(env), outputs, runner), targets
 
 
 def patch_mutants(reference: str, files: dict[str, str]) -> PatchMutations:

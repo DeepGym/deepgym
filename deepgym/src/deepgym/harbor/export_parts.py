@@ -236,6 +236,7 @@ def verifier_folder(
     files['tests/judge_setup.sh'] = SANDBOX_SETUP
     del judge_env['DEEPGYM_CONSULTED']  # test.sh generates this at grading time
     del judge_env['DEEPGYM_STRETCH']  # there all goes by the clock
+    del judge_env['DEEPGYM_WITNESS']  # QA grades the environment, not its export
     solver = json.loads(judge_env['DEEPGYM_ISOLATION'])['prefix']
     given = {key: shlex.quote(f'{key}={value}') for key, value in judge_env.items()}
     given['DEEPGYM_ISOLATION'] = _with_caps(given['DEEPGYM_ISOLATION'])

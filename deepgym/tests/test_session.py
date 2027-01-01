@@ -320,7 +320,7 @@ class TestLocalEpisodes:
     def test_final_score_witnesses_the_file_and_bytes_executed(
         self, dg: DeepGym, grade: str
     ) -> None:
-        from deepgym.qa.patch_reference import patch_execution_problem
+        from deepgym.qa.patch_reference import patch_execution_problem, watching
         from deepgym.solution_runtime import file_witness_id
 
         path = 'pkg/answer.py'
@@ -343,7 +343,7 @@ class TestLocalEpisodes:
                 f'{program}\nprint(json.dumps({{"score": 1, "passed": True, **{report!r}}}))'
             ),
         )
-        with dg.session(env) as session:
+        with dg.session(watching(env)) as session:
             session.start()
             session.step(Action(action_type='write_file', path=path, content=source))
             first, second = session.score(), session.score()
@@ -361,7 +361,7 @@ class TestLocalEpisodes:
     def test_calls_identify_the_helper_source_actually_imported(
         self, dg: DeepGym, script: bool
     ) -> None:
-        from deepgym.qa.patch_reference import patch_execution_problem
+        from deepgym.qa.patch_reference import patch_execution_problem, watching
         from deepgym.solution_runtime import file_witness_id
 
         path = 'pkg/helper.py'
@@ -394,12 +394,13 @@ class TestLocalEpisodes:
                 """print('{"score":1,"passed":true,"cases":[{"passed":true}]}')"""
             ),
         )
-        with dg.session(env) as session:
-            session.start()
-            if not script:
-                session.step(Action(action_type='write_file', path=path, content=current))
-            result = session.score()
-        assert result.passed, result
+        for asked in (env, watching(env)):  # An ordinary run reads the same source.
+            with dg.session(asked) as session:
+                session.start()
+                if not script:
+                    session.step(Action(action_type='write_file', path=path, content=current))
+                result = session.score()
+            assert result.passed, result
         assert patch_execution_problem(result, {file_witness_id(path, current.encode())}) is None
         assert patch_execution_problem(result, {file_witness_id(path, old.encode())})
 

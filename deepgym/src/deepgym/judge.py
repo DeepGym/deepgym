@@ -209,6 +209,7 @@ class JudgeJob(BaseModel):
         """Variables telling deepgym_solution how to launch and bound the solution, and the
         verifier's crash guard where the solution is and how to announce consulting it."""
         return {
+            'DEEPGYM_WITNESS': '0',  # QA sets another in env_vars
             **(self.env_vars or {}),
             'DEEPGYM_ISOLATION': json.dumps(isolation),
             'DEEPGYM_RUNTIME': runtime_path,

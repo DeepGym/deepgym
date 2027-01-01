@@ -1,0 +1,3 @@
+### Fixed
+
+- **A right answer could get a 0 for time if your verifier uses `load_files`, grades a patch or grades the folder of a session.** DeepGym then watched every call of a function in the answer, which only `deepgym qa` needs to know. An answer that makes very many small calls, as a recursion does, took 4 to 20 times as long, and so could run into the 10 seconds that a call has. A long loop took no longer. Now an answer is watched only during QA, and from Python 3.12 on that costs it next to nothing. The line of hex digits that each such run left in `RunResult.stderr` is gone too. Export your Harbor tasks again to have this there as well.

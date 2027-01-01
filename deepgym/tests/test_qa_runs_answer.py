@@ -262,7 +262,7 @@ def test_an_answer_run_inside_other_code_is_not_judged(
     assert report.status == 'pass', report.checks
 
 
-@pytest.mark.parametrize('kind', ['function', 'script'])
+@pytest.mark.parametrize('kind', ['function', 'script', 'repo-patch'])
 def test_an_ordinary_run_prints_no_receipt(tmp_path: Path, local_dg: DeepGym, kind: Kind) -> None:
     env = load_environment_dir(scaffold('example', kind, tmp_path))
 

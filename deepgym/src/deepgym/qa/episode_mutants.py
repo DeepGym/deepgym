@@ -13,7 +13,7 @@ from deepgym.qa.evidence import as_evidence
 from deepgym.qa.file_changes import file_changes
 from deepgym.qa.mutants import mutants, mutation_runner
 from deepgym.qa.patch_mutants import ImplementationReplay, mutation_verdict
-from deepgym.qa.patch_reference import reference_execution
+from deepgym.qa.patch_reference import reference_execution, watching
 from deepgym.qa.report import MUTANTS_CHECK, QACheck
 from deepgym.solution_runtime import file_witness_id
 
@@ -196,7 +196,7 @@ def _mutation_check(
         if not changes:
             unknown.append(f'{path}: no supported implementation mutations')
         changed += [(path, change, with_write(env, index, change.source)) for change in changes]
-    played = replay_mutants(env, [altered for _, _, altered in changed], runner)
+    played = replay_mutants(watching(env), [altered for _, _, altered in changed], runner)
     replays = [
         ImplementationReplay(
             f'{path}, {change.description}',

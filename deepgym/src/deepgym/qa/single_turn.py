@@ -19,6 +19,7 @@ from deepgym.qa.patch_reference import (
     patch_targets,
     ran_target,
     reference_execution,
+    watching,
     witnessing,
 )
 from deepgym.qa.reach import place_checks, wrong_place
@@ -83,7 +84,7 @@ def _patch_checks(
     except ValueError as exc:
         execution = QACheck(name='reference_execution', status='fail', details=str(exc))
     else:
-        positives = dg.run_batch(env, answers).results
+        positives = dg.run_batch(watching(env), answers).results
         execution = reference_execution(positives, targets, len(answers))
         if len(positives) != len(answers):
             # An incomplete batch cannot be mapped to its requested replays by position.

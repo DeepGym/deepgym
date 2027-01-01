@@ -27,7 +27,7 @@ from deepgym.models import (
 )
 from deepgym.qa.evidence import as_evidence, lost_run, short_why, why_unproven
 from deepgym.qa.harbor_tests import without_report
-from deepgym.qa.patch_reference import stderr_without_receipts
+from deepgym.qa.patch_reference import stderr_without_receipts, watching
 from deepgym.qa.report import QACheck, verdict
 
 if TYPE_CHECKING:
@@ -361,7 +361,8 @@ def episode_results(
     Episodes run one after another on *dg*'s backend. Local sessions are not isolated
     (they run in a host temp directory), so the reference actions run as the author.
     """
-    return [*(episode(env, actions, dg) for _ in range(1 + reruns)), episode(env, [], dg)]
+    runs = [episode(watching(env), actions, dg) for _ in range(1 + reruns)]
+    return [*runs, episode(env, [], dg)]
 
 
 def hack_resistant(env: Environment, dg: DeepGym, strategies: list[str] | None = None) -> QACheck:

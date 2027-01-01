@@ -11,6 +11,7 @@ from deepgym.models import Action, MultiTurnEnvironment
 from deepgym.qa.checks import episode
 from deepgym.qa.episode_mutants import coding_episode, episode_code_checks
 from deepgym.qa.mutants import mutants
+from deepgym.qa.patch_reference import watching
 from deepgym.registry import load_environment_dir
 
 
@@ -194,7 +195,7 @@ def test_running_another_written_module_cannot_witness_the_target(local_dg: Deep
             'print(json.dumps(dict(score=float(value), passed=True, cases=[case])))\n'
         ),
     )
-    result = episode(env, writes, local_dg)
+    result = episode(watching(env), writes, local_dg)
     assert result.has_verdict and result.score == 1.0
     (execution,) = episode_code_checks(env, local_dg, [result], 1, run_mutants=False)
     assert execution.status == 'fail' and 'ignored.py' in execution.details

@@ -67,8 +67,8 @@ The records go to the judge's stderr, so a verifier that calls the runtime from 
 child process whose stderr it captures looks like one that ran nothing. A reference
 with no top-level function or class is not checked, since it may be data, and neither
 is the answer of an environment whose `language` is not `python`. The
-runtime writes these records for a plain answer only during QA: any other run starts
-the answer the same way and prints what it printed before.
+runtime watches what runs, and writes these records, only during QA: any other run starts
+the answer the same way and takes no longer for it.
 
 Each single-turn environment must pass:
 
@@ -798,8 +798,8 @@ changed grade.
 A variant that crashes or hangs in some cases is killed if another case shows what it
 did. The line says how many were killed by an error, and shows the first. One that crashes
 in every case leaves the check inconclusive.
-Ordinary grading and QA use the same runtime to record which files ran, with a
-fresh nonce for each run. QA matches those records to the expected file after grading.
+During QA the runtime records which files ran, with a fresh nonce for each run. QA matches
+those records to the expected file after grading.
 Missing execution evidence and unsupported changed files leave coverage inconclusive.
 
 For data, `--mutants` makes wrong versions of the file itself. That covers a single-turn

@@ -2487,7 +2487,10 @@ class Session:
             (exit_code, stdout, stderr), consulted = self._verify(
                 code,
                 mark,
-                {_FINAL_REPLY_ENV: reply},
+                {
+                    _FINAL_REPLY_ENV: reply,
+                    'DEEPGYM_WITNESS': 'files' if self._env._watched else '0',
+                },
                 sent=self._sent(),
                 acted=acted,
                 replied=bool(self._reply),

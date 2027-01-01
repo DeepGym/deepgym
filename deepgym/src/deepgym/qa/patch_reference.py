@@ -2,10 +2,13 @@
 a plain answer to the judge runtime that ran it."""
 
 from collections.abc import Sequence
+from typing import TypeVar
 
-from deepgym.models import Environment, RunResult
+from deepgym.models import Environment, MultiTurnEnvironment, RunResult
 from deepgym.qa.report import QACheck
 from deepgym.solution_runtime import apply_patch, file_witness_id
+
+_Env = TypeVar('_Env', Environment, MultiTurnEnvironment)
 
 
 def patch_targets(env: Environment, reference: str, target: str | None = None) -> set[str]:
@@ -26,7 +29,21 @@ def patch_targets(env: Environment, reference: str, target: str | None = None) -
 
 def witnessing(env: Environment) -> Environment:
     """A copy of *env* whose judge runtime reports each run of a plain answer."""
-    return env.model_copy(update={'env_vars': {**(env.env_vars or {}), 'DEEPGYM_WITNESS': '1'}})
+    return _asking(env, '1')
+
+
+def watching(env: _Env) -> _Env:
+    """A copy of *env* whose judge runtime reports each file of a patched tree, or of the agent's
+    folder, of which it ran code."""
+    if isinstance(env, Environment):
+        return _asking(env, 'files')
+    copy = env.model_copy()
+    copy._watched = True
+    return copy
+
+
+def _asking(env: Environment, what: str) -> Environment:
+    return env.model_copy(update={'env_vars': {**(env.env_vars or {}), 'DEEPGYM_WITNESS': what}})
 
 
 def answer_targets(reference: str) -> set[str]:

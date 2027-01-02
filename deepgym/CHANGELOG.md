@@ -2,6 +2,22 @@
 
 Changes not yet released are in [`changelog.d/`](changelog.d/), one file per change.
 
+## 0.8.34 (2027-01-02)
+
+**`deepgym screen` keeps the grade of an agent whose CLI fails after the work is done.**
+
+Claude Code and Codex can end with an error code although the agent had finished and said so. Claude Code does that, for one, if it could not write all of its events because the disk was full. `deepgym screen` then gave the attempt a 0, whatever the verifier had given it. Now the verifier's grade counts. If the CLI fails before the agent has finished, the attempt still gets a 0 with the reason `error`.
+
+**Are your old screens concerned?** Only if you ran `deepgym screen` with Claude Code or Codex in 0.7.0 to 0.8.33, and the report has attempts with the reason `error`. If it has none, there is nothing to do.
+
+| What ran | Releases | What went wrong | How to find it |
+|---|---|---|---|
+| **Claude Code or Codex in `deepgym screen`,** if the CLI ended with an error code after the agent had finished | 0.7.0 to 0.8.33 | The attempt got a 0 with the reason `error`, right work too | Open the traces of the attempts with the reason `error`. An attempt is concerned if its step has an `exit_code` other than 0 and the last of its `events` is a `result` with the subtype `success` and `is_error` false (Claude Code), or a `turn.completed` (Codex) |
+
+**What to do:** Nothing has to run again. The right score of such an attempt is in the `result` of its trace: take that in place of the 0. Jobs in the DeepGym UI and training kept the right score.
+
+**Upgrading from 0.8.33.** There is nothing to change. Approvals stay valid (QA rules version 9), and programs that read traces need no change (schema 1.7).
+
 ## 0.8.33 (2027-01-02)
 
 **Answers run at their own speed, gyms with many files are graded in seconds, and a build ends earlier.**

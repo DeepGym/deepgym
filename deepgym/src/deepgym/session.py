@@ -33,6 +33,7 @@ from uuid import uuid4
 
 from pydantic import JsonValue
 
+from deepgym import full_disk
 from deepgym.answer_clock import answer_next
 from deepgym.cli_runtime import (
     VERSION_SOURCE,
@@ -62,7 +63,7 @@ from deepgym.exceptions import (
 )
 from deepgym.file_listing import LISTING_SCRIPT, FileStat, parse_listing
 from deepgym.hidden_kept import hidden_into
-from deepgym.image_python import ImagePython, new_enough, source_of
+from deepgym.image_python import ImagePython, _standalone, new_enough
 from deepgym.json_reading import read_json, read_json_whole
 from deepgym.judge import (
     DEADLINE_GRACE_S,
@@ -136,7 +137,6 @@ from deepgym.sandboxes.image_variables import (
 )
 from deepgym.sandboxes.setpriv import READ_CAPS, drop_to, must_start
 from deepgym.sandboxes.uploads import File, upload_all
-from deepgym.solution_runtime import MIN_FREE_BYTES, MIN_FREE_INODES
 from deepgym.tools import HttpTool, lost_response, redact, run_command
 from deepgym.verifier_template import guard_crashes
 from deepgym.who_waits import agents_code
@@ -364,6 +364,12 @@ class SessionBackend(Protocol):
     def write_reply(self, content: bytes) -> str:
         """Write the agent's final reply where a verifier can read it and the agent can't
         write, and return the file's path."""
+        ...
+
+    def disk_short(self) -> str | None:
+        """What the agent's own disk has left for a verifier, if that is too little to start a
+        program; an empty text if it has room. None if nobody can say, or if others share the disk,
+        as for a backend class without the method."""
         ...
 
     def stop_agent_processes(self) -> None:
@@ -776,13 +782,6 @@ def _task_limit(lines: Sequence[str]) -> int | None:
     return None
 
 
-def _standalone(helper: str, *args: str) -> str:
-    """Invoke the library file *helper* (relative to this package; stdlib only) standalone
-    with a trusted interpreter inside the sandbox. Isolated (``-I``), so neither the work
-    directory it runs in nor any variable puts a module of the agent's ahead of the stdlib."""
-    return shlex.join(['python3', '-I', '-S', '-c', source_of(helper), *args])
-
-
 def _artifact_command(operation: str, artifacts: _ArtifactPaths, *apart: str) -> str:
     """Invoke the framework's artifact reader with a trusted interpreter inside the sandbox."""
     return _standalone('harbor/artifacts.py', operation, json.dumps(artifacts), *apart)
@@ -822,6 +821,7 @@ class SandboxBackend:
 
     python = 'python3'
     desktop_deadlines = True
+    own_disk = False  # see Sandbox.own_disk
     # The hard limit on processes that setup read (see _READ_TASK_LIMIT); None for none.
     _task_limit: int | None = None
     # Where Harbor's folder for outputs really is: an image may have a link at OUTPUT_DIR.
@@ -858,6 +858,7 @@ class SandboxBackend:
         self.sandbox_id = sandbox.id
         # A sandbox class of the caller's own may be older than the protocol's `lifetime_s`.
         self.sandbox_lifetime_s: int | None = getattr(sandbox, 'lifetime_s', None)
+        self.own_disk = getattr(sandbox, 'own_disk', False)
         self._clear: dict[str, str] = {}
         try:
             try:
@@ -1700,7 +1701,7 @@ class SandboxBackend:
         """
         script = f'{_VERIFIER_DIR}/{uuid4().hex}.py'
         command, marker = wrap_stderr(
-            f'{self._offline}{self._as_verifier} {self.python} -I {script}'
+            f'{self._offline}{self._as_verifier} {self.python} -I {script}', _VERIFIER_DIR
         )
         self._upload_for_verifier('the verifier', code.encode('utf-8'), script)
         cwd, start = self._to_workdir(' && ', tells=False)
@@ -1728,6 +1729,10 @@ class SandboxBackend:
             if short := self._out_of_room():
                 raise VerifierUploadError(f'Could not start the verifier: {short}: {done.output}')
         return VerifierOutput(done.exit_code, *split_wrapped_output(done.output, marker))
+
+    def disk_short(self) -> str | None:
+        """See :meth:`SessionBackend.disk_short`."""
+        return self._left_for('user') if self.own_disk else None
 
     def write_reply(self, content: bytes) -> str:
         """Upload *content* to the verifier's folder, which the agent can't enter, and
@@ -1762,13 +1767,14 @@ class SandboxBackend:
         """What the file systems the verifier writes to have left, as root counts it, for
         each one below the solution runtime's floor (see :mod:`deepgym._room`); empty if
         all have room, or if the sandbox can't say (the failure in hand then stands)."""
-        floors = (str(MIN_FREE_BYTES), str(MIN_FREE_INODES))
-        check = _standalone('_room.py', *floors, '/tmp', _VERIFIER_DIR)
+        return self._left_for('root') or ''
+
+    def _left_for(self, who: Literal['root', 'user']) -> str | None:
         try:
-            measured = self.exec_trusted(check, 30)
+            measured = self.exec_trusted(full_disk.measure(who, _VERIFIER_DIR), 30)
         except Exception:
-            return ''
-        return measured.output.strip() if measured.exit_code == 0 else ''
+            return None
+        return measured.output.strip() if measured.exit_code == 0 else None
 
     def start_desktop(self) -> None:
         """Start the desktop with its session and apps running as the agent, offline.
@@ -1943,6 +1949,7 @@ class Session:
             backend.agent_tasks = AGENT_TASKS if env.stop_agent_before_grading else None
         self._trajectory = Trajectory(step_verified=bool(env.step_verifier_code))
         self._obs: Observation | None = None
+        self._had_room = False  # for a verifier, once the setup was done
         self._step = 0
         self._reached = False  # whether an action of the agent's was applied in the sandbox
         self._done = False
@@ -2103,6 +2110,8 @@ class Session:
             if env.setup_script or env.setup_code:
                 note_folder()
             self._obs = self._observe(output, done=False)
+            if env.final_verifier_code:
+                self._had_room = self._disk_short() == ''
             return self._obs
 
     def step(
@@ -2431,7 +2440,9 @@ class Session:
         :func:`failure_result`); before, it has no verdict. A verifier that finds the disk
         full (``sandbox_full``) is the agent's judged 0 the same way: the agent shares that
         disk and may have filled it. Any other failure to start the agent's code there stays
-        the machine's (``sandbox_error``), with no verdict.
+        the machine's (``sandbox_error``), with no verdict. A verifier that itself fails for lack
+        of space is the agent's judged 0 if the sandbox has a disk of its own (E2B's) that is too
+        full when grading begins and had room after the setup, and the agent sent an action to it.
 
         Every tool write sent may still change the app after its response (a queued job, a
         write whose runner was stopped), so the environment's ``root_tool_settle`` settles
@@ -2479,6 +2490,7 @@ class Session:
             except Exception as exc:
                 return self._failure(exc) if acted else error_result(exc, self.sandbox_id)
         mark = uuid4().hex
+        full = self._disk_short() if self._had_room and self._sent() else None
         try:
             code = self._env.final_verifier_code
             # Always valid UTF-8: a lone surrogate in the model's text is written as '?'.
@@ -2526,8 +2538,21 @@ class Session:
         if consulted and not result.has_verdict and result.error_type != 'sandbox_error':
             detail = VerifierError(f'{result.error_type}: {result.output}')
             return _failed_after_reading(detail, elapsed_ms, self.sandbox_id, stderr)
+        if full and full_disk.crashed_for_space(result):
+            return self._disk_was_full(full, result)
         result._execution_nonce = mark
         return result
+
+    def _disk_short(self) -> str | None:
+        """The backend's :meth:`SessionBackend.disk_short`, if it has one."""
+        measure = getattr(self._backend, 'disk_short', None)
+        return measure() if measure else None
+
+    def _disk_was_full(self, left: str, crashed: RunResult) -> RunResult:
+        """The agent's judged 0 for a verifier that *crashed* for lack of space, on a disk that the
+        agent's actions may have filled, which had that much *left*."""
+        why = full_disk.JUDGED_0.format(left=left, said=crashed.output)
+        return self._failure(SandboxError(why)).model_copy(update={'stderr': crashed.stderr})
 
     def _stamped(self, result: RunResult) -> RunResult:
         """*result*, with the lifetime the provider granted the sandbox, if it sets one, with

@@ -55,6 +55,13 @@ def source_of(script: str) -> str:
     return (Path(__file__).parent / script).read_text(encoding='utf-8')
 
 
+def _standalone(helper: str, *args: str) -> str:
+    """Invoke the library file *helper* (relative to this package; stdlib only) standalone
+    with a trusted interpreter inside the sandbox. Isolated (``-I``), so neither the work
+    directory it runs in nor any variable puts a module of the agent's ahead of the stdlib."""
+    return shlex.join(['python3', '-I', '-S', '-c', source_of(helper), *args])
+
+
 def new_enough(oldest: tuple[int, int]) -> str:
     """The command that fails if the image's python3 is older than *oldest*, and says so."""
     return shlex.join(['python3', '-I', '-S', '-c', _NEW_ENOUGH.format(oldest=oldest)])

@@ -44,6 +44,7 @@ class _Box(FakeSandbox):
 
     def exec(self, command: str, **kwargs: object) -> ExecResult:
         if 'def short_of_room' in command:
+            assert ' root 16777216 256 ' in command  # root starts the verifier
             self.room_checks += 1
             if isinstance(self._room, Exception):
                 raise self._room
@@ -152,7 +153,9 @@ def test_a_long_command_ends_the_session_if_the_sandbox_is_lost(
 
 def _disk(bfree: int, ffree: int, files: int = 1000) -> SimpleNamespace:
     """A statvfs answer: nothing is free to users but root's reserve (bavail 0)."""
-    return SimpleNamespace(f_bfree=bfree, f_bavail=0, f_frsize=4096, f_ffree=ffree, f_files=files)
+    return SimpleNamespace(
+        f_bfree=bfree, f_bavail=0, f_frsize=4096, f_ffree=ffree, f_favail=ffree, f_files=files
+    )
 
 
 @pytest.mark.parametrize(
@@ -169,16 +172,26 @@ def test_root_room_is_measured_as_root(
 ) -> None:
     monkeypatch.setattr(_room, 'os', SimpleNamespace(statvfs=lambda folder: disk))
 
-    found = _room.short_of_room('/tmp', 16 << 20, 256)
+    found = _room.short_of_room('/tmp', 16 << 20, 256, root=True)
 
     assert (found is not None) is short
+
+
+def test_roots_reserve_is_no_room_for_other_users(monkeypatch: pytest.MonkeyPatch) -> None:
+    disk = _disk(bfree=10_000, ffree=500)
+    disk.f_favail = 0
+    monkeypatch.setattr(_room, 'os', SimpleNamespace(statvfs=lambda folder: disk))
+
+    found = _room.short_of_room('/tmp', 16 << 20, 256, root=False)
+
+    assert found == '/tmp: 0 bytes and 0 inodes free'
 
 
 def test_the_check_runs_standalone(tmp_path: os.PathLike) -> None:
     missing = os.path.join(tmp_path, 'missing')
 
     def check(*floors: int) -> subprocess.CompletedProcess[str]:
-        command = _standalone('_room.py', *map(str, floors), missing, str(tmp_path))
+        command = _standalone('_room.py', 'root', *map(str, floors), missing, str(tmp_path))
         return subprocess.run(['sh', '-c', command], capture_output=True, text=True)
 
     assert (check(0, 0).returncode, check(0, 0).stdout) == (0, '')

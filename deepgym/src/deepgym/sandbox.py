@@ -211,7 +211,7 @@ def error_result(exc: BaseException, sandbox_id: str = 'error') -> RunResult:
     return result
 
 
-def wrap_stderr(command: str) -> tuple[str, str]:
+def wrap_stderr(command: str, spare: str = '') -> tuple[str, str]:
     """Wrap *command* so its stderr comes back after its stdout, never mixed into it.
 
     Providers return a command's stdout and stderr as one stream, where a JSON line on
@@ -221,14 +221,23 @@ def wrap_stderr(command: str) -> tuple[str, str]:
     tools come from :data:`~deepgym.sandboxes.TRUSTED_PATH`, so nothing the solution
     plants on the image's PATH runs as root after it; *command* keeps the image's PATH.
     The wrapped command ends with *command*'s exit status, so others may follow it.
+    With *spare*, a folder, the temp file is there when the usual one has no 1 MB left, or in
+    memory (``/dev/shm``) when *spare* has none either. If that has none, it is in the usual one.
 
     Returns:
         The wrapped command and its marker, for :func:`split_wrapped_output`.
     """
     marker = f'{STDERR_MARK}{uuid4().hex}'
     path = f'PATH={TRUSTED_PATH}'
+    make = 'mktemp'
+    if spare:
+        # df says what a user other than root has left, whom the command may run as.
+        left = 'df -Pk "$d" | { read -r _; read -r _ _ _ left _; [ "$left" -ge 1024 ]; }'
+        folders = f'"${{TMPDIR:-/tmp}}" {spare} /dev/shm'
+        make = f'for d in {folders}; do {left} && mktemp -p "$d" && exit; done 2>/dev/null; mktemp'
     wrapped = (
-        f'err=$({path}; mktemp) && {{ {command} 2>"$err"; rc=$?; printf "\\n%s " {marker}; '
+        f'err=$({path}; {make}) && '
+        f'{{ {command} 2>"$err"; rc=$?; printf "\\n%s " {marker}; '
         f'({path}; base64 < "$err" | tr -d "\\n"; rm -f "$err"); (exit $rc); }}'
     )
     return wrapped, marker

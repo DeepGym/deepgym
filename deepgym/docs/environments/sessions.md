@@ -188,6 +188,11 @@ work, so it gives a 0 (`solution_error`). A final verifier
 that can't be put in place or started, or can't start the agent's code, because the disk
 is full (too little space or inodes) is the agent's judged 0 (`policy_sandbox_failure`)
 once the agent has acted, since the agent shares that disk; before, it has no verdict.
+At E2B, where each sandbox has a disk of its own, so is a final verifier that itself fails for lack
+of space, if the disk had room after the setup, was full when grading began, and the agent sent an
+action in between. The result's `output` says how much was left. Right work gets this 0 too if the
+verifier needs more room than that. In local mode and in containers, where sessions share a disk,
+and with every other provider, such a failure has no verdict.
 Only stdout counts,
 so a JSON line on stderr can't replace the verdict; stderr is kept in `RunResult.stderr`.
 

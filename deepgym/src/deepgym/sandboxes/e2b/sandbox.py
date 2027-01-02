@@ -91,6 +91,7 @@ class E2BSandbox:
     """
 
     network_blocked = True
+    own_disk = True
     image_note: str | None = None
     on_start: Callable[[], None] | None = None
     """Called once E2B reported the start of the next command, if set for that one."""

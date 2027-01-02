@@ -129,6 +129,10 @@ class Sandbox(Protocol):
     """What the result of tests that did not pass says of the image, or None. A sandbox class can
     leave the attribute out."""
 
+    own_disk: bool
+    """Whether its disk is its own, so that only what runs in it can fill it. A session reads a
+    sandbox class that leaves the attribute out as one that shares its disk."""
+
     set_by_env: Mapping[str, str] | None
     """What the image sets with ENV, or None if its commands get nothing else of the image. E2B's
     also get what the start files of a login shell set. A sandbox class can leave the attribute

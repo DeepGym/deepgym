@@ -127,14 +127,10 @@ def test_a_frame_that_fails_once_its_request_is_stopped_ends_no_run(tmp_path) ->
 
 
 def test_a_request_the_sandbox_cannot_hold_ends_the_run_scored(tmp_path, serve, monkeypatch):
-    publish = _cli_relay_worker._publish
+    def full(path, request: bytes) -> None:
+        raise OSError(errno.ENOSPC, 'No space left on device')
 
-    def full(path, data: bytes) -> None:
-        if path.name.endswith('.request'):
-            raise OSError(errno.ENOSPC, 'No space left on device')
-        publish(path, data)
-
-    monkeypatch.setattr(_cli_relay_worker, '_publish', full)
+    monkeypatch.setattr(_cli_relay_worker, '_hand_over', full)
     sandbox = Local()
     with running_relay(serve(json_answer()).url, tmp_path, sandbox) as (port, _):
         assert exchange(port, SENT) == b''  # the CLI's call broke off, with no answer

@@ -518,7 +518,8 @@ def execute_cli(
         if forwarder is not None:  # before the folder goes, so no late frame lands in it
             forwarder.close()
         try:
-            _checked(backend, f'rm -rf -- {directory} {programs}')
+            unmount = f'umount -l {directory}/relay 2>/dev/null; ' if forwarder else ''
+            _checked(backend, f'{unmount}rm -rf -- {directory} {programs}')
         except Exception as exc:
             failures['CLI credential staging cleanup'] = exc
         try:

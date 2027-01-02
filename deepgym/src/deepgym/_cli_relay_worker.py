@@ -14,12 +14,15 @@ and the host ends the run. Standard library only.
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import os
 import re
 import select
 import socket
 import socketserver
+import subprocess
+import threading
 import time
 from collections.abc import Callable, Iterator
 from http import HTTPStatus
@@ -42,6 +45,9 @@ SHOWN = 200
 # The frames the host writes for a response (deepgym.cli_relay): its head, body bytes, its end,
 # and a failure on the way. Each is a file: the kind, the payload's length in 8 bytes, the payload.
 HEAD, DATA, END, FAILED = b'H', b'D', b'E', b'X'
+# Where a container finds the limit on its memory, by the version of its cgroups.
+MEMORY_LIMITS = ('/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes')
+_ONE_AT_A_TIME = threading.Lock()
 _TOKEN = re.compile(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 _VALUE = re.compile(rb'[\t\x20-\x7e\x80-\xff]*')
 _TARGET = re.compile(rb'/[\x21-\x7e]*')
@@ -81,6 +87,7 @@ def handler(directory: Path, relay: dict) -> type[socketserver.StreamRequestHand
     folder = directory / 'relay'
     folder.mkdir(mode=0o700, exist_ok=True)
     paths, limit = frozenset(relay['paths']), relay['limit']
+    _hold_in_memory(folder, limit)
     numbers = count()
 
     class Relay(socketserver.StreamRequestHandler):
@@ -117,7 +124,8 @@ def handler(directory: Path, relay: dict) -> type[socketserver.StreamRequestHand
                 return False
             head = {'method': method, 'target': target, 'headers': headers}
             try:
-                _publish(folder / f'{number}.request', json.dumps(head).encode() + b'\n' + body)
+                request = json.dumps(head).encode() + b'\n' + body
+                _hand_over(folder / f'{number}.request', request)
             except OSError:  # the sandbox cannot hold it (its disk is full, say): the host ends
                 _mark(folder / f'{number}.failed')  # the run, which the agent may have caused
                 raise
@@ -158,6 +166,46 @@ def handler(directory: Path, relay: dict) -> type[socketserver.StreamRequestHand
                     return
 
     return Relay
+
+
+def _hold_in_memory(folder: Path, limit: int) -> None:
+    """Mount a memory file system on *folder*, so that the run's model calls go on after its work
+    filled the disk. It takes memory only for what it holds: responses on their way and, once the
+    disk is full, requests. That is at most a tenth of the sandbox's, or *limit*. A sandbox that
+    mounts nothing keeps them on its disk. The host unmounts it (deepgym.cli_runtime.execute_cli).
+    """
+    size = min(limit, _memory() // 10)
+    options = ['-t', 'tmpfs', '-o', f'size={size},mode=700,nosuid,nodev,noexec', 'deepgym-relay']
+    with contextlib.suppress(OSError):  # no mount program
+        subprocess.run(['mount', *options, str(folder)], capture_output=True, check=False)
+
+
+def _memory() -> int:
+    """How many bytes of memory the sandbox has: the machine's, or its container's limit."""
+    memory = os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE')
+    for limit in MEMORY_LIMITS:
+        with contextlib.suppress(OSError, ValueError):  # no such file, or its word for no limit
+            memory = min(memory, int(Path(limit).read_text()))
+    return memory
+
+
+def _hand_over(path: Path, request: bytes) -> None:
+    """Leave *request* at *path* for the host: as a link to a file on the disk, as long as that has
+    room, since a busy sandbox has little memory to spare; else in the relay folder, half of which
+    stays free for responses. The host's poll deletes both."""
+    kept = path.parent.with_name('requests') / path.stem
+    try:
+        kept.parent.mkdir(mode=0o700, exist_ok=True)
+        kept.write_bytes(request)
+        return path.symlink_to(kept)
+    except OSError:  # the disk is full
+        with contextlib.suppress(OSError):
+            kept.unlink()
+    with _ONE_AT_A_TIME:  # each looks at the room that the ones before it left
+        room = os.statvfs(path.parent)
+        if 2 * (room.f_bavail * room.f_frsize - len(request)) < room.f_blocks * room.f_frsize:
+            raise OSError(errno.ENOSPC, 'No room for a request', str(path))
+        _publish(path, request)
 
 
 def _read(line: bytes, stream: BinaryIO, limit: int) -> tuple[str, str, list[list[str]], bytes]:
@@ -216,8 +264,13 @@ def _parsed(line: bytes, stream: BinaryIO, limit: int) -> tuple[str, str, list[l
 def _publish(path: Path, data: bytes) -> None:
     """Write *path* whole: the host's poll never sees a part of it."""
     part = path.with_name(path.name + '.part')
-    part.write_bytes(data)
-    os.replace(part, path)
+    try:
+        part.write_bytes(data)
+        os.replace(part, path)
+    except OSError:
+        with contextlib.suppress(FileNotFoundError):  # it may have failed before there was one
+            part.unlink()  # its room is for others
+        raise
 
 
 def _mark(path: Path) -> None:

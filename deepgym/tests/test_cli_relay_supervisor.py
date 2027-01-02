@@ -63,6 +63,7 @@ def _supervise(
         _cli_worker.threading, 'Thread', lambda **kwargs: SimpleNamespace(start=lambda: None)
     )
     monkeypatch.setattr(_cli_worker.subprocess, 'Popen', popen)
+    monkeypatch.setattr(_cli_worker.subprocess, 'run', lambda *args, **kwargs: None)  # mount
     monkeypatch.setattr(_cli_worker.os, 'killpg', lambda *args: None)
     _cli_worker._supervise(folder)
     seen['status'] = json.loads((folder / 'status.json').read_text())

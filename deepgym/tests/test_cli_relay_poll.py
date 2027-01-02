@@ -77,6 +77,16 @@ def test_a_poll_run_twice_does_the_same(tmp_path) -> None:
     ]
 
 
+def test_a_poll_that_was_stopped_while_it_deleted_can_run_again(tmp_path) -> None:
+    # A request on the disk lies outside the relay's folder, with a link to it.
+    for name in ('relay', 'requests'):
+        (tmp_path / name).mkdir()
+    (tmp_path / 'relay' / '0.taken').symlink_to(tmp_path / 'requests' / '0')  # which is gone
+    (tmp_path / 'relay' / '1.request').write_bytes(b'new')
+    assert _run(tmp_path, polling(5, 1000, [], ['0'], []))['claimed'] == [['1', 3]]
+    assert _names(tmp_path / 'relay') == ['1.taken']
+
+
 def test_a_poll_claims_lost_requests_in_number_order_and_none_whose_cli_hung_up(
     tmp_path,
 ) -> None:

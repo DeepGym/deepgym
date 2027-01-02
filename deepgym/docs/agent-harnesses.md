@@ -606,10 +606,15 @@ exit code as the step's `exit_code`, and what the CLI said last at the end of th
 
 Before the CLI starts, DeepGym sets disk room aside for its output and for the status that ends the
 run: 64 MB, or a sixteenth of the free space if that is less. So the CLI's last events and its exit
-code are kept although the disk is full, and a run without the host relay is graded. The room is no
-limit: longer output goes on past it while the disk has space. A file system or a sandbox Python
-that can't set room aside (`fallocate`) runs the CLI without it. With the host relay, each model call
-needs room on that disk too, so the run ends as an error at the next call.
+code are kept although the disk is full, and the run is graded. The room is no limit: longer output
+goes on past it while the disk has space. A file system or a sandbox Python that can't set room
+aside (`fallocate`) runs the CLI without it.
+
+With the host relay, each model call passes through files in the sandbox. Its responses go through a
+small memory file system, and its requests too once the disk is full, so the run goes on. It takes at
+most a tenth of the sandbox's memory, and half of that for requests. A call that doesn't fit ends the
+run as an error. So does every call on a full disk if the sandbox can't mount such a file system, or
+if each file for it first goes to its disk, as can be on Daytona when the image's user isn't root.
 
 ### Which model answered
 
@@ -1029,7 +1034,8 @@ JSON objects with unique keys.
   refuses or cannot send is answered, as above, and the run goes on. An upstream error (a
   `429`, say) reaches the CLI as it came. A failure on the relay's side of the sandbox ends
   the run instead: a request the host cannot read out of the sandbox, a response frame it
-  cannot write there, or a request the sandbox cannot hold (its disk full, say). Each call
+  cannot write there, or a request the sandbox cannot hold (see [If the run's work fills the
+  disk](#if-the-runs-work-fills-the-disk)). Each call
   the relay makes in the sandbox (its part of a poll, reading a request, writing a frame)
   does the same when it runs twice, so one the sandbox provider lost in transport is first
   sent again, for up to 60 seconds, since a provider's call drops now and then; when that

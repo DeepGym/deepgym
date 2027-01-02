@@ -27,7 +27,9 @@ def _relay_poll(folder, room, budget, swept, read, held):
     over = [path for path in folder.iterdir() if number(path) in swept]
     for path in [*over, *(folder / f'{name}.taken' for name in read)]:
         with suppress(FileNotFoundError):  # missing_ok, which Python has since 3.8
+            kept = path.resolve()
             path.unlink()
+            kept.unlink()  # the request itself, if the disk had room for it
     answer['gone'] = [number(path) for path in folder.glob('*.gone')]
     lost = [path for path in folder.glob('*.taken') if number(path) not in held]
     size = 0

@@ -23,6 +23,7 @@ from deepgym.exceptions import (
 )
 from deepgym.key_check import check_key
 from deepgym.sandboxes import open_now
+from deepgym.sandboxes.availability import UPDATE_E2B
 from deepgym.sandboxes.places import E2B_SANDBOXES
 from deepgym.sandboxes.protocol import (
     TRUSTED_PATH,
@@ -179,7 +180,7 @@ def check_provider(provider: Provider) -> None:
 
     Raises:
         ProviderUnavailableError: If its CLI isn't installed or its daemon doesn't answer, if its
-            SDK isn't installed or if its key is broken.
+            SDK isn't installed or can't be imported, or if its key is broken.
     """
     if provider in ('apple', 'docker'):
         from deepgym.sandboxes.apple import AppleContainer
@@ -192,6 +193,12 @@ def check_provider(provider: Provider) -> None:
     try:
         __import__(f'deepgym.sandboxes.{provider}')
     except ImportError as exc:
+        missing = isinstance(exc, ModuleNotFoundError) and exc.name == provider
+        if provider == 'e2b' and not missing:
+            raise ProviderUnavailableError(
+                f"mode='e2b' can't import the e2b package, though it is installed: {exc}. If pip "
+                f'updated it, this repairs it: {UPDATE_E2B}'
+            ) from exc
         desktops = (
             ", or pip install 'deepgym[e2b-desktop]' for desktops" if provider == 'e2b' else ''
         )

@@ -30,6 +30,7 @@ from deepgym.sandboxes.e2b.builds import (
     failures,
     live,
     newest,
+    not_shared,
     read_again,
     refuse_failed,
     refuse_held_back,
@@ -243,7 +244,7 @@ def _build_now(
         if unread and not last:
             logger.warning(_BUILDS_AGAIN, image)
             return exc
-        message = f'{FAILED} {resources}: {exc}'
+        message = f'{FAILED} {resources}: {exc}{not_shared(exc)}'
         if _RESOURCE_LIMIT.search(str(exc)):
             fail(source, IncompatibleTaskError(message), exc)
         fail(source, SandboxError(message + log_end(logs, source, str(exc))), exc)

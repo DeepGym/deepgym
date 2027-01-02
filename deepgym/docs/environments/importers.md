@@ -680,11 +680,18 @@ With `deepgym[e2b]` installed and `E2B_API_KEY` set, use `DeepGym(mode='e2b')` o
 - Ready templates are reused by recipe version, image digest and rounded allocation.
   Processes that need the same new one at once share one build. Both need the `e2b` package
   2.65 or newer, and that needs Python 3.11 or newer. An older one can't tell whether a template
-  is ready, so every process builds its own, and of two at once E2B ends one: update it
-  before you start several. With Python 3.10 start them one after the other.
+  is ready: every run builds it again, and if two processes start at the same moment, E2B ends
+  one of the builds and that run has no verdict. With Python 3.10, start such runs one after the
+  other, or all of them in one process.
   A Dockerfile build includes the context's paths, permissions, contents and link
   targets in the cache key. Even on a cache hit the agent and the grader get two
   different, freshly created sandboxes.
+- To update the `e2b` package, run
+  `pip uninstall -y protobuf-py protobuf-py-pure && pip install -U e2b`. Without the first part,
+  an update by `pip` from 2.68.0 or older to 2.68.1 leaves a package that can't be imported. The
+  same command repairs that. With `uv`, write `uv pip` for each `pip`. With 2.56 to 2.62.0, a
+  run can also end without a verdict if E2B loses the stream of a command that printed more than
+  about 500 KB.
 - On E2B and Modal, the grader gets internet when the tests ask for public network,
   Harbor's default when the task sets none, and runs offline for `no-network`.
   `[verifier].network_mode` takes precedence over `[verifier.environment]` and

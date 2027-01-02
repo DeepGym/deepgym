@@ -11,11 +11,12 @@ from unittest.mock import Mock
 import pytest
 
 from deepgym.core import DeepGym
-from deepgym.exceptions import SandboxUnreachableError
+from deepgym.exceptions import ProviderUnavailableError, SandboxUnreachableError
 from deepgym.factory.scaffold import scaffold
 from deepgym.harbor.grade_gym import GradeGym
 from deepgym.models import Environment, RunResult
 from deepgym.sandboxes.apple import AppleContainer
+from deepgym.sandboxes.availability import UPDATE_E2B
 from deepgym.sandboxes.cli import CliContainer
 from deepgym.sandboxes.docker import DockerContainer
 from tests.test_cli_mode import _COMMANDS, _FULL_MARKS, _deepgym
@@ -167,7 +168,7 @@ def test_a_command_without_docker_says_so_and_exits_2(
     [
         (
             'e2b',
-            'deepgym.sandboxes.e2b',
+            'e2b',
             "mode='e2b' needs its SDK: pip install 'deepgym[e2b]', or pip install "
             "'deepgym[e2b-desktop]' for desktops",
         ),
@@ -190,10 +191,39 @@ def test_so_does_one_without_the_providers_client(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture,
 ) -> None:
+    for name in [name for name in sys.modules if name.startswith('deepgym.sandboxes.e2b')]:
+        monkeypatch.delitem(sys.modules, name)  # or it isn't imported again
     monkeypatch.setitem(sys.modules, module, None)
 
     assert _deepgym(monkeypatch, 'qa', 'cents', '--mode', mode) == 2
     assert capsys.readouterr().err == f'Error: {said}\n'
+
+
+@pytest.mark.parametrize(
+    'broken',
+    [
+        ImportError("cannot import name 'Timestamp' from 'protobuf.wkt'", name='protobuf.wkt'),
+        ModuleNotFoundError("No module named 'protobuf'", name='protobuf'),
+        ImportError("cannot import name 'Template' from 'e2b'", name='e2b'),
+    ],
+    ids=['half deleted', 'deleted', 'too old'],
+)
+def test_an_installed_sdk_that_does_not_import_is_not_called_missing(
+    monkeypatch: pytest.MonkeyPatch, broken: ImportError
+) -> None:
+    """pip leaves the E2B SDK so after some updates, and installing the extra changes nothing."""
+
+    class _Broken:
+        def find_spec(self, name: str, *_: object) -> None:
+            if name == 'deepgym.sandboxes.e2b':
+                raise broken
+
+    monkeypatch.delitem(sys.modules, 'deepgym.sandboxes.e2b', raising=False)
+    monkeypatch.setattr(sys, 'meta_path', [_Broken(), *sys.meta_path])
+    with pytest.raises(ProviderUnavailableError) as raised:
+        DeepGym(mode='e2b')
+    said = str(raised.value)
+    assert f'it is installed: {broken}. ' in said and said.endswith(f': {UPDATE_E2B}')
 
 
 @pytest.mark.usefixtures('_gym')

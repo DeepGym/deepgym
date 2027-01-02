@@ -25,6 +25,10 @@ KEYS = {
 }
 """Each provider with a key: its name, and the variables that hold the key."""
 
+UPDATE_E2B = 'pip uninstall -y protobuf-py protobuf-py-pure && pip install -U e2b'
+"""Updates E2B's client, and repairs one that pip updated. The client needs protobuf-py, whose files
+moved to protobuf-py-pure in 0.7: pip writes those, then deletes them with the old protobuf-py."""
+
 _KEY_REFUSED = frozenset({'AuthenticationException', 'AuthError', 'DaytonaAuthenticationError'})
 """The errors of E2B, Modal and Daytona for a key that is missing or not valid."""
 

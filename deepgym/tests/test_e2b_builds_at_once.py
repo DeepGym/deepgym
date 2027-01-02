@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from deepgym.exceptions import SandboxError
+from deepgym.sandboxes.availability import UPDATE_E2B
 from deepgym.sandboxes.build_log import UNREAD
 from tests.e2b_image_support import Template, stub_registry  # noqa: F401
 
@@ -27,6 +28,7 @@ class _E2B:
         self.now = self.builds = self._second = 0
         self.shared: str | None = None
         """The name that every process asks for, which comes first."""
+        self.answer = 'what E2B says'
 
     def _states(self) -> dict[str, str]:
         found = {}
@@ -62,7 +64,7 @@ class _E2B:
         for build in ours:
             options['on_build_logs'](SimpleNamespace(message=f'Build ID: {build}'))
         if 'ready' not in ours.values():
-            raise sys.modules['e2b'].BuildException('what E2B says')
+            raise sys.modules['e2b'].BuildException(self.answer)
 
 
 @pytest.fixture
@@ -200,13 +202,39 @@ def test_the_error_has_the_log_of_its_own_build(e2b: _E2B, monkeypatch: pytest.M
 
 
 @pytest.mark.parametrize('e2b', [['other building', 'other building']], indirect=True)
-def test_an_sdk_that_cannot_tell_does_not_wait(e2b: _E2B, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ('answer', 'shared'),
+    [
+        ('The build was canceled because it was superseded by a newer one.', True),
+        ('400: build is not in waiting state', True),
+        ("403: Alias 'deepgym-a' already used", True),
+        ('409: Build is no longer pending', True),
+        ("500: Error when inserting alias 'deepgym-a': ERROR: duplicate key value violates", True),
+        ('exit status 3', False),
+    ],
+)
+def test_an_sdk_that_cannot_tell_does_not_wait(
+    e2b: _E2B, monkeypatch: pytest.MonkeyPatch, answer: str, shared: bool
+) -> None:
+    """The error says what to do if the build ended for one of another process."""
     from deepgym.sandboxes.e2b.images import image_template
 
+    e2b.answer = answer
     monkeypatch.delattr(Template, 'list_builds')
-    with pytest.raises(SandboxError, match='what E2B says'):
+    with pytest.raises(SandboxError) as failed:
         image_template('python:stable')
-    assert (e2b.builds, e2b.now) == (1, 0)
+    said, *below = str(failed.value).splitlines()
+    assert said.endswith(f': {answer}') and (e2b.builds, e2b.now) == (1, 0)
+    assert len(below) == shared and all(UPDATE_E2B in line for line in below)
+
+
+@pytest.mark.parametrize('e2b', [['', 'ours error']], indirect=True)
+def test_an_sdk_that_can_tell_needs_no_update(e2b: _E2B) -> None:
+    from deepgym.sandboxes.e2b.images import image_template
+
+    e2b.answer = '400: build is not in waiting state'
+    with pytest.raises(SandboxError, match=f'{e2b.answer}$'):
+        image_template('python:stable')
 
 
 @pytest.mark.parametrize('e2b', [['other building', 'ours ready']], indirect=True)

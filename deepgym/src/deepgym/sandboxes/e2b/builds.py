@@ -8,6 +8,7 @@ import time
 from typing import NoReturn
 
 from deepgym.exceptions import IncompatibleTaskError, is_infrastructure_failure
+from deepgym.sandboxes.availability import UPDATE_E2B
 
 UNSTARTED_S = 300
 """How long another process may take to start a build that it asked for, which it does once E2B has
@@ -17,6 +18,11 @@ _BUILD_S = 3600
 _LIVE = ['ready', 'building', 'waiting']
 # E2B's own setup says so at its end. A RUN line that fails like this is the Dockerfile's fault.
 _HELD_BACK = re.compile(r'provisioning.*\nE: Held packages were changed', re.S)
+_ENDED_FOR_ANOTHER = re.compile(
+    'superseded by a newer one|not in waiting state|no longer pending'
+    "|Alias '.+' already used|inserting alias .+ duplicate key"
+)
+"""E2B's answers if processes ask for a build of one template at the same moment."""
 IDS = re.compile(r'Template created with ID: (\S+), Build ID: (\S+)')
 """What the SDK logs of the build that it asks for, once E2B has a place for it."""
 _held_back: set[str] = set()
@@ -85,6 +91,21 @@ def live(name: str) -> dict[str, str]:
         return {}
     builds = Template.list_builds(name, statuses=_LIVE).next_items()
     return {build.build_id: build.status for build in builds}
+
+
+def not_shared(failure: Exception) -> str:
+    """The line to put below the *failure* of a build that E2B most likely ended for one of another
+    process, if the SDK is older than 2.65, so that DeepGym can't wait for that one. Else empty.
+    Such an SDK also asks again for a start whose answer got lost, which E2B can answer alike."""
+    from e2b import Template
+
+    if hasattr(Template, 'list_builds') or not _ENDED_FOR_ANOTHER.search(str(failure)):
+        return ''
+    return (
+        '\nMost likely another process started a run on this image at the same moment. With Python '
+        f'3.11 or newer, update the e2b package: {UPDATE_E2B}. With Python 3.10, start such runs '
+        'one after the other, or all of them in one process.'
+    )
 
 
 def read_again(logs: list[str]) -> list[str]:

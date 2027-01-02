@@ -602,6 +602,15 @@ exit code as the step's `exit_code`, and what the CLI said last at the end of th
 `observation.content`. In the DeepGym UI the code is on the run's **Info** tab, as
 **Command exit code**.
 
+### If the run's work fills the disk
+
+Before the CLI starts, DeepGym sets disk room aside for its output and for the status that ends the
+run: 64 MB, or a sixteenth of the free space if that is less. So the CLI's last events and its exit
+code are kept although the disk is full, and a run without the host relay is graded. The room is no
+limit: longer output goes on past it while the disk has space. A file system or a sandbox Python
+that can't set room aside (`fallocate`) runs the CLI without it. With the host relay, each model call
+needs room on that disk too, so the run ends as an error at the next call.
+
 ### Which model answered
 
 The model you request and the model that writes the replies can differ: a provider can

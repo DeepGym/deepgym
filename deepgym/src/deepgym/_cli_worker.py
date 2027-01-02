@@ -6,6 +6,7 @@ It runs the CLI under the selected account, which may be root for a Harbor task.
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import math
@@ -21,11 +22,18 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import BinaryIO
 
 # The CLI's output stream, which the host keeps whole for the trace and its events: a run
 # that passes this is stopped as output_limit, its own termination reason, never an error.
 # Far above a normal run's stream.
 OUTPUT_LIMIT_BYTES = 256 * 1024 * 1024
+# Disk room set aside for that stream before the CLI starts, so that its last events are kept
+# after a command of its run filled the disk. No limit: a longer stream goes on past it. It is
+# 16 times the longest stream of 24 real runs, 4 MB, and less on a small disk (_set_aside).
+OUTPUT_ROOM_BYTES = 64 * 1024 * 1024
+# The same for the status that ends the run: one block, more than its few short fields need.
+STATUS_ROOM_BYTES = 4096
 # Each provider's API host: the one destination its CLI's transport connects to, and what
 # a sandbox provider's egress allowlist lets through (deepgym.cli_runtime.CLI_EGRESS_HOSTS).
 PROVIDER_HOSTS = {'anthropic': 'api.anthropic.com', 'openai': 'api.openai.com'}
@@ -174,6 +182,25 @@ def _adopt_descendants() -> None:
         raise OSError(code, os.strerror(code))
 
 
+def _set_aside(output: BinaryIO) -> None:
+    """Keep disk room for *output*, up to a sixteenth of what is free, so that the run's own
+    work has the rest. Its size stays as it is, since the host reads the file up to there.
+
+    A disk or an image that can't do this leaves the run as it is, without the room.
+    """
+    try:
+        import ctypes
+
+        reserve = ctypes.CDLL(None).fallocate
+    except (ImportError, AttributeError, OSError):  # a small or static Python, or no Linux
+        return
+    reserve.argtypes = ctypes.c_int, ctypes.c_int, ctypes.c_int64, ctypes.c_int64
+    disk = os.fstatvfs(output.fileno())
+    falloc_fl_keep_size = 1
+    room = min(OUTPUT_ROOM_BYTES, disk.f_bavail * disk.f_frsize // 16)
+    reserve(output.fileno(), falloc_fl_keep_size, 0, room)
+
+
 def _stop_descendants() -> None:
     """Reap the remaining children after the CLI and its transport have exited.
 
@@ -210,11 +237,14 @@ def _supervise(directory: Path) -> None:
     _take_many(server)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     status = {'exit_code': -1, 'stop_reason': None}
+    temporary = directory / 'status'  # no name that clearing up temporary files looks for
     try:
         # The request holds the provider key. From here the key is in this process and in
         # the CLI's environment only, never in a file: the file stays, emptied, because its
         # modification time is how the host shows it is still polling (see _stop_reason).
         (directory / 'request.json').write_bytes(b'')
+        with contextlib.suppress(OSError):  # a disk that is full already
+            temporary.write_bytes(b' ' * STATUS_ROOM_BYTES)  # JSON may end in spaces
         if config.get('vm_context'):
             _adopt_descendants()
         status['stop_reason'] = _stop_reason(directory, deadline)
@@ -259,6 +289,7 @@ def _supervise(directory: Path) -> None:
         if config.get('protect'):  # the command line starts the CLI itself
             _give_commands(config, argv, environment)
         with (directory / 'output').open('wb') as output:
+            _set_aside(output)
             status['stop_reason'] = _stop_reason(directory, deadline)
             if status['stop_reason'] is not None:
                 return
@@ -295,8 +326,9 @@ def _supervise(directory: Path) -> None:
         if config.get('vm_context'):
             _stop_descendants()
             status['tree_stopped'] = True
-        temporary = directory / 'status.tmp'
-        temporary.write_text(json.dumps(status))
+        # In place, in the room set aside, or anew if the run's own work deleted the file.
+        with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT, 0o600), 'wb') as kept:
+            kept.write(json.dumps(status).encode())
         temporary.replace(directory / 'status.json')
 
 

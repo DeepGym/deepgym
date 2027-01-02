@@ -80,8 +80,11 @@ def sandbox_root():
     _root('rm', '-rf', str(top))
 
 
-def _supervise(top: Path, command: str, provider: str) -> tuple[dict, str]:
-    """Run the real supervisor as root on *command*, from top/bin, as `nobody`."""
+def _supervise(
+    top: Path, command: str, provider: str, cli: str = _CLI, *, root: bool = False
+) -> tuple[dict, str]:
+    """Run the real supervisor as root on *command*, from top/bin, as `nobody` or, for *root*, as
+    root. It is a Python that runs *cli*."""
     agent = pwd.getpwnam('nobody')
     work, run = top / 'work', top / 'run'
     _root('install', '-d', '-o', 'nobody', str(work))
@@ -91,10 +94,10 @@ def _supervise(top: Path, command: str, provider: str) -> tuple[dict, str]:
         _root('install', '-m', '600', source.__file__, str(run / name))
     caps = subprocess.run(['sh', '-c', f'{READ_CAPS}echo $no_caps'], capture_output=True, text=True)
     ids = str(agent.pw_uid), str(agent.pw_gid)
-    drop = drop_to(shutil.which('setpriv'), *ids, caps.stdout.strip())
+    drop = [] if root else drop_to(shutil.which('setpriv'), *ids, caps.stdout.strip())
     unshare = ['/usr/bin/unshare', '--pid', '--fork', '--mount-proc', '--kill-child=KILL', '--']
     config = {
-        'argv': [command, '-I', '-c', _CLI], 'env': {'PATH': f'{top}/bin:/usr/bin:/bin'},
+        'argv': [command, '-I', '-c', cli], 'env': {'PATH': f'{top}/bin:/usr/bin:/bin'},
         'provider': provider, 'timeout': 60, 'namespace': [], 'uid': agent.pw_uid,
         'prefix': [*unshare, *drop, '/usr/bin/env', f'--chdir={work}'], 'cwd': str(work),
         'protect': True, 'program_dir': f'{top}/copies', 'image_env': {'WORDS': "it's two"},

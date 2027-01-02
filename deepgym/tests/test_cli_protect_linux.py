@@ -18,8 +18,6 @@ from deepgym import _cli_protect, _cli_worker
 from deepgym.sandboxes import sealed_path
 from deepgym.sandboxes.setpriv import READ_CAPS, drop_to
 
-pytestmark = pytest.mark.xdist_group('cli-protect-root')
-
 # The CLI's own tool: as the agent's user, it tries each way into the process its command
 # line names, and prints what it reached.
 _TOOL = r"""
@@ -87,10 +85,11 @@ def _drop(agent: pwd.struct_passwd) -> list[str]:
 
 
 def _supervise(
-    top: Path, command: str, provider: str, cli: str = _CLI, *, root: bool = False
-) -> tuple[dict, str]:
+    top: Path, command: str, provider: str, cli: str = _CLI, *, root: bool = False,
+    within: tuple[str, ...] = (),
+) -> tuple[dict, str]:  # fmt: skip
     """Run the real supervisor as root on *command*, from top/bin, as `nobody` or, for *root*, as
-    root. It is a Python that runs *cli*."""
+    root. It is a Python that runs *cli*. The command line *within* starts the supervisor."""
     agent = pwd.getpwnam('nobody')
     work, run = top / 'work', top / 'run'
     _root('install', '-d', '-o', 'nobody', str(work))
@@ -107,7 +106,7 @@ def _supervise(
         'protect': True, 'program_dir': f'{top}/copies', 'image_env': {'WORDS': "it's two"},
     }  # fmt: skip
     _root('tee', str(run / 'request.json'), data=json.dumps(config).encode())
-    _root('python3', '-I', str(run / 'worker.py'), 'supervise', str(run))
+    _root(*within, 'python3', '-I', str(run / 'worker.py'), 'supervise', str(run))
     deadline = time.monotonic() + 90
     while subprocess.run(['sudo', '-n', 'test', '-e', str(run / 'status.json')]).returncode:
         assert time.monotonic() < deadline, 'the supervisor wrote no status'
@@ -251,13 +250,12 @@ def test_the_copy_checks_the_file_it_opened(sandbox_root: Path, change: str) -> 
 
 def test_a_kernel_that_lets_the_user_in_is_refused(sandbox_root: Path) -> None:
     # At fs.suid_dumpable 1 the kernel leaves a process that runs an unreadable program open
-    # to its user, so the copy would protect nothing.
+    # to its user, so the copy would protect nothing. Only this supervisor reads a 1 there: the
+    # real setting is the whole machine's, and other tests start a CLI meanwhile.
     _install(sandbox_root, 'bin/claude')
-    before = _root('sysctl', '-n', 'fs.suid_dumpable').strip()
-    _root('sysctl', '-w', 'fs.suid_dumpable=1')
-    try:
-        status, _ = _supervise(sandbox_root, 'claude', 'anthropic')
-    finally:
-        _root('sysctl', '-w', f'fs.suid_dumpable={before}')
+    _root('tee', str(sandbox_root / 'one'), data=b'1\n')
+    reads_it = f'mount --bind {sandbox_root}/one /proc/sys/fs/suid_dumpable && exec "$@"'
+    within = ('unshare', '--mount', 'sh', '-c', reads_it, 'sh')
+    status, _ = _supervise(sandbox_root, 'claude', 'anthropic', within=within)
     assert status['error'].startswith('Could not protect the CLI: fs.suid_dumpable is 1,')
     assert subprocess.run(['sudo', '-n', 'test', '-e', str(sandbox_root / 'copies')]).returncode

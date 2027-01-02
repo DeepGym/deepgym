@@ -87,7 +87,6 @@ def test_one_that_cannot_start_is_said_to_have_failed(tmp_path: Path, command: s
     assert said['exit_code'] == 126 and said['output']
 
 
-@pytest.mark.xdist_group('cli-protect-root')
 def test_a_hook_of_root_can_write_to_an_output_that_is_there(sandbox_root: Path) -> None:  # noqa: F811
     nobody, folder = pwd.getpwnam('nobody'), sandbox_root / 'tmp'
     drop = ['setpriv', f'--reuid={nobody.pw_uid}', f'--regid={nobody.pw_gid}', '--clear-groups']

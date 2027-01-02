@@ -9,13 +9,15 @@ container.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import shlex
 import subprocess
 import time
 
 from deepgym.exceptions import SandboxError, SandboxUnreachableError
-from deepgym.sandboxes.cli import CliContainer, RunningSandbox
+from deepgym.process_groups import looks_cut_off
+from deepgym.sandboxes.cli import _START_TIMEOUT_S, CliContainer, RunningSandbox
 from deepgym.sandboxes.protocol import SandboxImage
 
 _ENDING_S = 0.5
@@ -34,6 +36,10 @@ _ENTRYPOINT = (
     'When that program ends, the container stops. If the task does not need it, the line '
     'ENTRYPOINT [] in a Dockerfile turns it off.'
 )
+_COLLECTS = ('/bin/sh', '-c', 'sleep infinity; exec sleep infinity')
+"""Waits too, and collects the ended processes that lost their parent, which count among the 512
+until the main program does: a shell does while it waits for its sleep, a sleep alone never. If a
+program ends that sleep, the shell becomes one, and the container goes on."""
 
 
 def _cut_off(failed: subprocess.CompletedProcess) -> bool:
@@ -63,6 +69,45 @@ class DockerContainer(CliContainer):
         super().__init__(image)
         # Not before the start, which may be what brings Docker up.
         self._started = time.time_ns()
+
+    def _start(self) -> subprocess.CompletedProcess:
+        try:
+            self._choose_what_waits()
+        except SandboxError:  # Most often because the image is not pulled yet.
+            try:
+                pull = ('pull', '--quiet', self.image)
+                pulled = self._cli(*pull, timeout=_START_TIMEOUT_S, interruptible=True)
+            except subprocess.TimeoutExpired as exc:
+                raise SandboxError(f'Container did not start within {_START_TIMEOUT_S}s') from exc
+            if looks_cut_off(pulled.returncode, pulled.stderr.decode('utf-8', 'replace')):
+                return pulled
+            with contextlib.suppress(SandboxError):  # The start says why there is no image.
+                self._choose_what_waits()
+        return super()._start()
+
+    def _choose_what_waits(self) -> None:
+        """Have the container wait with :data:`_COLLECTS` if the image has no ENTRYPOINT. One that
+        has gets ``sleep infinity`` as its arguments, for it may take no others. So does one whose
+        ENTRYPOINT can't be read.
+
+        Not with Docker's ``--init``: a host can lack the program for it, and then nothing starts.
+
+        Raises:
+            SandboxError: If the image is not here, or Docker does not answer.
+        """
+        with contextlib.suppress(subprocess.TimeoutExpired, ValueError):
+            if not self._entrypoint():
+                self.waits = _COLLECTS
+
+    def _entrypoint(self) -> list[str] | None:
+        """The image's ENTRYPOINT.
+
+        Raises:
+            SandboxError: If the image is not here, or Docker does not answer.
+            ValueError: If the answer can't be read.
+        """
+        look = ('image', 'inspect', '--format', '{{json .Config.Entrypoint}}', self.image)
+        return json.loads(self._answer(*look))
 
     def _inspect_image(self) -> SandboxImage:
         """Read the registry digest of the image the container was created from.
@@ -124,9 +169,8 @@ class DockerContainer(CliContainer):
     def _main_program(self) -> str:
         """The image's ENTRYPOINT, if it has one. Only one that keeps running, or starts the command
         it gets, keeps the container alive."""
-        look = ('image', 'inspect', '--format', '{{json .Config.Entrypoint}}', self.image)
         try:
-            program = json.loads(self._answer(*look))
+            program = self._entrypoint()
             return _ENTRYPOINT % shlex.join(program) if program else ''
         except Exception:  # only words are lost
             return ''

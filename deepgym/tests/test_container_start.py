@@ -59,6 +59,8 @@ def test_a_machine_with_one_cpu_gives_each_container_that_one(
     asked = []
 
     def run(argv: list[str], **options: object) -> subprocess.CompletedProcess:
+        if argv[1] != 'run':
+            return subprocess.CompletedProcess(argv, 0, b'null', b'')
         asked.append(argv[argv.index('--cpus') + 1])
         code, error = (125, f'{said} are only 1 CPUs available') if asked[-1] == '2' else (0, '')
         return subprocess.CompletedProcess(argv, code, b'', error.encode())

@@ -97,7 +97,12 @@ def test_ctrl_c_does_not_cut_off_what_grades_an_answer(tmp_path: Path) -> None:
 def test_one_that_it_ends_at_the_start_is_started_again(monkeypatch: pytest.MonkeyPatch) -> None:
     """It hears a terminal's Ctrl-C until it has a session of its own. Another stop can go to each
     program wherever it is, and then the container would stay."""
-    ends = {'run': [0], 'exec': [-signal.SIGINT, 0], 'rm': [-signal.SIGINT, 143, 129, 0]}
+    ends = {
+        'image': [0],
+        'run': [0],
+        'exec': [-signal.SIGINT, 0],
+        'rm': [-signal.SIGINT, 143, 129, 0],
+    }
 
     def run(argv: list[str], **_: object) -> subprocess.CompletedProcess:
         return subprocess.CompletedProcess(argv, ends[argv[1]].pop(0), b'graded', b'')
@@ -139,7 +144,7 @@ def test_it_ends_what_may_pull_an_image(monkeypatch: pytest.MonkeyPatch, tmp_pat
     DockerContainer.build(tmp_path)
     DockerContainer('image').delete()
 
-    assert alone == {'image': True, 'build': False, 'run': False, 'rm': True}
+    assert alone == {'image': True, 'build': False, 'pull': False, 'run': False, 'rm': True}
 
 
 _JUDGE, _MARK = wrap_stderr('python3 judge.py')
@@ -225,7 +230,7 @@ def test_what_does_not_say_its_last_line_was_cut_off_if_a_stop_came(
 def test_what_sigint_cuts_off_is_not_done_twice(monkeypatch: pytest.MonkeyPatch) -> None:
     """Up to version 26 it ends Docker's CLI as a terminal's Ctrl-C does before that has a session
     of its own. Here the command was at work in the container, and goes on there."""
-    ends = {'run': [0], 'exec': [-signal.SIGINT, 0]}
+    ends = {'image': [0], 'run': [0], 'exec': [-signal.SIGINT, 0]}
 
     def run(argv: list[str], **_: object) -> subprocess.CompletedProcess:
         if argv[1] == 'exec':
@@ -315,12 +320,13 @@ def test_a_container_whose_start_it_cuts_off_does_not_stay(
     with pytest.raises(SandboxError, match='Failed to start'):
         DockerContainer('image')
 
-    assert asked == ['run', 'rm', 'rm']
+    assert asked == ['image', 'run', 'rm', 'rm']
 
 
 def test_a_container_needs_no_watcher(monkeypatch: pytest.MonkeyPatch) -> None:
     """Python itself may be gone from this machine, as after an update."""
-    ends = iter([0, -signal.SIGINT, 0])  # of its start, and of a command that Ctrl-C ended first
+    # Of the look at its image, of its start, and of a command that Ctrl-C ended first.
+    ends = iter([0, 0, -signal.SIGINT, 0])
     monkeypatch.setattr(
         subprocess,
         'run',

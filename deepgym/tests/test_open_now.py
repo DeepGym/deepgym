@@ -218,14 +218,14 @@ def test_a_start_that_ctrl_c_ends_leaves_no_container(
     with pytest.raises(KeyboardInterrupt if ends is KeyboardInterrupt else SandboxError):
         DockerContainer('image')
 
-    assert docker['asked'] == ['run', 'rm', 0.5, 'rm']
+    assert docker['asked'] == ['image', 'run', 'rm', 0.5, 'rm']
 
 
 def test_a_start_that_fails_by_itself_has_none_to_remove(docker: dict[str, object]) -> None:
     docker['run'] = 125
     with pytest.raises(SandboxError, match='No such image'):
         DockerContainer('image')
-    assert docker['asked'] == ['run']
+    assert docker['asked'] == ['image', 'run']
 
 
 def test_one_that_is_gone_already_is_not_open(docker: dict[str, object]) -> None:

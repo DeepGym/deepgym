@@ -1,6 +1,6 @@
 """Container CLIs (Apple ``container``, ``docker``) as sandboxes.
 
-Each sandbox is one detached ``sleep infinity`` container. Commands go through
+Each sandbox is one detached container whose main program only waits. Commands go through
 ``<cli> exec`` and files through its stdin. The two CLIs take the same flags for
 everything used here, so a provider only names its CLI and how it differs.
 """
@@ -130,6 +130,8 @@ class CliContainer:
     delete_args: ClassVar[tuple[str, ...]]
     list_args: ClassVar[tuple[str, ...]]
     network_blocked: ClassVar[bool]
+    waits: tuple[str, ...] = ('sleep', 'infinity')
+    """The command that keeps the container running."""
     lifetime_s = None
     cleared: Mapping[str, str] = {}
 
@@ -165,7 +167,7 @@ class CliContainer:
             started = self._cli(
                 'run', '--detach', '--rm', '--name', self.id, '--label', 'deepgym=1',
                 '--cpus', self.cpus, '--memory', self.memory, *self.run_flags,
-                self.image, 'sleep', 'infinity',
+                self.image, *self.waits,
                 timeout=_START_TIMEOUT_S, interruptible=True,
             )  # fmt: skip
         except subprocess.TimeoutExpired as exc:

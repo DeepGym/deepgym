@@ -176,7 +176,7 @@ def test_docker_runs_offline_and_removes_with_rm(cli_calls: list[list[str]]) -> 
     box.exec('echo hi', cwd='/w', env={'A': '1'}, timeout=5)
     box.upload(b'x', '/p/f')
     box.delete()
-    run, exec_, upload, delete = cli_calls
+    _look, run, exec_, upload, delete = cli_calls
     assert run[:2] == ['docker', 'run'] and {'--network', '--pids-limit', '--memory'} <= set(run)
     assert exec_ == [
         'docker', 'exec', '--workdir', '/w', '--env', 'A=1', box.id,
@@ -198,8 +198,9 @@ def test_apple_adds_netns_caps_and_deletes(cli_calls: list[list[str]]) -> None:
 def test_cli_boots_the_given_image_or_the_default(cli_calls: list[list[str]]) -> None:
     open_sandbox('docker', 'python:3.11-slim')
     open_sandbox('apple')
-    assert cli_calls[0][-3:] == ['python:3.11-slim', 'sleep', 'infinity']
-    assert cli_calls[1][-3:] == [DEFAULT_IMAGE, 'sleep', 'infinity']
+    docker, apple = (call for call in cli_calls if call[1] == 'run')
+    assert docker[-3:] == ['python:3.11-slim', 'sleep', 'infinity']
+    assert apple[-3:] == [DEFAULT_IMAGE, 'sleep', 'infinity']
 
 
 def test_cli_rejects_option_shaped_images_before_launch(cli_calls: list[list[str]]) -> None:

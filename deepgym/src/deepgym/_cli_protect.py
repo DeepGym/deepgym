@@ -25,6 +25,8 @@ _CODEX_PLATFORMS = {
 _SUID_DUMPABLE = Path('/proc/sys/fs/suid_dumpable')
 """The kernel setting that decides whether a process running a program its user cannot read
 is kept from that user (0 or 2) or not (1)."""
+_READS_ANY_FILE = '-cap_1,-cap_2'
+"""CAP_DAC_OVERRIDE and CAP_DAC_READ_SEARCH, by number as in ``setpriv.READ_CAPS``, taken away."""
 
 
 def protect(config: dict, directory: Path) -> None:
@@ -107,7 +109,21 @@ def _point_at_copies(config: dict, sealed: dict) -> None:
     named = {**{file.name: file for file in programs}, 'env': root_only('/usr/bin/env')}
     copied = _mirrored(copies, program.parent.name, named, helpers)
     config['prefix'][start] = str(copied / 'env')
+    _drop_as_the_user(config['prefix'])
     config['command'], config['argv'][0] = config['argv'][0], str(copied / program.name)
+
+
+def _drop_as_the_user(prefix: list[str]) -> None:
+    """Have *prefix* change to the agent's user without root's right to read any file, so that the
+    kernel judges whether that user can read the program started next. Root as the agent keeps it.
+    """
+    for at, word in enumerate(prefix):
+        if word.startswith('--reuid=') and word != '--reuid=0':
+            setpriv = prefix[at - 1]
+            prefix[at - 1 : at - 1] = [
+                setpriv, f'--inh-caps={_READS_ANY_FILE}', f'--bounding-set={_READS_ANY_FILE}', '--',
+            ]  # fmt: skip
+            return
 
 
 def _raise(error: OSError) -> None:

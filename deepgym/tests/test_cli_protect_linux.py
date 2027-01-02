@@ -80,6 +80,12 @@ def sandbox_root():
     _root('rm', '-rf', str(top))
 
 
+def _drop(agent: pwd.struct_passwd) -> list[str]:
+    caps = subprocess.run(['sh', '-c', f'{READ_CAPS}echo $no_caps'], capture_output=True, text=True)
+    ids = str(agent.pw_uid), str(agent.pw_gid)
+    return drop_to(shutil.which('setpriv'), *ids, caps.stdout.strip())
+
+
 def _supervise(
     top: Path, command: str, provider: str, cli: str = _CLI, *, root: bool = False
 ) -> tuple[dict, str]:
@@ -92,9 +98,7 @@ def _supervise(
     for source, name in [(_cli_worker, 'worker.py'), (_cli_protect, '_cli_protect.py'),
                          (sealed_path, 'sealed_path.py')]:  # fmt: skip
         _root('install', '-m', '600', source.__file__, str(run / name))
-    caps = subprocess.run(['sh', '-c', f'{READ_CAPS}echo $no_caps'], capture_output=True, text=True)
-    ids = str(agent.pw_uid), str(agent.pw_gid)
-    drop = [] if root else drop_to(shutil.which('setpriv'), *ids, caps.stdout.strip())
+    drop = [] if root else _drop(agent)
     unshare = ['/usr/bin/unshare', '--pid', '--fork', '--mount-proc', '--kill-child=KILL', '--']
     config = {
         'argv': [command, '-I', '-c', cli], 'env': {'PATH': f'{top}/bin:/usr/bin:/bin'},
@@ -159,6 +163,40 @@ def test_the_tools_of_a_binary_cli_cannot_get_into_it(sandbox_root: Path) -> Non
     copies = _root('ls', '-A', str(sandbox_root / 'copies')).split()
     assert copies == ['bin', 'image-env']  # nothing linked
     assert _root('stat', '-c', '%a', str(sandbox_root / 'pkg/bin/claude.exe')) == '755\n'
+
+
+# As root: protects the CLI of the request in a folder, and puts a program that only says whose its
+# process and the files of that are in the place of the first one that the agent's user runs. Root
+# has inheritable rights here, as in some containers, and a PATH that finds nothing: the CLI's can
+# name folders of the agent's.
+_FIRST = """
+import json, runpy, shutil, subprocess, sys
+from pathlib import Path
+run = Path(sys.argv[1])
+config = json.loads((run / 'request.json').read_text())
+runpy.run_path(str(run / '_cli_protect.py'))['protect'](config, run)
+first = next(at for at, word in enumerate(config['prefix']) if word.endswith('/env'))
+assert Path(config['program_dir']) in Path(config['prefix'][first]).parents  # not the system's own
+shutil.copyfile('/usr/bin/stat', config['prefix'][first])
+whose = ['-c', '%U', '/proc/self/', '/proc/self/status']
+start = [shutil.which('setpriv'), '--inh-caps=+cap_1,+cap_2', '--', *config['prefix'][: first + 1]]
+subprocess.run([*start, *whose], env={'PATH': '/nowhere'}, check=True)
+"""
+
+
+def test_the_cli_is_out_of_reach_from_its_first_moment(sandbox_root: Path) -> None:
+    """The process is the agent's user's, and the system gives its files in /proc to root."""
+    _install(sandbox_root, 'bin/claude')
+    agent, run = pwd.getpwnam('nobody'), sandbox_root / 'run'
+    config = {
+        'argv': ['claude'], 'env': {'PATH': f'{sandbox_root}/bin'}, 'provider': 'anthropic',
+        'prefix': [*_drop(agent), '/usr/bin/env'], 'program_dir': f'{sandbox_root}/copies',
+    }  # fmt: skip
+    _root('install', '-d', '-m', '700', str(run))
+    for source in (_cli_protect, sealed_path):
+        _root('install', '-m', '600', source.__file__, str(run / Path(source.__file__).name))
+    _root('tee', str(run / 'request.json'), data=json.dumps(config).encode())
+    assert _root('python3', '-I', '-c', _FIRST, str(run)) == 'nobody\nroot\n'
 
 
 def test_the_tools_of_codex_cannot_get_into_its_platform_binary(sandbox_root: Path) -> None:

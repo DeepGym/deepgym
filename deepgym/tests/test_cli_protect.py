@@ -154,6 +154,13 @@ def test_a_cli_with_no_program_to_copy_is_refused(monkeypatch, tmp_path, layout,
         _protected(monkeypatch, tmp_path, command, provider, machine)
 
 
+def test_a_cli_that_runs_as_root_keeps_its_rights(monkeypatch, tmp_path: Path) -> None:
+    _file(tmp_path / 'bin/claude')
+    start = ['/usr/bin/setpriv', '--reuid=0', '--', '/usr/bin/env', '--chdir=/work']
+    made = _protected(monkeypatch, tmp_path, 'claude', prefix=[*start])
+    assert made['start'] == [*start[:3], 'bin/env', start[4]]
+
+
 _FAILS_CLOSED = {  # a CLI that is fine, but not what the kernel or the request says, and why
     'a-kernel-that-lets-the-user-in': ({'dumpable': 1}, 'fs.suid_dumpable is 1, not 0 or 2'),
     'a-kernel-saying-nothing': ({'dumpable': ''}, 'fs.suid_dumpable is , not 0 or 2'),

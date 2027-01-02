@@ -645,7 +645,8 @@ class TestOnOneCpu:
 
     def test_the_runs_of_a_batch_have_their_time(self, one_cpu: None) -> None:
         batch = DeepGym(mode='local').run_batch(_ONE_CALL, [_WORKS] * 5, max_parallel=5)
-        assert [result.score for result in batch.results] == [1.0] * 5
+        said = [result.stderr for result in batch.results]
+        assert [result.score for result in batch.results] == [1.0] * 5, said
 
     def test_one_has_no_more_by_what_nobody_saw_end(self, one_cpu: None) -> None:
         result, took = self._run(_UNSEEN)
@@ -658,8 +659,11 @@ class TestOnOneCpu:
 
     def test_one_that_sleeps_has_no_more(self, one_busy_cpu: None) -> None:
         result, _ = self._run(_SLEEPS_FOR_EVER)
-        assert result.score == 0.0
-        assert 'a call reached its limit' in result.stderr and 'more for a CPU' not in result.stderr
+        assert result.score == 0.0 and 'a call reached its limit' in result.stderr, result.stderr
+        # It too waits for the CPU until it sleeps, a moment that grows with what else is at work.
+        # If half of its sleep were such a wait, it would have a second more, as long as its limit.
+        waited = re.search(r'it waited (\d+\.\d)s more for a CPU', result.stderr)
+        assert waited is None or float(waited[1]) < 0.5, result.stderr
 
     def test_nor_has_one_that_waits_for_its_own_processes(self, one_busy_cpu: None) -> None:
         result, took = self._run(_ITS_OWN)

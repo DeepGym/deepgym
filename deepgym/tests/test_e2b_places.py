@@ -16,7 +16,8 @@ from deepgym.exceptions import SandboxError, SandboxUnreachableError
 from deepgym.sandboxes import Sandbox, open_now, open_sandbox, places
 from deepgym.who_waits import AN_AGENT, ASYNCIO, NOBODY, Turn, agents_code, when_free
 from deepgym.worker_pool import WorkerPool
-from tests.e2b_account import Account, begun, e2b_account, refusal, until  # noqa: F401
+from tests.e2b_account import Account, e2b_account, refusal, until  # noqa: F401
+from tests.left_threads import begun
 
 
 @pytest.fixture(autouse=True)

@@ -11,7 +11,7 @@ import pytest
 
 from deepgym.exceptions import IncompatibleTaskError, SandboxError, is_infrastructure_failure
 from deepgym.sandboxes.image_steps import REFUSAL
-from tests.e2b_account import begun, until
+from tests.e2b_account import until
 from tests.e2b_builds_support import (  # noqa: F401
     E2B,
     build,
@@ -20,6 +20,7 @@ from tests.e2b_builds_support import (  # noqa: F401
     stopped_clock,
     stub_registry,
 )
+from tests.left_threads import begun
 
 
 def _failure(why: str) -> Exception:

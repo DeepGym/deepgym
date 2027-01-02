@@ -5,7 +5,6 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import Future
 
 import pytest
 
@@ -20,20 +19,6 @@ def until(is_so: Callable[[], object]) -> None:
     while not is_so():
         assert time.monotonic() < end
         time.sleep(0.005)
-
-
-def begun(work: Callable[[], object]) -> Future:
-    """What *work* gives, which goes on in a thread that no test has to wait for."""
-    future = Future()
-
-    def run() -> None:
-        try:
-            future.set_result(work())
-        except Exception as exc:
-            future.set_exception(exc)
-
-    threading.Thread(target=run, daemon=True).start()
-    return future
 
 
 def refusal(limit: int | None) -> SandboxUnreachableError:

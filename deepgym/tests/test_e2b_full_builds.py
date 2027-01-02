@@ -13,7 +13,7 @@ import pytest
 from deepgym.exceptions import SandboxUnreachableError, is_infrastructure_failure
 from deepgym.sandboxes import open_now, places
 from deepgym.sandboxes.build_log import UNREAD
-from tests.e2b_account import begun, until
+from tests.e2b_account import until
 from tests.e2b_builds_support import (  # noqa: F401
     E2B,
     build,
@@ -23,6 +23,7 @@ from tests.e2b_builds_support import (  # noqa: F401
     stub_registry,
 )
 from tests.e2b_image_support import Template
+from tests.left_threads import begun
 
 
 def test_every_new_image_gets_its_turn(e2b: E2B, caplog: pytest.LogCaptureFixture) -> None:

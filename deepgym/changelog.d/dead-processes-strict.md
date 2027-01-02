@@ -1,5 +1,0 @@
-### Fixed
-
-- **In strict mode, and in environments of your own on E2B, Claude Code and Codex can run commands that start very many processes, such as a large test suite.** From 0.6.0 to 0.8.34, a process that had ended stayed in the process table until the CLI's run was over, if the program that had started it was gone. Once there were very many of them (about 15,700 in a sandbox with 4 GB) the agent's commands failed, with `No space left on device` or `Resource temporarily unavailable`, and work that it could not finish got a 0. To find such a run, look for these words in what its commands printed. They can have other reasons, such as a full disk or a program that really starts that many.
-
-  Two things are different there now. A command of the agent's that kills the CLI itself with SIGKILL, by its name, by its number or with `kill -9 -1`, ends the run, and the work is graded as it is then. Before, the CLI went on. And if a signal ends the CLI, its exit code is 128 plus the signal's number: 137 for SIGKILL, which was 1, and 139 for a crash with SIGSEGV, which was -11.

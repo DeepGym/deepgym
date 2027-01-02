@@ -51,6 +51,7 @@ def _temp_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _git(repo: Path, *args: str) -> str:
     config = ('user.email=t@example.com', 'user.name=t', 'commit.gpgsign=0')
+    config += ('maintenance.auto=false',)  # else its lock can be in the way of a clone
     command = ['git', '-C', str(repo), *(arg for item in config for arg in ('-c', item))]
     return subprocess.run([*command, *args], check=True, capture_output=True).stdout.decode()
 

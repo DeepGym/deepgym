@@ -37,7 +37,10 @@ def approved(tmp_path: Path) -> Path:
     for name in ('controls/open', 'controls'):
         (gym / name).chmod(0o700)
     approve(gym, _passing_report(), 'Jane', content_hashes(gym), [])
-    git = ['git', '-C', str(gym.parent), '-c', 'user.name=a', '-c', 'user.email=a@b.c']
+    # A commit starts `git maintenance` in the background. Its lock comes and goes in .git/objects,
+    # and a clone of the folder that meets it fails.
+    settings = ('user.name=a', 'user.email=a@b.c', 'maintenance.auto=false')
+    git = ['git', '-C', str(gym.parent), *(word for item in settings for word in ('-c', item))]
     for words in (['init', '-q'], ['add', '.'], ['commit', '-qm', 'x']):
         subprocess.run([*git, *words], check=True)
     return gym

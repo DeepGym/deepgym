@@ -42,7 +42,9 @@ _HOSTILE_KEYS = (
 
 def _git(repo: Path, *args: str, stdin: str | None = None) -> str:
     done = subprocess.run(
-        ['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
+        # With maintenance its lock can be in the way of a clone.
+        ['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t']
+        + ['-c', 'maintenance.auto=false', *args],
         input=stdin,
         capture_output=True,
         text=True,

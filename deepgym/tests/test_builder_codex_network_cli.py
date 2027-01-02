@@ -61,9 +61,10 @@ def _served(folder: Path, scheme: str) -> Iterator[tuple[str, list[str], dict[st
     work, bare = folder / 'work', folder / 'project.git'
     mine = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
     named = ['-c', 'user.name=Site', '-c', 'user.email=site@example.com']
+    quiet = ['-c', 'maintenance.auto=false']  # else its lock can be in the way of the clone
     for command in (
         ['init', '-q', str(work)],
-        ['-C', str(work), *named, 'commit', '-q', '--allow-empty', '-m', 'the first one'],
+        ['-C', str(work), *named, *quiet, 'commit', '-q', '--allow-empty', '-m', 'the first one'],
         ['clone', '-q', '--bare', str(work), str(bare)],
     ):
         subprocess.run(['git', *command], env=mine, check=True)

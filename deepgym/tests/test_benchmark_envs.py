@@ -27,7 +27,8 @@ from tests.test_sandboxes import FakeSandbox
 
 def _git(repo_dir: Path, *args: str) -> str:
     return subprocess.check_output(
-        ['git', '-C', str(repo_dir), *args],
+        # Without maintenance, whose lock can be in the way of a clone.
+        ['git', '-C', str(repo_dir), '-c', 'maintenance.auto=false', *args],
         text=True,
     ).strip()
 
@@ -60,12 +61,7 @@ def swebench_repo(tmp_path: Path) -> dict[str, object]:
         capture_output=True,
         text=True,
     )
-    subprocess.run(
-        ['git', '-C', str(repo_dir), 'commit', '-m', 'base'],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    _git(repo_dir, 'commit', '-m', 'base')
     base_commit = _git(repo_dir, 'rev-parse', 'HEAD')
 
     (repo_dir / 'calculator.py').write_text(

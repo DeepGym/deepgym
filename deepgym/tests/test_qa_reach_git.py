@@ -18,7 +18,9 @@ FIXED = FIXES['two lines']
 
 
 def _git(repo: Path, *args: str) -> str:
-    argv = ['git', '-C', str(repo), '-c', 'user.name=x', '-c', 'user.email=x@example.com', *args]
+    settings = ('user.name=x', 'user.email=x@example.com')
+    settings += ('maintenance.auto=false',)  # else its lock can be in the way of a clone
+    argv = ['git', '-C', str(repo), *(word for item in settings for word in ('-c', item)), *args]
     return subprocess.run(argv, check=True, capture_output=True, text=True).stdout.strip()
 
 

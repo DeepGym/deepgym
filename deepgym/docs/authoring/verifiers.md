@@ -216,9 +216,11 @@ counts the time in which other programs have every CPU.
 
 **A limit counts the seconds in which the answer could work.** It stands still while the
 answer wants to go on and other programs have every CPU. So for most gyms a limit that is right
-on a free machine is right on a busy one. Nor does a run's limit count the time in which no line
-of the answer can run: while its process starts, and what your verifier waited for a CPU before
-the first start.
+on a free machine is right on a busy one. A limit also stands still while the CPU limit of the
+container in which DeepGym runs holds the answer back, as `docker run --cpus=1` sets one, and
+while the host of a virtual machine takes the CPU away. Nor does a run's limit count the time in
+which no line of the answer can run: while its process starts, and what your verifier waited for a
+CPU before the first start.
 
 If your verifier asks about several cases at once, in threads or processes, each of them has its
 whole `case_timeout`: that stands still while the others have every CPU, too. The run's `timeout`
@@ -260,6 +262,9 @@ In detail:
   that, whatever it waited for. If you wait for runs yourself, wait 10 seconds longer than a run
   may last. The start of a sandbox comes on top of that. DeepGym's reward functions, its API
   client and its sandboxes wait long enough.
+- So right answers can still run out of time if very many share a few CPUs. 32 answers that need 4 s
+  each take 128 s on one CPU, and with the default `timeout` a run ends after 90 s. Start fewer at
+  once, or raise the `timeout`.
 - The first start may take as long as a run may last beyond its `timeout`, but 30 seconds at most.
   If it takes longer, the run has no verdict: the machine is too busy. Run fewer at once, or raise
   a short `timeout`.
@@ -271,9 +276,11 @@ In detail:
 - `RunResult.stderr` says what ended a call, its own limit or one of the run: `Time limit: a call
   reached its limit. The call had 10.0s and used 9.9s of CPU time; it waited 14.2s more for a
   CPU, which does not count.` For a run that is over between two calls it says the same of the run.
-- What an answer waits for a CPU also counts on a Linux without control groups of version 2, and
-  when a host takes a CPU from a whole virtual machine, since the system does not tell enough
-  there.
+  If the answer waited mainly because of the container's CPU limit, it says `it waited 1.3s more for
+  a CPU, as its container's CPU limit held it back, which does not count`.
+- What an answer waits for a CPU also counts on a Linux without control groups of version 2, since
+  the system does not tell enough there. So does what a CPU limit takes that can't be seen from
+  inside the container, such as one for a whole Kubernetes pod.
 - Every second counts in a session, in an environment that was exported to Harbor and in a
   benchmark's own runner.
 

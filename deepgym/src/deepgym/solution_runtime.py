@@ -1734,7 +1734,7 @@ class _Usage(NamedTuple):
     group: float
     """What all programs in the judge's control group have used, also those that have ended."""
     machine: float
-    """What all programs on the machine have used."""
+    """What all programs on the machine have used, and what the host of a virtual one has taken."""
     solutions: dict[int, _Solution]
     """The judge's solutions, by the process that each was started as."""
     alone: bool = True
@@ -1749,6 +1749,10 @@ class _Usage(NamedTuple):
     asked: dict[int, float] = {}
     """Until when the solutions of the verifier's other processes were in a call (see
     :attr:`_Meter.call`), each by the process that it was started as."""
+    throttled: float = 0.0
+    """What the CPU limit of the judge's container kept from all programs in it. While they want
+    eight CPUs at once, that grows by up to eight seconds in each. So it says how much of a wait can
+    be due to the limit, and never how long anybody has waited."""
 
 
 class _Wait:
@@ -1756,21 +1760,41 @@ class _Wait:
 
     def __init__(self) -> None:
         self.seconds = 0.0
-        self.used = self.others = 0.0
-        """CPU seconds of all that counts as its own work, and those of all other programs."""
+        self.used = self.others = self.throttled = 0.0
+        """CPU seconds of all that counts as its own work, those of all other programs, and those
+        that the container's limit kept from all."""
         self._seen = 0.0
         """What it has waited since the last look at the whole machine."""
 
     def add(self, waited: float) -> None:
         self._seen += waited
 
-    def settle(self, free: float, used: float = 0.0, others: float = 0.0) -> None:
+    def settle(
+        self, free: float, used: float = 0.0, others: float = 0.0, throttled: float = 0.0
+    ) -> None:
         """Count what it has waited since the last look at the whole machine, but no more than
-        *free*. It *used* so many CPU seconds meanwhile, and the *others* so many."""
+        *free*. It *used* so many CPU seconds meanwhile, the *others* so many, and the container's
+        limit kept so many from all."""
         self.seconds += min(self._seen, max(0.0, free))
         self.used += used
         self.others += others
+        self.throttled += throttled
         self._seen = 0.0
+
+    def told(self) -> tuple[float, ...]:
+        """All that it holds now."""
+        return self.seconds, self.used, self.others, self.throttled
+
+    def counted(self, then: Iterable[float] = (0.0,) * 4) -> float:
+        """The seconds that count of those since *then*, when it held so much: only as many as
+        others used a CPU for, or the container's limit kept one from it."""
+        seconds, _, others, throttled = map(operator.sub, self.told(), then)
+        return max(0.0, min(seconds, others + throttled))
+
+    def by_limit(self, then: Iterable[float] = (0.0,) * 4) -> bool:
+        """Whether that was due to the container's limit rather than to others."""
+        _, _, others, throttled = map(operator.sub, self.told(), then)
+        return throttled > max(0.0, others)  # the system's numbers may come to less than nothing
 
 
 class _Clock:
@@ -1787,6 +1811,10 @@ class _Clock:
     limit. All else that the run does counts as the work of each solution. So an answer gets no more
     by sleeping, by starting processes or by keeping the machine busy itself. While the system does
     not tell all of that, or it would be too much for a look, nothing has waited.
+
+    Nobody uses the CPUs that the limit of a container keeps from all who are in it, or that the
+    host takes from a virtual machine. The system tells of both, so these count as used by others.
+    An answer that gets itself throttled gains no CPU time by that: what it used is no waiting.
 
     The run waited while one of its solutions did, but not as long as its CPUs need for what all of
     them do. On macOS nobody tells of the solutions of the verifier's other processes, so there
@@ -1906,8 +1934,7 @@ class _Clock:
     def put_off(self) -> float:
         """Seconds so far that the run does not count."""
         with self._lock:  # a solution of another thread may report in meanwhile
-            waited = max(0.0, min(self.wait.seconds, self.wait.others))
-            return self._elsewhere + self._without_work() + waited
+            return self._elsewhere + self._without_work() + self.wait.counted()
 
     def _agree(self) -> None:
         """Go on from the clock of another process if that is ahead, or else tell the others. Only
@@ -1994,6 +2021,7 @@ class _Clock:
         if self._alone and was.ran.keys() != now.ran.keys():
             used = min(used, sum(did.values()))
         passed, machine = now.at - was.at, now.machine - was.machine - (left - used)
+        throttled = now.throttled - was.throttled
 
         # What the run did counts as the work of each solution, unless it is known to be that of
         # another one that was in a call meanwhile, or that has ended. So what a solution waits for
@@ -2008,13 +2036,13 @@ class _Clock:
             since = max(was.at, meter.call[0])
             theirs = [did[one] for one, until in asked.items() if until > since and one != root]
             own = max(did[root], used - ended - sum(theirs))
-            meter.wait.settle(passed - own, own, machine - own)
+            meter.wait.settle(passed - own, own, machine - own, throttled)
         # And the run takes as long as its CPUs need for all that, or as this process does for its
         # own cases if that is longer. The others go by theirs, and tell of it.
         own = used - sum(did[root] for root, until in now.asked.items() if until > was.at)
         at_once = max(1, sum(until > was.at for until in mine.values()))
         needed = max(used / max(1.0, _cpus()), own / at_once)
-        self.wait.settle(passed - needed, used, machine - used)
+        self.wait.settle(passed - needed, used, machine - used, throttled)
 
 
 def _next_look(pause: float, cost: float) -> float:
@@ -2142,7 +2170,7 @@ class _Meter:
     def _allow(self, seconds: float, step: Callable[[float], bool]) -> float | None:
         (start, _), waited, asked, patient = self.call, 0.0, False, _stretch() > 0
         until = start
-        then = self.wait.seconds, self.wait.others, self.wait.used
+        then = self.wait.told()
         self.since = self._steady = start
         while True:
             if (now := time.monotonic()) >= start + _LOOK_S / 4:
@@ -2152,7 +2180,8 @@ class _Meter:
             left = min(seconds - had, _remaining())
             if left <= 0 and (asked or not patient):
                 _clock.over |= had < seconds
-                _tell('call', had, waited, self.wait.used - then[2], by_run=had < seconds)
+                used, limit = self.wait.used - then[1], self.wait.by_limit(then)
+                _tell('call', had, waited, used, by_run=had < seconds, by_limit=limit)
                 return had
             if patient:
                 # When its time is up, a last look may find that it waited, or it ends meanwhile.
@@ -2164,7 +2193,7 @@ class _Meter:
                 return None
             until = _clock.look()
             if patient:
-                waited = max(waited, min(self.wait.seconds - then[0], self.wait.others - then[1]))
+                waited = max(waited, self.wait.counted(then))
 
     def close(self) -> None:
         """End it with its process."""
@@ -2173,9 +2202,11 @@ class _Meter:
             _ask(lambda: os.unlink(self._note))
 
 
-def _tell(who: str, had: float, waited: float, used: float, *, by_run: bool) -> None:
+def _tell(
+    who: str, had: float, waited: float, used: float, *, by_run: bool, by_limit: bool = False
+) -> None:
     """Say which limit ended a call, or the run between two calls, on the judge's stderr, which the
-    run's result holds."""
+    run's result holds. If it *waited* *by_limit*, that of the CPUs of its container is why."""
     ended = 'a call reached its limit'
     if by_run:
         longest = 0 < _stretch() <= _put_off()
@@ -2185,7 +2216,8 @@ def _tell(who: str, had: float, waited: float, used: float, *, by_run: bool) -> 
         said += f' and used {max(0.0, min(had, used)):.1f}s of CPU time'
     if waited >= _LOOK_S:
         first = '' if who == 'call' else 'for its start and '
-        said += f'; it waited {waited:.1f}s more {first}for a CPU, which does not count'
+        why = ", as its container's CPU limit held it back" if by_limit else ''
+        said += f'; it waited {waited:.1f}s more {first}for a CPU{why}, which does not count'
     _say(f'{said}.')
 
 
@@ -2221,7 +2253,8 @@ def _is_over() -> bool:
         if _remaining() <= 0:
             _clock.over = True
             if 'DEEPGYM_BEGAN' in _TOLD:  # else nobody knows what it had
-                _tell('run', _so_far() - _put_off(), _put_off(), _clock.wait.used, by_run=True)
+                used, limit = _clock.wait.used, _clock.wait.by_limit()
+                _tell('run', _so_far() - _put_off(), _put_off(), used, by_run=True, by_limit=limit)
     return _clock.over
 
 
@@ -2425,10 +2458,22 @@ def _linux_usage(roots: Iterable[int], beside: Iterable[int]) -> _Usage:
     # All these at one moment, as far as that goes: many programs may work meanwhile.
     ran = _used(ended)
     in_all, at = int(_read(f'{group}/cpu.stat').split()[1]) / 1e6, time.monotonic()
-    *working, idle, disk, irq, softirq = map(int, _read('/proc/stat').split()[1:8])
-    machine = (sum(working) + irq + softirq) / os.sysconf('SC_CLK_TCK')
-    ended = {pid: ended[pid] for pid in ran}
-    return _Usage(at, in_all, machine, solutions, alone, ran, ended, cases, asked)
+    *working, idle, disk, irq, softirq, stolen = map(int, _read('/proc/stat').split()[1:9])
+    machine = (sum(working) + irq + softirq + stolen) / os.sysconf('SC_CLK_TCK')
+    ended, throttled = {pid: ended[pid] for pid in ran}, _throttled(group)
+    return _Usage(at, in_all, machine, solutions, alone, ran, ended, cases, asked, throttled)
+
+
+def _throttled(group: str) -> float:
+    """What CPU limits have kept from the control group in this folder, in CPU seconds. A limit may
+    be that of a group around it, and only that one tells of it then."""
+    kept, group = 0, group.rstrip('/')
+    while group.startswith('/sys/fs/cgroup'):
+        told = _ask(functools.partial(_read, f'{group}/cpu.stat')) or ''
+        if found := re.search(r'^throttled_usec (\d+)$', told, re.MULTILINE):
+            kept += int(found[1])
+        group = os.path.dirname(group)
+    return kept / 1e6
 
 
 def _linux_solutions_twice(roots: Iterable[int]) -> dict[int, _Solution]:

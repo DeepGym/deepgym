@@ -24,6 +24,8 @@ class _Crowd:
     def __init__(self, patch: pytest.MonkeyPatch, look_costs: float) -> None:
         self.now, self.spent, self.look_costs, self.glance_costs = 100.0, 0.0, look_costs, 0.001
         self.glances, self.judge_waits = 0, 0.0
+        # CPU seconds in each second that others use or the host takes, and that a limit keeps back
+        self.others, self.throttled = 8.0, 0.0
         self.programs: dict[int, tuple[float, list[tuple[str, float]]]] = {}
         clock = {'monotonic': lambda: self.now, 'thread_time': lambda: self.spent}
         patch.setattr(solution_runtime, 'time', SimpleNamespace(time=lambda: self.now, **clock))
@@ -35,7 +37,7 @@ class _Crowd:
     def did(self, pid: int) -> tuple[dict[str, float], str]:
         """How long the program *pid* has done each thing by now, and what it does."""
         start, does = self.programs[pid]
-        left, done = self.now - start, {'waits': 0.0, 'works': 0.0, 'sleeps': 0.0}
+        left, done = self.now - start, dict.fromkeys(('waits', 'works', 'sleeps', 'stolen'), 0.0)
         for what, seconds in does:
             if left < seconds:
                 return {**done, what: done[what] + left}, what
@@ -51,7 +53,8 @@ class _Crowd:
             done, now = self.did(root)
             # The system tells of a wait when it is over.
             over = done['waits'] - (self._since(root) if now == 'waits' else 0.0)
-            wants, ran = now in ('waits', 'works'), {root: done['works']}
+            # While the host has its CPU, it seems to work and no clock of it goes on.
+            wants, ran = now in ('waits', 'works', 'stolen'), {root: done['works']}
             told[root] = _Solution({root: over}, wants, ran=ran)
         return told
 
@@ -70,8 +73,9 @@ class _Crowd:
         # This judge does nothing but look.
         ours, judge = sum(self.did(pid)[0]['works'] for pid in self.programs), os.getpid()
         judges = {'ran': {judge: self.spent}, 'ended': {judge: 0.0}, 'cases': {judge: None}}
-        group = ours + self.spent
-        return _Usage(self.now, group, group + 8 * self.now, solutions, **judges)
+        group, throttled = ours + self.spent, self.throttled * self.now
+        machine = group + self.others * self.now
+        return _Usage(self.now, group, machine, solutions, **judges, throttled=throttled)
 
     def run(self, pid: int, does: list[tuple[str, float]], limit: float) -> bool:
         """Start a program and give it *limit*, as the judge does. Return whether it came to its
@@ -161,3 +165,49 @@ def test_the_time_between_two_scripts_counts(crowd: _Crowd) -> None:
     solution_runtime._clock.look(at_once=True)
     # What a script waited after the last look that met it is told of nobody.
     assert 4 - 8 * 0.15 <= solution_runtime._clock.wait.seconds <= 4.01
+
+
+@pytest.mark.parametrize(
+    ('others', 'throttled', 'without_a_cpu', 'counts'),
+    [
+        (0.0, 0.5, 'waits', False),
+        (0.25, 0.25, 'waits', False),
+        (0.0, 7.5, 'waits', False),  # as with 31 programs that want one of 8 CPUs each
+        (0.5, 0.0, 'stolen', False),
+        (0.0, 0.0, 'waits', True),
+        (0.0, 0.1, 'waits', True),  # the limit explains only a fifth of it
+    ],
+    ids=[
+        'half a CPU',
+        'others and a limit',
+        'a limit for many',
+        'the host',
+        'nobody',
+        'not all of it',
+    ],
+)
+def test_the_time_that_a_limit_or_the_host_takes_does_not_count(
+    crowd: _Crowd, others: float, throttled: float, without_a_cpu: str, counts: bool
+) -> None:
+    """An answer that has a CPU for half the time, in turns of 0.1 s as with ``--cpus=0.5``."""
+    crowd.others, crowd.throttled = others, throttled
+    assert crowd.run(1, [(without_a_cpu, 0.05), ('works', 0.05)] * 16, 1) is not counts
+    solution_runtime._clock.look(at_once=True)
+    taken = 1.6 * min(0.5, others + throttled)
+    assert solution_runtime._clock.wait.counted() == pytest.approx(taken, abs=0.15)  # for the run
+    assert not crowd.run(2, [(without_a_cpu, 0.05), ('works', 0.05)] * 24, 1)
+
+
+@pytest.mark.parametrize('does', ['works', 'sleeps'])
+def test_an_answer_gets_no_more_by_what_its_limit_keeps_from_all(crowd: _Crowd, does: str) -> None:
+    """One that starts many processes can have its container throttled all the time."""
+    crowd.others, crowd.throttled = 0.0, 7.5
+    assert crowd.run(1, [(does, 0.9)], 1)
+    assert not crowd.run(2, [(does, 1.1)], 1)
+
+
+def test_what_an_answer_has_started_is_its_work_under_a_limit_too(crowd: _Crowd) -> None:
+    """Else one could wait for a program of its own while the container is throttled."""
+    crowd.others, crowd.throttled = 0.0, 7.5
+    crowd.programs[9] = crowd.now, [('works', 60.0)]
+    assert not crowd.run(1, [('waits', 1.2)], 1)

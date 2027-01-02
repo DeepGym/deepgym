@@ -92,6 +92,9 @@ def _supervise(
     root. It is a Python that runs *cli*. The command line *within* starts the supervisor."""
     agent = pwd.getpwnam('nobody')
     work, run = top / 'work', top / 'run'
+    # Ahead on the CLI's PATH, which may name folders of the agent's: root starts nothing by it.
+    _install(top, 'bin/python3', b'#!/bin/sh\nexit 9\n')
+    _root('chmod', '755', str(top / 'bin/python3'))
     _root('install', '-d', '-o', 'nobody', str(work))
     _root('install', '-d', '-m', '700', str(run))
     for source, name in [(_cli_worker, 'worker.py'), (_cli_protect, '_cli_protect.py'),
@@ -99,6 +102,7 @@ def _supervise(
         _root('install', '-m', '600', source.__file__, str(run / name))
     drop = [] if root else _drop(agent)
     unshare = ['/usr/bin/unshare', '--pid', '--fork', '--mount-proc', '--kill-child=KILL', '--']
+    unshare += [_cli_worker.INIT]
     config = {
         'argv': [command, '-I', '-c', cli], 'env': {'PATH': f'{top}/bin:/usr/bin:/bin'},
         'provider': provider, 'timeout': 60, 'namespace': [], 'uid': agent.pw_uid,

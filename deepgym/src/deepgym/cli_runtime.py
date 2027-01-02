@@ -26,7 +26,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
-from deepgym._cli_worker import PROVIDER_HOSTS, REASONING_EFFORTS, UNPOLLED_S
+from deepgym._cli_worker import INIT, PROVIDER_HOSTS, REASONING_EFFORTS, UNPOLLED_S
 from deepgym.cli_codex_log import CODEX_LOG
 from deepgym.cli_host_login import HostRelay
 from deepgym.cli_relay import Forwarder, check_relayed
@@ -326,6 +326,7 @@ def execute_cli(
                     '--mount-proc',
                     '--kill-child=KILL',
                     '--',
+                    INIT,
                 ]
             ),
             *shlex.split(f'{backend._agent_drop} {backend._chdir}'),

@@ -229,11 +229,11 @@ def test_cli_supervisor_retains_namespace_and_collects_events_once(monkeypatch) 
     assert config['namespace'] == ['/usr/bin/nsenter', '--net=/opt/deepgym-netns', '--']
     assert '--reuid=997' in config['prefix']
     assert '--no-new-privs' in config['prefix']
-    assert config['prefix'].index('/usr/bin/unshare') < config['prefix'].index('--reuid=997')
-    assert ['--pid', '--fork', '--mount-proc'] == config['prefix'][
-        config['prefix'].index('/usr/bin/unshare') + 1 : config['prefix'].index('/usr/bin/unshare')
-        + 4
-    ]
+    unshare, drop = (config['prefix'].index(part) for part in ('/usr/bin/unshare', '--reuid=997'))
+    assert config['prefix'][unshare + 1 : unshare + 4] == ['--pid', '--fork', '--mount-proc']
+    # Process 1 is root's, so that the agent can't end it.
+    init = config['prefix'].index(_cli_worker.INIT)
+    assert config['prefix'][init - 1] == '--' and unshare < init < drop
     assert '--pid=/opt/deepgym-staging/agent-processes/pid' in config['prefix']
     # Back in the work directory once inside the mount namespace, which moved it to the root,
     # as the agent.

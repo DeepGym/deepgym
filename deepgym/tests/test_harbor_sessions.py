@@ -72,6 +72,7 @@ def test_cli_network_follows_task(service: StandIn, tmp_path: Path, permit: bool
     assert service.config['vm_context'] and service.config['uid'] == 0
     assert '--reuid=0' in service.config['prefix']
     assert not any(arg.startswith(('--pid', '--mount')) for arg in service.config['prefix'])
+    assert _cli_worker.INIT not in service.config['prefix']  # the supervisor reaps there
     assert grade.metrics['process_context'] == 'vm' and grade.metrics['agent_user'] == 'root'
 
 

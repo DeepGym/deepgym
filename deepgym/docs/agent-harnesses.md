@@ -810,8 +810,11 @@ limited to the routes the CLI uses, and there is no live dollar metering.
 
 The CLI runs as `dgagent` with capabilities and privilege escalation disabled.
 CLI-capable sessions create a persistent PID namespace before any agent execution,
-including setup and desktop processes. Each CLI invocation runs as PID 1 inside a
-nested PID namespace, created before dropping privileges.
+including setup and desktop processes. Each CLI invocation runs in a nested PID namespace.
+PID 1 there is a small program of DeepGym's that runs as root: it starts the CLI as `dgagent`,
+collects the processes that have ended, and ends with the CLI. A command of the agent's that
+kills the CLI itself, by its name, by its number or with `kill -9 -1`, ends the run, and the work
+is graded as it is then.
 The CLI runs from a copy of its program that only root can read: Claude Code's binary, or
 for Codex the platform binary its npm launcher would hand over to, started directly, with
 the variables the launcher sets and its other program copied beside it. Before any of the

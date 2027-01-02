@@ -66,6 +66,8 @@ UNPOLLED_S = 120
 # What Codex takes as its task on the command line, but not as it is from stdin: nothing to read,
 # a byte order mark at the start, and bytes that are no UTF-8.
 _NOT_FROM_STDIN = re.compile(r'\s*\Z|\ufeff|.*[\ud800-\udfff]', re.DOTALL)
+# Stands for :func:`_init` in the command line that the host writes for the CLI.
+INIT = 'deepgym-init'
 _LOOPBACK_NO_PROXY = 'localhost,localhost.,127.0.0.1,::1,[::1],0:0:0:0:0:0:0:1,[0:0:0:0:0:0:0:1]'
 # Bash lets nobody set these and takes over no IFS, and Claude Code sets GIT_EDITOR itself.
 _LEFT_OUT = ('BASHOPTS', 'BASH_VERSINFO', 'EUID', 'PPID', 'SHELLOPTS', 'UID', 'IFS', 'GIT_EDITOR')
@@ -245,11 +247,28 @@ def _reap_orphan(*ours: subprocess.Popen) -> bool:
     return True
 
 
+def _init(command: list[str]) -> None:
+    """Be process 1 of the CLI's own process namespace: start the CLI with *command* and reap what
+    its commands leave, which no CLI does. It is root's, so the agent can't end it. Once the CLI has
+    ended this does too, and the kernel then ends every process of the namespace."""
+    # What this process was given, byte for byte: without a locale Python adds LC_CTYPE to its own.
+    given = Path('/proc/self/environ').read_bytes().split(b'\0')
+    cli = subprocess.Popen(command, env=dict(each.split(b'=', 1) for each in given if each))
+    while True:
+        pid, status = os.waitpid(-1, 0)
+        if pid == cli.pid:
+            # As a shell reports it, for no process 1 can end itself by a signal.
+            os._exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status))
+
+
 def _supervise(directory: Path) -> None:
     config = json.loads((directory / 'request.json').read_text())
     # A host relay run: its CLI calls the endpoint relay.py serves (_cli_relay_worker.py).
     relay = config.get('relay') and runpy.run_path(str(directory / 'relay.py'))
     protect = config.get('protect') and runpy.run_path(str(directory / '_cli_protect.py'))
+    if INIT in config['prefix']:  # by path: the CLI's PATH can name folders of the agent's
+        at = config['prefix'].index(INIT)
+        config['prefix'][at : at + 1] = [sys.executable, '-I', __file__, 'init']
     host = PROVIDER_HOSTS[config['provider']]
     started = time.monotonic()
     deadline = math.inf if config['timeout'] is None else started + config['timeout']
@@ -564,8 +583,10 @@ def _stop_reason(directory: Path, deadline: float) -> str | None:
 
 
 if __name__ == '__main__':
-    operation, target = sys.argv[1:]
-    if operation == 'bridge':
+    operation, target, *rest = sys.argv[1:]
+    if operation == 'init':
+        _init([target, *rest])
+    elif operation == 'bridge':
         _bridge(Path(target))
     else:
         _detach(Path(target))

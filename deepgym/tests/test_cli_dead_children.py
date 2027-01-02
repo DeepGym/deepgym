@@ -1,7 +1,10 @@
 """Processes that a CLI's commands leave are the supervisor's children in a VM. It reaps each one
-that has ended while the CLI runs, and takes no exit code from those that it started itself."""
+that has ended while the CLI runs, and takes no exit code from those that it started itself. In a
+process namespace of the CLI's own they are process 1's, which reaps them too."""
 
 import json
+import os
+import signal
 import subprocess
 import sys
 import time
@@ -68,6 +71,54 @@ def test_what_a_command_left_is_reaped_while_the_cli_runs(
     status = json.loads((tmp_path / 'status.json').read_text())
     assert status == {'exit_code': exit_code, 'stop_reason': None, 'tree_stopped': True}
     assert (tmp_path / 'output').read_text() == 'dead: 0\n'
+
+
+def _under_process_1(command: str) -> subprocess.CompletedProcess:
+    """Run *command* under it, without the namespace, for which a test has no right: the same call
+    makes it the parent of what is left."""
+    adopts = (
+        'import os, sys; from deepgym._cli_worker import _adopt_descendants; '
+        '_adopt_descendants(); os.execv(sys.executable, [sys.executable, *sys.argv[1:]])'
+    )
+    init = [sys.executable, '-c', adopts, '-I', _cli_worker.__file__, 'init']
+    cli = [sys.executable, '-c', command]
+    return subprocess.run([*init, *cli], capture_output=True, text=True, timeout=60)
+
+
+@_linux
+@pytest.mark.parametrize(
+    ('ends', 'exit_code'), [('raise SystemExit(7)', 7), ('os.kill(os.getpid(), 9)', 137)]
+)
+def test_process_1_reaps_what_a_command_left(ends: str, exit_code: int) -> None:
+    done = _under_process_1(_LEAVES_50 + ends)
+    assert (done.stdout, done.stderr, done.returncode) == ('dead: 0\n', '', exit_code)
+
+
+@_linux
+@pytest.mark.parametrize('locale', [{}, {b'LC_ALL': b'C'}, {b'LANG': b'C.UTF-8'}])
+def test_the_cli_gets_the_environment_as_it_is_under_process_1(locale: dict[bytes, bytes]) -> None:
+    """Without a locale Python gives itself one, which would change what the commands print."""
+    env = {b'PATH': b'/usr/bin:/bin', b'EMPTY': b'', b'BYTES': b'a=\xff\n b', **locale}
+    command = ['/usr/bin/env', '--null']
+    alone = subprocess.run(command, env=env, capture_output=True, check=True)
+    under = subprocess.run(
+        [sys.executable, '-I', _cli_worker.__file__, 'init', *command],
+        env=env, capture_output=True, check=True, timeout=30,
+    )  # fmt: skip
+    assert (under.stdout, under.stderr) == (alone.stdout, alone.stderr)
+
+
+@_linux
+def test_process_1_ends_with_the_cli() -> None:
+    """Although something still runs, such as a server of the agent's."""
+    done = _under_process_1("""
+import subprocess
+quiet = subprocess.DEVNULL
+print(subprocess.Popen(['/bin/sleep', '50'], stdout=quiet, stderr=quiet).pid)
+""")
+    server = int(done.stdout)
+    assert Path(f'/proc/{server}/comm').read_text() == 'sleep\n'
+    os.kill(server, signal.SIGKILL)
 
 
 @_linux

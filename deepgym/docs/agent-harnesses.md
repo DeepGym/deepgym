@@ -590,6 +590,18 @@ stays: the CLI fetches the page itself, from inside the sandbox, where the netwo
 applies. With a key in the sandbox, a command can still call the provider's
 API and request a search. The host relay checks offline requests before signing.
 
+### If the CLI fails after its work
+
+Claude Code exits with code 1 if it could not write all of its own events because the disk was full,
+also if there was room again for its last answer. If the last event that DeepGym got says that the run
+completed, the run ends as `completed` all the same, and its grade counts. Otherwise an exit code other
+than 0 ends the run as `error`, which is scored.
+
+The trace of such a run can lack events, and a part of one can stand in the output as text. It has the
+exit code as the step's `exit_code`, and what the CLI said last at the end of the step's
+`observation.content`. In the DeepGym UI the code is on the run's **Info** tab, as
+**Command exit code**.
+
 ### Which model answered
 
 The model you request and the model that writes the replies can differ: a provider can

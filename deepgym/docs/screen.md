@@ -346,12 +346,13 @@ and the termination reason. A cutoff also sets `truncated` to true. These zeros
 count toward the pass rate, reward variance and gate. To tell them from wrong
 answers, each model's counts give `policy_failures`, the zeros per reason
 (`refusal`, `safety_check`, `output_limit` or `error`), and `truncated`, the attempts
-cut off with or without a verdict. The task's line shows both when they are not zero,
-and the summary record adds them up over every task and model. If a limit cut off attempts,
-a line at the end says how many of them count as not solved. If something else ended an attempt
-early, such as a request that the provider refused, a line on stderr says what, and so do the
-attempt's `details` and its trace. A session trace can retain
-a verifier grade for the workspace the agent left behind. Use the screen row for
+cut off with or without a verdict. A CLI agent that [fails after it has said that its run
+completed](agent-harnesses.md#if-the-cli-fails-after-its-work) is not among them: the verifier's
+grade counts. The task's line shows both when they are not zero, and the summary record adds them up
+over every task and model. If a limit cut off attempts, a line at the end says how many of them
+count as not solved. If something else ended an attempt early, such as a request that the provider
+refused, a line on stderr says what, and so do the attempt's `details` and its trace. A session
+trace can retain a verifier grade for the workspace the agent left behind. Use the screen row for
 the attempt's reward under the screening protocol.
 
 If the verdict is the verifier's own, `checks` and `checks_passed` say how many checks it reported
@@ -447,8 +448,8 @@ Each of the 8 wrong answers failed the same check: same_day (2027-03-01). Before
 
 If you read a run and find its answer right, although it got less than full marks, either the verifier or
 the task is mistaken. Then [settle that answer](authoring/qa-gate.md#settle-the-answer-of-a-run) by the
-number of its run, and it goes with the gym as a control. A line at the end gives the command for the
-first answer that can be one:
+number of its run, and it goes with the gym as a control. In a terminal, a line at the end gives the
+command for the first answer that can be one:
 
 ```
 If you find an answer right that got less than full marks, settle it. For the first one: deepgym settle ./my_gym 3f9a1c2e --as right --by NAME --why TEXT

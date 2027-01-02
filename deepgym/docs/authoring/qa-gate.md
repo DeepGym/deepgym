@@ -717,8 +717,8 @@ the agent can settle nothing at all.
 
 You have read what a model answered, and it is right, but the verifier gave it less than full marks? Or it
 is wrong and got them? Then name the run by its number, or by the first 8 letters of that. The [DeepGym
-UI](../console.md) shows them, and [`deepgym screen`](../screen.md) ends with the command for the first
-answer that got less than full marks:
+UI](../console.md) shows them. In a terminal, [`deepgym screen`](../screen.md) also gives, at its end, the
+command for the first answer that got less than full marks:
 
 ```bash
 deepgym settle ./my_gym 3f9a1c2e --as right --by "Jane Doe" --why "the task allows either order"

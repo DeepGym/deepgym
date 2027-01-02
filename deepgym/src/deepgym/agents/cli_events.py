@@ -145,6 +145,7 @@ class CliEvents:
         self.outcome: _Outcome | None = None
         self._unprompted = False  # no model output came before the reply that set the outcome
         self.completed = False
+        self._completed_at = -1  # the place of the last event that said so
         self._current = -1  # which event consume reads, counting every event it was handed
         self._reply: _Said | None = None  # the reply, where it is in the event it came from
         self._reply_at = -1  # that event's place among the events consume was handed
@@ -221,6 +222,11 @@ class CliEvents:
         ``provider_error`` only on the *first_action* too, and so does a run whose first model
         call failed otherwise its ``setup_error``: a later one ends as ``error``.
 
+        A CLI can fail after its work: Claude Code exits with 1 if a full disk cut some of the
+        events it printed. So its exit code is no error if the last event it printed says that
+        the run completed. The policy can print that event too, and end the CLI. That gains it only
+        what the verifier gives for the state it left.
+
         Args:
             exit_code: Supervised process exit code.
             stop_reason: Supervisor deadline or event-bound stop reason.
@@ -246,11 +252,13 @@ class CliEvents:
             'refusal',
         )
         if reason not in (*passthrough, *decided):
-            if self._error is None and exit_code != 0:
+            counted = self._reported_usage and not self._unreported_messages
+            ended_well = counted and self._completed_at == self._current
+            if self._error is None and exit_code != 0 and not ended_well:
                 self._error = f'{self.provider} CLI exited with code {exit_code}'
             if self._error is None and not self.completed:
                 self._error = f'{self.provider} CLI exited without a terminal completion event'
-            if self._error is None and (not self._reported_usage or self._unreported_messages):
+            if self._error is None and not counted:
                 self._error = f'{self.provider} CLI completed without token usage'
             reason = self._error_reason if self._error else 'completed'
         if reason != 'completed':
@@ -303,6 +311,10 @@ class CliEvents:
         """Take the reply *event* gives as :attr:`final_text`: where it is is fixed now,
         while redaction has changed no key of it (see :func:`_reply_paths`)."""
         self._reply, self._reply_at = _Said('', event, _reply_paths(event)), self._current
+
+    def _complete(self) -> None:
+        """Note that the CLI says its run completed, and which event says so."""
+        self.completed, self._completed_at = True, self._current
 
     def _served(self, model: JsonValue, rerouted: _Outcome | None = None) -> None:
         """Note the model a reply names (None when it names none), and the first reply that
@@ -448,7 +460,7 @@ class CliEvents:
                     self._answered = True
                 self._failed(words, status)
             else:
-                self.completed = True
+                self._complete()
                 if isinstance(event.get('result'), str):
                     self._take_reply(event)
             usage = result_usage(event)
@@ -489,7 +501,7 @@ class CliEvents:
         elif kind == 'turn.completed':
             usage = token_usage(json_dict(event.get('usage'), 'turn usage'), self.provider)
             self._record_usage(usage)
-            self.completed = True
+            self._complete()
         elif kind == 'error':
             # exec can strip willRetry; only a terminal event/exit proves failure.
             json_dict(event.get('error', event), 'CLI error')

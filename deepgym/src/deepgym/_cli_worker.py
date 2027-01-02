@@ -222,6 +222,25 @@ def _stop_descendants() -> None:
                 pass
 
 
+def _reap_orphan(*ours: subprocess.Popen) -> bool:
+    """Reap one child that has ended, and say whether there was one.
+
+    Whatever a command of the CLI leaves becomes our child. Once it has ended, it still counts
+    toward the sandbox's limits on processes and namespaces until it is reaped. ``waitid`` only
+    looks here, so that each of *ours* is reaped by its own ``Popen``, which keeps its exit code.
+    Once one of them is, its number can be another child's.
+    """
+    ended = os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    if ended is None:
+        return False
+    for process in ours:
+        if process.pid == ended.si_pid and process.returncode is None:
+            process.poll()
+            return True
+    os.waitpid(ended.si_pid, 0)
+    return True
+
+
 def _supervise(directory: Path) -> None:
     config = json.loads((directory / 'request.json').read_text())
     # A host relay run: its CLI calls the endpoint relay.py serves (_cli_relay_worker.py).
@@ -309,7 +328,9 @@ def _supervise(directory: Path) -> None:
                 if output.tell() > OUTPUT_LIMIT_BYTES:
                     status['stop_reason'] = 'output_limit'
                     break
-                time.sleep(0.02)
+                # One at a time, so that many of them put off none of the looks above.
+                if not (config.get('vm_context') and _reap_orphan(process, bridge)):
+                    time.sleep(0.02)
     except Exception as exc:
         status['error'] = str(exc)
     finally:

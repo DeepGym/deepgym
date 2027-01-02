@@ -24,6 +24,12 @@ _LIVE = pytest.mark.parametrize(
     'image', [pytest.param('python:3.12-slim', marks=needs_live('docker'))]
 )
 _AS_IS = ('sleep', 'infinity')
+# Ends the `sleep` that the shell waits for. Until the shell has started it, there is none.
+_END_ITS_SLEEP = """
+for p in /proc/[0-9]*; do
+    [ $p != /proc/1 ] && grep -qsx sleep $p/comm && kill -9 ${p#/proc/} && echo ended
+done
+"""
 _ORPHANS = """
 import os, sys
 for _ in range(600):
@@ -164,12 +170,20 @@ def test_ended_processes_take_no_place(image: str) -> None:
         assert session.score().score == 1.0
 
 
+def _in_time(box: DockerContainer, command: str, says: str) -> str:
+    """What *command* says in *box*, asked until that is *says* or 30 seconds are over."""
+    until = time.monotonic() + 30
+    while (said := box.exec(command).output) != says and time.monotonic() < until:
+        time.sleep(0.05)
+    return said
+
+
 @_LIVE
 def test_it_outlives_the_end_of_its_sleep(image: str) -> None:
     box = DockerContainer(image=image)
     try:
-        box.exec('for p in /proc/[0-9]*; do grep -qx sleep $p/comm && kill -9 ${p#/proc/}; done')
-        assert box.exec('sleep 1; cat /proc/1/comm').output == 'sleep\n'
+        assert _in_time(box, _END_ITS_SLEEP, 'ended\n') == 'ended\n'
+        assert _in_time(box, 'cat /proc/1/comm', 'sleep\n') == 'sleep\n'
     finally:
         box.delete()
 

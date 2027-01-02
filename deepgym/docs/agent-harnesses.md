@@ -291,6 +291,12 @@ uses 272,000 unless told. A model whose entry lists none gets the window in
 Codex compacts the conversation before it fills that window.
 `maximum_effort=False` leaves either CLI its own default effort, and Codex its own window.
 
+Both CLIs read the task from their stdin, so that a long one starts too and no other process finds
+the CLI by a word of the task. The action's recorded command line still ends with `--` and the
+task: started like that, with nothing on stdin, the CLI does the same, if the task is shorter than
+128 KiB. For longer ones the limits of the model's context window and of the CLIs themselves hold:
+Claude Code 2.1.352 reads up to 10 MB, and Codex 0.180.0 up to 1,048,576 characters.
+
 The OpenAI computer and API tool agents ask for no summary of the model's reasoning unless
 `reasoning_summary=True`. Switched on, they send `reasoning.summary` `auto`, and each
 response the trace keeps holds the summary, so a reader can see why a step was taken.

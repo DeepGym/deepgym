@@ -133,7 +133,8 @@ class CliRequest(BaseModel):
     anthropic_output_tokens: int | None = Field(default=None, gt=0)
     allow_model_credentials: bool = False
     supported_version: str | None = None
-    """Exact supported release for agent adapters; None for direct runtime callers."""
+    """Exact supported release for agent adapters; None for direct runtime callers. With one, a
+    command line that ends with ``--`` and one more word gives the CLI that word on its stdin."""
     relay: HostRelay | None = Field(default=None, repr=False, exclude=True)
     """Keep the key on the host, which forwards the CLI's model calls (deepgym.cli_relay)."""
     first_action: bool = False

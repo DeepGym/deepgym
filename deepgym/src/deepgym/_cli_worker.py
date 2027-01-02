@@ -11,6 +11,7 @@ import ipaddress
 import json
 import math
 import os
+import re
 import runpy
 import selectors
 import shlex
@@ -62,6 +63,9 @@ CONTEXT_WINDOWS = {'gpt-6.3-astra': 1_000_000}
 # its host goes this many seconds without a poll. Four 30s transport windows leave room for a
 # slow poll without limiting a live episode.
 UNPOLLED_S = 120
+# What Codex takes as its task on the command line, but not as it is from stdin: nothing to read,
+# a byte order mark at the start, and bytes that are no UTF-8.
+_NOT_FROM_STDIN = re.compile(r'\s*\Z|\ufeff|.*[\ud800-\udfff]', re.DOTALL)
 _LOOPBACK_NO_PROXY = 'localhost,localhost.,127.0.0.1,::1,[::1],0:0:0:0:0:0:0:1,[0:0:0:0:0:0:0:1]'
 # Bash lets nobody set these and takes over no IFS, and Claude Code sets GIT_EDITOR itself.
 _LEFT_OUT = ('BASHOPTS', 'BASH_VERSINFO', 'EUID', 'PPID', 'SHELLOPTS', 'UID', 'IFS', 'GIT_EDITOR')
@@ -307,7 +311,7 @@ def _supervise(directory: Path) -> None:
             argv, environment = relay['with_port'](config, port)
         if config.get('protect'):  # the command line starts the CLI itself
             _give_commands(config, argv, environment)
-        with (directory / 'output').open('wb') as output:
+        with _stdin(directory, config, argv) as stdin, (directory / 'output').open('wb') as output:
             _set_aside(output)
             status['stop_reason'] = _stop_reason(directory, deadline)
             if status['stop_reason'] is not None:
@@ -316,7 +320,7 @@ def _supervise(directory: Path) -> None:
                 [*config['prefix'], *argv],
                 cwd=config['cwd'],
                 env=environment,
-                stdin=subprocess.DEVNULL,
+                stdin=stdin,
                 stdout=output,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
@@ -351,6 +355,28 @@ def _supervise(directory: Path) -> None:
         with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT, 0o600), 'wb') as kept:
             kept.write(json.dumps(status).encode())
         temporary.replace(directory / 'status.json')
+
+
+def _stdin(directory: Path, config: dict, argv: list[str]) -> BinaryIO:
+    """Open what the CLI reads as its stdin: the task, which this takes off the end of *argv*.
+
+    Linux starts no program with an argument of 128 KiB or more. And in the command line each word
+    of the task would name the CLI to a command that ends processes by such a word. The file is off
+    the disk before the CLI starts. Only an agent's own request, which names the version it
+    supports, is known to end with the task.
+    """
+    ours = config.get('supported_version') is not None and argv[-2:-1] == ['--']
+    if ours and not _NOT_FROM_STDIN.match(argv[-1]):
+        path, task = directory / 'task', argv[-1].encode()
+        with contextlib.suppress(OSError):  # on a full disk a usual task still fits the command
+            try:
+                path.write_bytes(task)
+                stdin = path.open('rb')
+            finally:  # the part that was written would take the last room
+                path.unlink()
+            argv[-2:] = ['--', '-'] if config['provider'] == 'openai' else []
+            return stdin
+    return open(os.devnull, 'rb')
 
 
 def _give_commands(config: dict, argv: list[str], environment: dict[str, str]) -> None:

@@ -12,12 +12,14 @@ from pathlib import Path
 
 import pytest
 
+from deepgym.exceptions import DeepGymError
 from deepgym.factory.approval import (
     APPROVAL_FILE,
     _each_once,
     approval_check,
     approve,
     content_hashes,
+    snapshot,
 )
 from deepgym.factory.scaffold import scaffold
 from tests.test_factory import _passing_report
@@ -159,3 +161,52 @@ def test_a_name_that_is_there_once_is_not_looked_up() -> None:
 
     hashes = {'data/größe.txt': 'a', 'data/other.txt': 'a'}
     assert _each_once(hashes, unread()) == hashes
+
+
+@pytest.mark.parametrize(
+    'listed',
+    [None, 'repo', '.git/HEAD', '.git', 'repo/../.git/HEAD', '../gym/.git/HEAD'],
+)
+def test_the_gyms_own_history_is_in_the_copy_only_if_the_verifier_needs_it(
+    tmp_path: Path, listed: str | None
+) -> None:
+    """Git can change it while it is copied. A repository deeper down is a part of the task."""
+    gym = scaffold('gym', 'function', tmp_path)
+    for folder in (gym, gym / 'repo'):
+        (folder / '.git').mkdir(parents=True)
+        (folder / '.git/HEAD').write_text('ref: refs/heads/main\n')
+    if listed:
+        _list(gym, listed)
+
+    with snapshot(gym) as copy:
+        assert (copy / '.git').exists() == (listed not in (None, 'repo'))
+        assert (copy / 'repo/.git/HEAD').is_file()
+        assert content_hashes(copy) == content_hashes(gym)
+
+
+@pytest.mark.parametrize('link', ['.git', '.git/hooks'])
+def test_a_link_in_the_gyms_own_history_does_not_stop_an_approval(
+    tmp_path: Path, link: str
+) -> None:
+    gym = scaffold('gym', 'function', tmp_path)
+    (gym / link).parent.mkdir(exist_ok=True)
+    (gym / link).symlink_to(tmp_path)
+
+    with snapshot(gym) as copy:
+        assert content_hashes(copy) == content_hashes(gym)
+
+
+def test_a_listed_file_that_links_to_itself_is_named_as_a_link(tmp_path: Path) -> None:
+    gym = scaffold('gym', 'function', tmp_path)
+    (gym / 'loop').symlink_to('loop')
+    _list(gym, 'loop')
+
+    with pytest.raises(DeepGymError, match=r"without symlinks, but .* has \['loop'\]"):
+        with snapshot(gym):
+            pass
+
+
+def _list(gym: Path, support_file: str) -> None:
+    """Let the metadata of *gym* list this one."""
+    path = gym / 'metadata.json'
+    path.write_text(json.dumps({**json.loads(path.read_text()), 'support_files': [support_file]}))

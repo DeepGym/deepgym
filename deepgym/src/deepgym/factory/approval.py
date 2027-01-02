@@ -305,7 +305,8 @@ def snapshot(env_dir: Path, what: str = 'approval') -> Iterator[Path]:
     even if the folder itself changes while QA runs. The copy is what gets checked, so
     nothing changes between the check and the run. It sits under the hidden runs root,
     so no solution QA runs locally can read the reference or verifier in it. Removed
-    afterwards.
+    afterwards. The folder's own top-level ``.git``, which git can change at any moment, is no
+    part of it, as :func:`content_hashes` doesn't count it, unless a support file is in there.
 
     Raises:
         DeepGymError: If the folder holds a symlink (QA would read a live file outside
@@ -313,8 +314,18 @@ def snapshot(env_dir: Path, what: str = 'approval') -> Iterator[Path]:
             an approval is evidence for a self-contained folder.
     """
     with tempfile.TemporaryDirectory(prefix='deepgym_approve_', dir=local_runs_root()) as parent:
-        copy = Path(parent, env_dir.resolve().name)
-        shutil.copytree(env_dir, copy, symlinks=True)
+        home = env_dir.resolve()
+        copy = Path(parent, home.name)
+        listed = (
+            Path(os.path.relpath(home / name, home)).parts[:1] for name in _support_files(home)
+        )
+        unused = set() if ('.git',) in listed else {'.git'}
+        shutil.copytree(
+            env_dir,
+            copy,
+            symlinks=True,
+            ignore=lambda folder, _: unused if Path(folder) == env_dir else set(),
+        )
         (copy / APPROVAL_FILE).unlink(missing_ok=True)
         links = sorted(p.relative_to(copy).as_posix() for p in copy.rglob('*') if p.is_symlink())
         if links:

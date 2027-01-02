@@ -93,9 +93,6 @@ def repair(
             was = stack.enter_context(snapshot(gym, 'a repair'))
         except (ValueError, DeepGymError) as exc:
             raise NotReadyError(str(exc)) from exc
-        # A person's own history of the gym is no part of it, and the gate lets nobody make one.
-        shutil.rmtree(was / '.git', ignore_errors=True)
-        (was / '.git').unlink(missing_ok=True)
         if found := repository_data(was):
             named = some([str(path).removeprefix(f'{was}/') for path in found])
             raise NotReadyError(
